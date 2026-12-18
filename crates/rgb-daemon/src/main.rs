@@ -59,7 +59,7 @@ fn main() -> Result<()> {
 
     if matches!(cmd, "--version" | "-V" | "version" | "--help" | "-h" | "help") {
         attach_parent_console();
-        println!("{APP_NAME} {APP_VERSION} (0.1.0) — Written by {APP_AUTHOR}");
+        println!("{APP_NAME} {APP_VERSION} (0.1.1) — Written by {APP_AUTHOR}");
         println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | g915-diag | version]");
         return Ok(());
     }
@@ -162,7 +162,11 @@ fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
         tracing::info!("  * {} ({}) - {}", info.name, info.id, info.note.as_deref().unwrap_or(""));
     }
 
-    let engine = RgbEngine::new(devices, cfg);
+    let state_path = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("state.json")))
+        .unwrap_or_else(|| PathBuf::from("state.json"));
+    let engine = RgbEngine::new(devices, cfg, Some(state_path));
 
     if no_tray {
         let rt = tokio::runtime::Runtime::new()?;

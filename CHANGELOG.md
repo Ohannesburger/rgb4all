@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.1.1] - 2026-12-18
+
+### Persistence & Portability
+- Added atomic `state.json` persistence next to `rgb4all.exe`: master power, active profile, and per-device color/effect/brightness are automatically saved on change and restored on Windows reboot/startup.
+- Generalized `PawnIOLib.dll` and `SmbusI801.bin` discovery to check the executable directory and `%ProgramFiles%\PawnIO\` dynamically.
+- Anonymized `<PC_IP>` placeholder in `ha-integration-example.yaml`.
+
 ## [v0.1.0] - 2026-12-18
 
 ### Initial Release (`v0.1`)

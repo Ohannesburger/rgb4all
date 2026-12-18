@@ -176,6 +176,14 @@ pub struct DeviceSnapshot {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PersistedState {
+    pub master_power: bool,
+    pub active_profile: Option<String>,
+    #[serde(default)]
+    pub devices: HashMap<String, DeviceState>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Profile {
     pub name: String,
     #[serde(default = "default_brightness")]

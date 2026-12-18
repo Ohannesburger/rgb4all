@@ -1,6 +1,10 @@
 use crate::device::BoxedDevice;
 use crate::lhm::{poll_lhm, LhmSnapshot};
-use crate::types::{AppConfig, DeviceSnapshot, DeviceState, Effect, Profile, RgbColor};
+use crate::types::{
+    AppConfig, DeviceSnapshot, DeviceState, Effect, PersistedState, Profile, RgbColor,
+};
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{broadcast, Notify};
@@ -23,23 +27,39 @@ pub struct RgbEngine {
     active_profile: Mutex<Option<String>>,
     master_power: Mutex<bool>,
     lhm_snapshot: Mutex<LhmSnapshot>,
+    state_path: Option<PathBuf>,
     notify: Arc<Notify>,
     events_tx: broadcast::Sender<EngineEvent>,
 }
 
 impl RgbEngine {
-    pub fn new(devices: Vec<BoxedDevice>, config: AppConfig) -> Arc<Self> {
+    pub fn new(
+        devices: Vec<BoxedDevice>,
+        config: AppConfig,
+        state_path: Option<PathBuf>,
+    ) -> Arc<Self> {
+        let persisted = state_path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|raw| serde_json::from_str::<PersistedState>(&raw).ok());
+
         let default_effect = config.default_effect.clone();
         let managed = devices
             .into_iter()
-            .map(|d| ManagedDevice {
-                device: d,
-                state: DeviceState {
-                    enabled: true,
-                    brightness: 100,
-                    effect: default_effect.clone(),
-                },
-                last_color: RgbColor::BLACK,
+            .map(|d| {
+                let state = persisted
+                    .as_ref()
+                    .and_then(|ps| ps.devices.get(d.id()).cloned())
+                    .unwrap_or_else(|| DeviceState {
+                        enabled: true,
+                        brightness: 100,
+                        effect: default_effect.clone(),
+                    });
+                ManagedDevice {
+                    device: d,
+                    state,
+                    last_color: RgbColor::BLACK,
+                }
             })
             .collect();
 
@@ -47,9 +67,10 @@ impl RgbEngine {
         let engine = Arc::new(Self {
             devices: Mutex::new(managed),
             config: Mutex::new(config),
-            active_profile: Mutex::new(None),
-            master_power: Mutex::new(true),
+            active_profile: Mutex::new(persisted.as_ref().and_then(|ps| ps.active_profile.clone())),
+            master_power: Mutex::new(persisted.as_ref().map(|ps| ps.master_power).unwrap_or(true)),
             lhm_snapshot: Mutex::new(LhmSnapshot::default()),
+            state_path,
             notify: Arc::new(Notify::new()),
             events_tx,
         });
@@ -93,6 +114,7 @@ impl RgbEngine {
     pub fn set_master_power(&self, on: bool) {
         *self.master_power.lock().unwrap() = on;
         self.apply_static_now(true);
+        self.persist_state();
         self.notify.notify_one();
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
     }
@@ -110,6 +132,7 @@ impl RgbEngine {
             }
         }
         self.apply_static_now(true);
+        self.persist_state();
         self.notify.notify_one();
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
     }
@@ -129,6 +152,7 @@ impl RgbEngine {
         if found {
             *self.active_profile.lock().unwrap() = None;
             self.apply_static_now(true);
+            self.persist_state();
             self.notify.notify_one();
             let _ = self.events_tx.send(EngineEvent::StateUpdated);
         }
@@ -162,9 +186,39 @@ impl RgbEngine {
             }
         }
         self.apply_static_now(true);
+        self.persist_state();
         self.notify.notify_one();
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
         true
+    }
+
+    fn persist_state(&self) {
+        let Some(ref path) = self.state_path else {
+            return;
+        };
+        let master_power = *self.master_power.lock().unwrap();
+        let active_profile = self.active_profile.lock().unwrap().clone();
+        let devices = {
+            let guard = self.devices.lock().unwrap();
+            guard
+                .iter()
+                .map(|m| (m.device.id().to_string(), m.state.clone()))
+                .collect::<HashMap<_, _>>()
+        };
+        let snapshot = PersistedState {
+            master_power,
+            active_profile,
+            devices,
+        };
+        if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
+            let tmp = path.with_extension("json.tmp");
+            if std::fs::write(&tmp, &json).is_ok() {
+                if std::fs::rename(&tmp, path).is_err() {
+                    let _ = std::fs::write(path, json);
+                    let _ = std::fs::remove_file(&tmp);
+                }
+            }
+        }
     }
 
     pub fn upsert_profile(&self, profile: Profile) {

@@ -10,8 +10,8 @@ fn main() {
             res.set("CompanyName", "Berkan Ozkan");
             res.set("LegalCopyright", "Copyright (C) 2026 Berkan Ozkan (berkanozkan@ymail.com)");
             res.set("OriginalFilename", "rgb4all.exe");
-            res.set("ProductVersion", "0.1.0");
-            res.set("FileVersion", "0.1.0");
+            res.set("ProductVersion", "0.1.1");
+            res.set("FileVersion", "0.1.1");
             if let Err(e) = res.compile() {
                 println!("cargo:warning=winresource icon embed warning: {e}");
             }

@@ -6,3 +6,5 @@ Smbus*.bin
 .DS_Store
 Thumbs.db
 PawnIOLib.dll
+state.json
+state.json.tmp
