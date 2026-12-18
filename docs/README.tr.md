@@ -100,10 +100,12 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 
 ---
 
-## Yol Haritası (`v0.2+`)
+## Yol Haritası (`v0.2` → `v0.5`)
 
-- **Genişletilmiş Marka ve Model Desteği:** Ek Logitech Lightspeed/Lightsync modelleri (`G502`, `G Pro`, `G815`, `G703`), ASUS Aura, MSI Mystic Light, Razer Chroma, Gigabyte, NZXT Kraken X/Z serileri ve AMD AM5 SMBus (`SmbusPIIX4`) desteği.
-- **Baştan Yazılmış Yeni Nesil Arayüz (UI):** `v0.2+` sürümlerinde sıfırdan tasarlanmış yeni bir kullanıcı arayüzü, bölge/tuş bazlı görsel yerleşim düzenleyici ve tek tıkla çakışma/sürücü kurulum sihirbazı eklenecektir.
+- **Donanım Genişletmeleri (`v0.1.x`):** AMD AM4/AM5 SMBus (`SmbusPIIX4`), MSI Mystic Light, Razer Chroma ve SteelSeries HID sürücüleri + SignPath Foundation kod imzalama.
+- **Baştan Yazılmış Web UI & Akıllı Otomasyon (`v0.2.0`):** Sıfırdan tasarlanmış Web arayüzü (cihaz gruplama, bölgesel kontrol, kullanıcı senaryoları), oyun/simülatör süreç algılama (`DCS.exe`, `FlightSimulator.exe`) ve global kısayollar.
+- **Yerel Windows Masaüstü Arayüzü (`v0.5.0`):** Arka plan servisiyle entegre, hafif ve yerel Windows UI uygulaması.
+- **Düşük Öncelikli:** Gelişmiş Home Assistant MQTT Auto-Discovery & HACS eklentisi *(mevcut REST + WebSocket API zaten aktiftir)*.
 
 ---
 

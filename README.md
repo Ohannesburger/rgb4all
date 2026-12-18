@@ -179,10 +179,12 @@ cargo build --release
 
 ---
 
-## Roadmap (`v0.2+`)
+## Roadmap (`v0.2` → `v0.5`)
 
-- **Expanded Multi-Brand Hardware Support:** Broader VID/PID and I2C coverage across additional Logitech Lightspeed/Lightsync devices (`G502`, `G Pro`, `G815`, `G703`), ASUS Aura, MSI Mystic Light, Razer Chroma, Gigabyte, legacy NZXT Kraken X/Z coolers, and AMD AM5 SMBus (`SmbusPIIX4`).
-- **Redesigned Ground-Up UI:** A brand-new, built-from-scratch user interface featuring spatial per-zone/per-key layout editing, custom gradient timelines, and a guided PawnIO / conflict setup check.
+- **Minor Hardware Expansions (`v0.1.x`):** AMD AM4/AM5 SMBus (`SmbusPIIX4`), MSI Mystic Light, Razer Chroma, and SteelSeries HID drivers, plus SignPath Foundation code signing.
+- **Redesigned Web UI & Smart Automation (`v0.2.0`):** Ground-up Web UI redesign (device grouping, per-zone editing, custom scenarios), game/simulator process auto-switch (`DCS.exe`, `FlightSimulator.exe`), and global Windows hotkeys.
+- **Native Windows Desktop UI (`v0.5.0`):** Dedicated lightweight native Windows UI application alongside the headless daemon.
+- **Low Priority / Backlog:** Extended Home Assistant MQTT Auto-Discovery & HACS integration (REST + WebSocket APIs already available).
 
 ---
 
