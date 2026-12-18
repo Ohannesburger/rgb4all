@@ -1,0 +1,31 @@
+use crate::types::{DeviceInfo, RgbColor};
+use anyhow::Result;
+
+pub trait RgbDevice: Send + Sync {
+    fn id(&self) -> &str;
+    fn info(&self) -> DeviceInfo;
+    fn set_color(&mut self, color: RgbColor) -> Result<()>;
+    fn set_zone_colors(&mut self, zone_index: usize, colors: &[RgbColor]) -> Result<()> {
+        let _ = zone_index;
+        if let Some(first) = colors.first().copied() {
+            self.set_color(first)
+        } else {
+            self.set_off()
+        }
+    }
+    fn set_off(&mut self) -> Result<()> {
+        self.set_color(RgbColor::BLACK)
+    }
+    fn supports_direct_mode(&self) -> bool {
+        true
+    }
+    fn needs_keepalive(&self) -> bool {
+        false
+    }
+    fn has_idle_poll(&self) -> bool {
+        false
+    }
+    fn poll_idle(&mut self, _desired_color: RgbColor) {}
+}
+
+pub type BoxedDevice = Box<dyn RgbDevice>;

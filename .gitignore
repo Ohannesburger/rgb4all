@@ -1,0 +1,8 @@
+/target/
+*.log
+config.toml
+Smbus*.bin
+*.pdb
+.DS_Store
+Thumbs.db
+PawnIOLib.dll

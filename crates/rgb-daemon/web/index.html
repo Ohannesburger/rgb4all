@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>rgb4all v0.1 — Unified Multi-Vendor RGB Controller</title>
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <img src="/logo-icon.png" alt="rgb4all logo" class="brand-logo" />
+        <div>
+          <div class="title-row">
+            <h1>rgb4all</h1>
+            <span class="ver-badge">v0.1</span>
+            <span class="dot" id="ws-dot" title="Live WebSocket Sync"></span>
+          </div>
+          <span class="sub" id="subtitle">Unified Multi-Vendor Rust RGB Controller</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="perf-pill" id="perf-pill">~5 MB RAM · 0% Idle CPU</div>
+        <div class="temp-pill" id="temp-pill">GPU --°C · CPU --°C</div>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button class="lang-btn active" id="lang-en" data-lang="en">EN</button>
+          <button class="lang-btn" id="lang-tr" data-lang="tr">TR</button>
+        </div>
+        <button class="btn btn-danger" id="btn-blackout">Blackout</button>
+        <button class="btn btn-primary" id="btn-power">Power: ON</button>
+      </div>
+    </header>
+
+    <section class="panel">
+      <h2 id="hdr-profiles">Profiles</h2>
+      <div class="profiles" id="profiles-grid"></div>
+    </section>
+
+    <section class="panel master-panel">
+      <h2 id="hdr-master">Master Control (All Devices)</h2>
+      <div class="controls-row">
+        <div class="control-group">
+          <label for="global-color" id="lbl-color">Color</label>
+          <div class="color-wrap">
+            <input type="color" id="global-color" value="#eeff00" />
+            <span id="global-hex">#EEFF00</span>
+          </div>
+        </div>
+
+        <div class="control-group grow">
+          <label for="global-brightness"><span id="lbl-brightness">Brightness</span>: <strong id="brightness-val">100%</strong></label>
+          <input type="range" id="global-brightness" min="0" max="100" value="100" />
+        </div>
+
+        <div class="control-group">
+          <label for="global-effect" id="lbl-effect">Effect</label>
+          <select id="global-effect">
+            <option value="Static" data-i18n="eff_Static">Static</option>
+            <option value="Breathing" data-i18n="eff_Breathing">Breathing</option>
+            <option value="Rainbow" data-i18n="eff_Rainbow">Rainbow</option>
+            <option value="Wave" data-i18n="eff_Wave">Wave</option>
+            <option value="TempReactive" data-i18n="eff_TempReactive">Temp Reactive (LHM)</option>
+            <option value="Off" data-i18n="eff_Off">Off</option>
+          </select>
+        </div>
+
+        <button class="btn btn-primary" id="btn-apply-all">Apply to All</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2><span id="hdr-devices">Connected Hardware</span> (<span id="dev-count">0</span>)</h2>
+      <div class="devices-grid" id="devices-grid"></div>
+    </section>
+
+    <footer class="signature">
+      <div class="sig-left">
+        <img src="/logo-full.png" alt="rgb4all by Berkan Ozkan" class="sig-logo" />
+        <div class="sig-text">
+          <div><strong>rgb4all v0.1</strong> · <span id="sig-crafted">Crafted &amp; Branded by</span> <strong>Berkan Özkan</strong></div>
+          <div class="sig-sub" id="sig-roadmap">Personal open-source Rust project · v0.2 roadmap: expanded brand support &amp; redesigned native UI</div>
+        </div>
+      </div>
+      <div class="sig-right">
+        <span class="license-pill">GPL-2.0-or-later</span>
+        <a class="contact-pill" href="mailto:berkanozkan@ymail.com">berkanozkan@ymail.com</a>
+      </div>
+    </footer>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

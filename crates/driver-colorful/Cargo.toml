@@ -1,0 +1,11 @@
+[package]
+name = "driver-colorful"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+libloading.workspace = true
+rgb-core = { path = "../rgb-core" }
+rgb-hid = { path = "../rgb-hid" }
+tracing.workspace = true

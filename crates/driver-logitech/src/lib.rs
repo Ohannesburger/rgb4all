@@ -1,0 +1,546 @@
+use anyhow::{bail, Result};
+use rgb_core::{DeviceBrand, DeviceInfo, DeviceKind, RgbColor, RgbDevice, ZoneInfo};
+use rgb_hid::{HidDevice, HidDeviceInfo};
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+const LOGITECH_VID: u16 = 0x046D;
+const PID_G903: u16 = 0xC539;
+const PID_G903_WIRED: u16 = 0xC086;
+const PID_G915_TKL: u16 = 0xC545;
+const PID_G915_TKL_WIRED: u16 = 0xC343;
+
+const HIDPP_USAGE_PAGE: u16 = 0xFF00;
+const HIDPP_LONG_USAGE: u16 = 0x0002;
+const HIDPP_LONG_REPORT_ID: u8 = 0x11;
+const HIDPP_LONG_LEN: usize = 20;
+const HIDPP_TIMEOUT_MS: u32 = 450;
+
+const FEAT_WIRELESS_STATUS: u16 = 0x1D4B;
+const FEAT_G915_4522: u16 = 0x4522;
+const FEAT_BRIGHTNESS_CONTROL: u16 = 0x8040;
+const FEAT_COLOR_LED_EFFECTS: u16 = 0x8070;
+const FEAT_RGB_EFFECTS: u16 = 0x8071;
+const FEAT_ONBOARD_PROFILES: u16 = 0x8100;
+
+pub struct LogitechDevice {
+    id: String,
+    info: DeviceInfo,
+    is_g915: bool,
+    hid: HidDevice,
+    dev_idx: u8,
+    sw_seq: u8,
+    feat_1d4b_idx: Option<u8>,
+    feat_4522_idx: Option<u8>,
+    feat_8040_idx: Option<u8>,
+    feat_8100_idx: Option<u8>,
+    rgb_feature_idx: Option<u8>,
+    rgb_feature_id: u16,
+    features_probed: bool,
+    host_initialized: bool,
+    last_ok: Option<Instant>,
+    last_wake_fail: Option<Instant>,
+    last_tx: Option<Instant>,
+    last_idle_poll: Instant,
+}
+
+impl LogitechDevice {
+    fn next_sw_id(&mut self) -> u8 {
+        self.sw_seq = if self.sw_seq >= 0x0E || self.sw_seq < 0x08 {
+            0x08
+        } else {
+            self.sw_seq + 1
+        };
+        self.sw_seq
+    }
+
+    fn drain_input(&mut self, wait_ms: u32) {
+        let mut tmp = [0u8; HIDPP_LONG_LEN];
+        for _ in 0..16 {
+            match self.hid.read_report_timeout(&mut tmp, wait_ms) {
+                Ok(n) if n >= 7 => {
+                    if tmp[2] == 0x41
+                        || (tmp[1] == self.dev_idx && Some(tmp[2]) == self.feat_1d4b_idx && tmp[4] >= 1)
+                    {
+                        self.host_initialized = false;
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+
+    fn hidpp_tx(&mut self, feature_idx: u8, func_hi: u8, params: &[u8]) -> Result<[u8; HIDPP_LONG_LEN]> {
+        self.hidpp_tx_timeout(feature_idx, func_hi, params, HIDPP_TIMEOUT_MS)
+    }
+
+    fn hidpp_tx_timeout(
+        &mut self,
+        feature_idx: u8,
+        func_hi: u8,
+        params: &[u8],
+        timeout_ms: u32,
+    ) -> Result<[u8; HIDPP_LONG_LEN]> {
+        self.drain_input(1);
+
+        let sw_id = self.next_sw_id();
+        let func_sw = (func_hi & 0xF0) | (sw_id & 0x0F);
+        let mut pkt = [0u8; HIDPP_LONG_LEN];
+        pkt[0] = HIDPP_LONG_REPORT_ID;
+        pkt[1] = self.dev_idx;
+        pkt[2] = feature_idx;
+        pkt[3] = func_sw;
+        let copy_len = params.len().min(HIDPP_LONG_LEN - 4);
+        pkt[4..4 + copy_len].copy_from_slice(&params[..copy_len]);
+        self.hid.write_report(&pkt)?;
+
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms as u64);
+        let mut resp = [0u8; HIDPP_LONG_LEN];
+        for _ in 0..24 {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let rem = (deadline - now).as_millis().clamp(1, 500) as u32;
+            let Ok(n) = self.hid.read_report_timeout(&mut resp, rem) else {
+                continue;
+            };
+            if n < 7 || resp[1] != self.dev_idx {
+                continue;
+            }
+            if (resp[2] == 0xFF || resp[2] == 0x8F) && resp[3] == feature_idx && resp[4] == func_sw {
+                bail!(
+                    "HID++ err 0x{:02X} on feat=0x{:02X} func=0x{:02X}",
+                    resp[5],
+                    feature_idx,
+                    func_sw
+                );
+            }
+            if resp[2] == feature_idx && resp[3] == func_sw {
+                self.last_ok = Some(Instant::now());
+                return Ok(resp);
+            }
+            if Some(resp[2]) == self.feat_1d4b_idx && resp[4] >= 1 {
+                self.host_initialized = false;
+            }
+        }
+        bail!(
+            "HID++ timeout waiting for feat=0x{:02X} func=0x{:02X}",
+            feature_idx,
+            func_sw
+        )
+    }
+
+    /// Wakes a sleeping Lightspeed wireless keyboard (~1.2-1.5s RF wake latency after 60s idle).
+    /// Wireless mice only wake on physical movement/click (caught by `poll_idle`), so use a fast probe for mice.
+    fn ensure_awake(&mut self) -> bool {
+        if self.dev_idx == 0xFF {
+            return true;
+        }
+        if self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(12)) {
+            return true;
+        }
+        let cooldown = if self.is_g915 {
+            Duration::from_secs(4)
+        } else {
+            Duration::from_secs(10)
+        };
+        if self.last_wake_fail.is_some_and(|t| t.elapsed() < cooldown) {
+            return false;
+        }
+
+        let was_stale = self.last_ok.is_none_or(|t| t.elapsed() >= Duration::from_secs(45));
+        let fast_ms = if self.is_g915 { 250 } else { 150 };
+        if self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], fast_ms).is_ok() {
+            if was_stale {
+                self.host_initialized = false;
+            }
+            self.last_wake_fail = None;
+            return true;
+        }
+
+        if self.is_g915
+            && (self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0x5A], 1800).is_ok()
+                || self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0x5B], 600).is_ok())
+        {
+            self.drain_input(25);
+            self.host_initialized = false;
+            self.last_wake_fail = None;
+            return true;
+        }
+
+        self.last_wake_fail = Some(Instant::now());
+        false
+    }
+
+    fn query_feature_index(&mut self, feature_id: u16, timeout_ms: u32) -> Result<Option<u8>> {
+        let hi = (feature_id >> 8) as u8;
+        let lo = (feature_id & 0xFF) as u8;
+        let resp = self.hidpp_tx_timeout(0x00, 0x00, &[hi, lo, 0x00], timeout_ms)?;
+        if resp[4] != 0 {
+            Ok(Some(resp[4]))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn init_features(&mut self) {
+        let wired = self.dev_idx == 0xFF;
+        if self.is_g915 {
+            self.rgb_feature_id = FEAT_RGB_EFFECTS;
+            if !self.ensure_awake() {
+                tracing::warn!("{}: keyboard asleep/off at startup; will probe on wake", self.info.name);
+                return;
+            }
+
+            let def_8071 = if wired { 0x09 } else { 0x0A };
+            let def_4522 = if wired { 0x0E } else { 0x0F };
+            let def_8040 = if wired { 0x13 } else { 0x14 };
+            let def_8100 = if wired { 0x14 } else { 0x15 };
+
+            self.rgb_feature_idx = match self.query_feature_index(FEAT_RGB_EFFECTS, 450) {
+                Ok(Some(idx)) => Some(idx),
+                _ => Some(def_8071),
+            };
+            self.feat_4522_idx = match self.query_feature_index(FEAT_G915_4522, 450) {
+                Ok(Some(idx)) => Some(idx),
+                Ok(None) => None,
+                Err(_) => Some(def_4522),
+            };
+            self.feat_8040_idx = match self.query_feature_index(FEAT_BRIGHTNESS_CONTROL, 450) {
+                Ok(Some(idx)) => Some(idx),
+                Ok(None) => None,
+                Err(_) => Some(def_8040),
+            };
+            self.feat_8100_idx = match self.query_feature_index(FEAT_ONBOARD_PROFILES, 450) {
+                Ok(Some(idx)) => Some(idx),
+                Ok(None) => None,
+                Err(_) => Some(def_8100),
+            };
+            if !wired {
+                self.feat_1d4b_idx = self.query_feature_index(FEAT_WIRELESS_STATUS, 350).ok().flatten().or(Some(0x04));
+            }
+            self.features_probed = true;
+            tracing::info!(
+                "{}: HID++ ready (8071={:?}, 4522={:?}, 8040={:?}, 8100={:?})",
+                self.info.name,
+                self.rgb_feature_idx,
+                self.feat_4522_idx,
+                self.feat_8040_idx,
+                self.feat_8100_idx
+            );
+            return;
+        }
+
+        // G903 Lightspeed mouse
+        if !self.ensure_awake() {
+            tracing::debug!("{}: mouse asleep at startup; will probe on wake", self.info.name);
+            return;
+        }
+        if !wired {
+            self.feat_1d4b_idx = self.query_feature_index(FEAT_WIRELESS_STATUS, 300).ok().flatten();
+        }
+        if let Ok(Some(idx)) = self.query_feature_index(FEAT_RGB_EFFECTS, 350) {
+            self.rgb_feature_idx = Some(idx);
+            self.rgb_feature_id = FEAT_RGB_EFFECTS;
+            self.features_probed = true;
+            tracing::info!("{}: found HID++ 0x8071 at feature_idx={}", self.info.name, idx);
+            return;
+        }
+        if let Ok(Some(idx)) = self.query_feature_index(FEAT_COLOR_LED_EFFECTS, 350) {
+            self.rgb_feature_idx = Some(idx);
+            self.rgb_feature_id = FEAT_COLOR_LED_EFFECTS;
+            self.features_probed = true;
+            tracing::info!("{}: found HID++ 0x8070 at feature_idx={}", self.info.name, idx);
+        }
+    }
+
+    fn send_g915_static(&mut self, feat_8071: u8, color: RgbColor) -> Result<()> {
+        let is_rapid = self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(350));
+        if is_rapid
+            && color != RgbColor::BLACK
+            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(75))
+        {
+            return Ok(());
+        }
+
+        if !self.ensure_awake() {
+            return Ok(());
+        }
+
+        if !self.host_initialized {
+            // 1. Unlock Onboard Memory Mode (0x01) -> Host Mode (0x02) on 0x8100 so firmware accepts 0x8071 RGB
+            if let Some(f8100) = self.feat_8100_idx {
+                if let Err(e) = self.hidpp_tx(f8100, 0x10, &[0x02]) {
+                    tracing::debug!("{}: 0x8100 setMode(HOST) note: {}", self.info.name, e);
+                }
+            }
+            // 2. Ensure hardware brightness dimmer (0x8040) is at 100% when lighting is active
+            if color != RgbColor::BLACK {
+                if let Some(f8040) = self.feat_8040_idx {
+                    let _ = self.hidpp_tx(f8040, 0x20, &[0x00, 0x64]);
+                }
+                // 3. Exit 0x8071 power-save sleep state (0x02 -> 0x01 active)
+                let _ = self.hidpp_tx(feat_8071, 0x80, &[0x01, 0x00]);
+            }
+            // 4. InitializeModeSet (software RGB & power control)
+            if let Err(e) = self.hidpp_tx(feat_8071, 0x50, &[0x01, 0x03, 0x07]) {
+                tracing::debug!("{}: InitializeModeSet note: {}", self.info.name, e);
+            }
+            self.host_initialized = true;
+        }
+
+        // 5. BeginModeSet (0x4522)
+        if let Some(f4522) = self.feat_4522_idx {
+            let _ = self.hidpp_tx(f4522, 0x30, &[]);
+            let _ = self.hidpp_tx(f4522, 0x10, &[]);
+        }
+
+        // 6. SendMode for KEYBOARD (0x01) and LOGO (0x00)
+        let mode = if color == RgbColor::BLACK { 0x00u8 } else { 0x01u8 };
+        let persist = if is_rapid { 0x00u8 } else { 0x01u8 };
+        for zone in [0x01u8, 0x00u8] {
+            let mut params = [0u8; 16];
+            params[0] = zone;
+            params[1] = mode;
+            params[2] = color.r;
+            params[3] = color.g;
+            params[4] = color.b;
+            if mode == 0x01 {
+                params[5] = 0x02;
+            }
+            params[12] = persist;
+            if let Err(e) = self.hidpp_tx(feat_8071, 0x10, &params) {
+                tracing::warn!("{}: SendMode(zone={}) failed: {}", self.info.name, zone, e);
+                self.host_initialized = false;
+                self.last_ok = None;
+                return Err(e);
+            }
+        }
+        self.last_tx = Some(Instant::now());
+        Ok(())
+    }
+
+    fn send_mouse_static(&mut self, feat_idx: u8, color: RgbColor) -> Result<()> {
+        let is_rapid = self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(350));
+        if is_rapid
+            && color != RgbColor::BLACK
+            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(75))
+        {
+            return Ok(());
+        }
+
+        if !self.ensure_awake() {
+            return Ok(());
+        }
+
+        let mode = if color == RgbColor::BLACK { 0x00u8 } else { 0x01u8 };
+        let persist = if is_rapid { 0x00u8 } else { 0x01u8 };
+        if self.rgb_feature_id == FEAT_RGB_EFFECTS {
+            if !self.host_initialized {
+                let _ = self.hidpp_tx(feat_idx, 0x50, &[0x01, 0x03, 0x01]);
+                self.host_initialized = true;
+            }
+            for zone in [0x00u8, 0x01u8] {
+                let mut params = [0u8; 16];
+                params[0] = zone;
+                params[1] = mode;
+                params[2] = color.r;
+                params[3] = color.g;
+                params[4] = color.b;
+                params[12] = persist;
+                if let Err(e) = self.hidpp_tx(feat_idx, 0x10, &params) {
+                    tracing::debug!("{}: 0x8071 zone {} note: {}", self.info.name, zone, e);
+                    self.host_initialized = false;
+                }
+            }
+        } else {
+            if !self.host_initialized {
+                let _ = self.hidpp_tx(feat_idx, 0x80, &[0x01, 0x01]);
+                self.host_initialized = true;
+            }
+            for zone in [0x00u8, 0x01u8] {
+                let mut params = [0u8; 16];
+                params[0] = zone;
+                params[1] = mode;
+                params[2] = color.r;
+                params[3] = color.g;
+                params[4] = color.b;
+                if let Err(e) = self.hidpp_tx(feat_idx, 0x30, &params) {
+                    tracing::debug!("{}: 0x8070 zone {} note: {}", self.info.name, zone, e);
+                    self.host_initialized = false;
+                }
+            }
+        }
+        self.last_tx = Some(Instant::now());
+        Ok(())
+    }
+}
+
+impl RgbDevice for LogitechDevice {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn info(&self) -> DeviceInfo {
+        self.info.clone()
+    }
+
+    fn set_color(&mut self, color: RgbColor) -> Result<()> {
+        if !self.features_probed || self.rgb_feature_idx.is_none() {
+            self.init_features();
+        }
+        let Some(feat_idx) = self.rgb_feature_idx else {
+            return Ok(());
+        };
+        if self.is_g915 {
+            self.send_g915_static(feat_idx, color)
+        } else {
+            self.send_mouse_static(feat_idx, color)
+        }
+    }
+
+    fn set_off(&mut self) -> Result<()> {
+        self.set_color(RgbColor::BLACK)
+    }
+
+    fn has_idle_poll(&self) -> bool {
+        self.dev_idx != 0xFF
+    }
+
+    fn poll_idle(&mut self, desired_color: RgbColor) {
+        if self.dev_idx == 0xFF || self.last_idle_poll.elapsed() < Duration::from_millis(1500) {
+            return;
+        }
+        self.last_idle_poll = Instant::now();
+
+        // Zero-RF passive check: read any unsolicited wakeup event buffered by Windows HID
+        let mut saw_wakeup = false;
+        let mut buf = [0u8; HIDPP_LONG_LEN];
+        for _ in 0..8 {
+            match self.hid.read_report_timeout(&mut buf, 0) {
+                Ok(n) if n >= 7 => {
+                    if buf[2] == 0x41
+                        || (buf[1] == self.dev_idx
+                            && (Some(buf[2]) == self.feat_1d4b_idx || !self.features_probed))
+                    {
+                        saw_wakeup = true;
+                    }
+                }
+                _ => break,
+            }
+        }
+        if saw_wakeup {
+            tracing::info!("{}: wireless wake event received, restoring RGB", self.info.name);
+            self.host_initialized = false;
+            self.last_wake_fail = None;
+            self.last_ok = Some(Instant::now());
+            let _ = self.set_color(desired_color);
+        }
+    }
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{:02X}", x)).collect::<Vec<_>>().join(" ")
+}
+
+/// Raw HID++ diagnostic & state verification for the G915 TKL.
+pub fn diagnose_g915(hid_devices: &[HidDeviceInfo], color: RgbColor) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut devs = discover(hid_devices);
+    let Some(g915) = devs.iter_mut().find(|d| d.id() == "logitech-g915-tkl") else {
+        out.push("G915 TKL not discovered".into());
+        return out;
+    };
+    match g915.set_color(color) {
+        Ok(()) => out.push(format!("G915 TKL set_color(#{:02X}{:02X}{:02X}) -> OK", color.r, color.g, color.b)),
+        Err(e) => out.push(format!("G915 TKL set_color err: {e}")),
+    }
+    let _ = hex(&[]);
+    out
+}
+
+pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
+    let mut out: Vec<rgb_core::BoxedDevice> = Vec::new();
+    let mut seen_ids = HashSet::new();
+
+    // Select UsagePage 0xFF00, Usage 0x0002 (20-byte Long HID++ 0x11)
+    // Prefer wired USB PIDs over wireless receivers when charging cable is connected.
+    let mut candidates: Vec<&HidDeviceInfo> = hid_devices
+        .iter()
+        .filter(|d| {
+            d.vid == LOGITECH_VID
+                && d.usage_page == HIDPP_USAGE_PAGE
+                && d.output_report_len == HIDPP_LONG_LEN as u16
+                && matches!(
+                    d.pid,
+                    PID_G903 | PID_G903_WIRED | PID_G915_TKL | PID_G915_TKL_WIRED
+                )
+        })
+        .collect();
+
+    candidates.sort_by_key(|d| {
+        let is_wireless = matches!(d.pid, PID_G903 | PID_G915_TKL);
+        (d.usage != HIDPP_LONG_USAGE, is_wireless)
+    });
+
+    for info in candidates {
+        let (id, name, kind, leds, is_g915, dev_idx) = match info.pid {
+            PID_G915_TKL_WIRED => ("logitech-g915-tkl", "Logitech G915 TKL", DeviceKind::Keyboard, 95, true, 0xFF),
+            PID_G915_TKL => ("logitech-g915-tkl", "Logitech G915 TKL", DeviceKind::Keyboard, 95, true, 0x01),
+            PID_G903_WIRED => ("logitech-g903", "Logitech G903 Lightspeed", DeviceKind::Mouse, 2, false, 0xFF),
+            PID_G903 => ("logitech-g903", "Logitech G903 Lightspeed", DeviceKind::Mouse, 2, false, 0x01),
+            _ => continue,
+        };
+        if !seen_ids.insert(id) {
+            continue;
+        }
+
+        match HidDevice::open(info.clone()) {
+            Ok(hid) => {
+                let mut dev = LogitechDevice {
+                    id: id.to_string(),
+                    info: DeviceInfo {
+                        id: id.to_string(),
+                        name: name.to_string(),
+                        brand: DeviceBrand::Logitech,
+                        kind,
+                        zones: vec![ZoneInfo {
+                            id: "all".into(),
+                            name: "All LEDs".into(),
+                            led_count: leds,
+                        }],
+                        connected: true,
+                        note: Some(format!(
+                            "HID++ 2.0 UP=0x{:04X} U=0x{:04X} (20B, dev=0x{:02X})",
+                            info.usage_page, info.usage, dev_idx
+                        )),
+                    },
+                    is_g915,
+                    hid,
+                    dev_idx,
+                    sw_seq: 0x08,
+                    feat_1d4b_idx: None,
+                    feat_4522_idx: None,
+                    feat_8040_idx: None,
+                    feat_8100_idx: None,
+                    rgb_feature_idx: None,
+                    rgb_feature_id: FEAT_RGB_EFFECTS,
+                    features_probed: false,
+                    host_initialized: false,
+                    last_ok: None,
+                    last_wake_fail: None,
+                    last_tx: None,
+                    last_idle_poll: Instant::now(),
+                };
+                dev.init_features();
+                out.push(Box::new(dev));
+            }
+            Err(e) => {
+                tracing::warn!("Could not open {}: {}", name, e);
+            }
+        }
+    }
+
+    out
+}

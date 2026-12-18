@@ -1,0 +1,195 @@
+<p align="center"><img src="assets/logo-icon.png" width="88" alt="rgb4all icon"></p>
+
+<h1 align="center">rgb4all</h1>
+
+<p align="center">
+  <b>English</b> ·
+  <a href="docs/README.tr.md">Türkçe</a>
+</p>
+
+<p align="center"><b>Control multi-vendor PC RGB hardware from one ~5 MB native Rust daemon.</b><br>
+Direct USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C and signed PawnIO SMBus.<br>
+Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebView2 runtime.</p>
+
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a> ·
+  <a href="#resource-footprint--zero-leak-benchmark"><b>Benchmarks (~5 MB RAM)</b></a> ·
+  <a href="#supported-brands--reference-test-system-v01"><b>Supported hardware</b></a> ·
+  <a href="#roadmap-v02"><b>v0.2 Roadmap</b></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/release-v0.1.0-00b4ff" alt="Release v0.1.0">
+  <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
+  <img src="https://img.shields.io/badge/Idle%20RAM-4.85%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="4.85 MB Idle RAM, 0% CPU">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
+  <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
+</p>
+
+<p align="center"><img src="docs/hero-v0.1-en.png" width="920" alt="rgb4all v0.1 Web Control Panel managing 6 multi-vendor RGB devices"><br>
+<sub><code>rgb4all v0.1</code> running live on Windows 11 across Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
+
+---
+
+## Why `rgb4all`? *(A Personal Need Project)*
+
+`rgb4all` started as a **personal engineering project** created and branded by **Berkan Özkan** ([berkanozkan@ymail.com](mailto:berkanozkan@ymail.com)) to solve an everyday desktop problem: lighting up a PC with components from four different brands required installing **Logitech G HUB**, **Corsair iCUE 5**, **NZXT CAM**, and **Colorful iGameCenter** simultaneously — burning **1.5 to 2.5 GB of RAM** and keeping more than a dozen background services alive 24/7 just to hold a static color.
+
+`rgb4all` replaces all of them with **one `2.89 MB` native Rust executable** (`rgb4all.exe`) that talks directly to hardware buses, idles at **`4.85 MB` Working Set RAM** and **`0.0%` CPU**, sits quietly in the Windows System Tray, and serves an instant bilingual (**EN / TR**) control panel on demand (`0 MB` UI RAM when the browser tab is closed).
+
+---
+
+## What you can do (`v0.1`)
+
+- **One panel for multiple brands** — Control keyboard, mouse, AIO cooler, motherboard/case ARGB fans, GPU, and DDR5 memory simultaneously or individually.
+- **Zero-RAM on-demand UI** — Left-click the custom `rgb4all` tray icon to open `http://127.0.0.1:7878` in your default browser; close the tab and UI memory drops back to zero.
+- **Bilingual interface (`EN | TR`)** — Instant client-side English and Turkish toggle (`/?lang=en`, `/?lang=tr`) with zero page reload.
+- **Wireless battery & wake smartness** — Never spams RF packets while wireless peripherals sleep. Passively listens for HID++ `0x1D4B` wake events and restores your color within ~50 ms of touching the keyboard or mouse.
+- **Built-in effects & thermal reactivity** — `Static`, `Breathing`, `Rainbow`, `Wave`, `Off` (*Blackout*), and `TempReactive` (smooth CPU/GPU temperature gradient powered by LibreHardwareMonitor `:8085`).
+- **Home Assistant & Deskpanel ready** — Full JSON REST API and `/ws` WebSocket push out of the box (includes [ha-integration-example.yaml](ha-integration-example.yaml)).
+
+---
+
+## Resource Footprint & Zero-Leak Benchmark
+
+Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously:
+
+| Metric | 4 Vendor RGB Suites *(Combined)* | `rgb4all v0.1` *(Native Rust)* |
+| :--- | :--- | :--- |
+| **Background Processes / Services** | 15+ processes & kernel services | **1 silent `.exe`** (`windows_subsystem`) |
+| **Disk / Binary Size** | ~3.5+ GB installed | **`2.89 MB`** single standalone binary |
+| **Settled Idle RAM (Working Set)** | ~1,500 – 2,500 MB | **`4.85 MB`** *(Private: `6.45 MB`)* |
+| **Warmed Peak RAM (HTTP + WS + 20 FPS)** | ~1,800 – 2,800 MB | **`17.34 MB`** Working Set |
+| **Idle CPU Usage (Static / Off)** | 1.5% – 6.0% continuous | **`0.0%`** (`tokio::Notify` zero-spin sleep) |
+| **75-Cycle Stress & Handle Leak Test** | — | **`238 → 238` handles (`Δ = 0`, zero leak)** |
+
+---
+
+## Supported Brands & Reference Test System (`v0.1`)
+
+> [!IMPORTANT]
+> **`v0.1` Hardware Scope:** `rgb4all v0.1` currently supports **Intel, NVIDIA, Logitech, NZXT, Colorful, and Corsair** devices (verified on the reference workstation below), with plans to add broader multi-brand and model support alongside a redesigned native UI in upcoming releases (`v0.2+`).
+
+### Tested Reference Workstation
+- **CPU:** Intel Core i9-14900KF
+- **Motherboard:** Colorful BATTLE-AX Z790M-PLUS D5
+- **GPU:** Colorful iGame GeForce RTX 4080 (16 GB)
+- **Memory:** 64 GB (2×32 GB) Corsair Vengeance RGB DDR5-6400 (`CMH64GX5M2Y6400C32`)
+- **Liquid Cooler:** NZXT Kraken Elite V2
+- **Keyboard & Mouse:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
+- **OS:** Windows 11 Pro x64
+
+### `v0.1` Supported RGB Controllers
+
+| Brand | Model | Bus / Wire Protocol | Identifier | Capabilities |
+| :--- | :--- | :--- | :--- | :--- |
+| **Logitech** | **G915 TKL** *(Lightspeed & Wired)* | USB HID++ 2.0 (`UP=0xFF00 U=0x0002`, 20B) | `046D:C545`, `046D:C343` | Auto `0x8100` Host-Mode unlock, `0x8040` dimmer wake, `0x4522` + `0x8071` dual-zone, passive `0x1D4B` wake restore |
+| **Logitech** | **G903 Lightspeed** *(Wireless & Wired)* | USB HID++ 2.0 (`0x8070` / `0x8071`, 20B) | `046D:C539`, `046D:C086` | Zero-RF sleep preservation, passive wake restore, preserves onboard DPI/buttons |
+| **NZXT** | **Kraken Elite V2** | USB HID (`2024+` 512B Direct `0x26 0x14`) | `1E71:3012` | Direct GRB control across pump ring & fan channels |
+| **Colorful** | **BATTLE-AX Z790M-PLUS D5** *( Onboard & Case ARGB )* | USB HID (`UP=0xFF01`, `0x88` Windowed + `0xFF` Commit) | `2F4C:1000` | 140-LED direct ARGB streaming with 150 ms MCU watchdog keepalive |
+| **Colorful** | **iGame GeForce RTX 4080** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11-byte CRC V1 protocol, strictly gated by Colorful PCI Subsys Vendor `0x7377` |
+| **Corsair** | **Vengeance RGB DDR5** | Intel I801 SMBus via signed `PawnIO` | SMBus `0x18..0x1F` / `0x58..0x5F` | Regs `0x43`/`0x44` verification, CRC-8 32B block write (`0x31`) + `0x90/0xA0` word fallback |
+
+---
+
+## Architecture & Tech Stack
+
+```mermaid
+flowchart TD
+    subgraph UI["Clients & Automation"]
+        Web["Embedded Bilingual Web UI (http://127.0.0.1:7878)"]
+        Tray["Windows System Tray (tray.rs)"]
+        HA["Home Assistant / Deskpanel (REST & WebSocket)"]
+        LHM["LibreHardwareMonitor JSON (:8085)"]
+    end
+
+    subgraph Core["rgb4all v0.1 Core (Rust)"]
+        Axum["Axum HTTP & WS Server (server.rs)"]
+        Engine["RgbEngine (0% Idle Notify / 20 FPS Animator / Keepalive)"]
+        Cfg["TOML Profiles & Config (config.toml)"]
+    end
+
+    subgraph Drivers["Native Hardware Drivers"]
+        Logi["driver-logitech (HID++ 2.0)"]
+        Nzxt["driver-nzxt (USB HID 512B)"]
+        Color["driver-colorful (HID 0xFF01 + NVAPI I2C)"]
+        Cors["driver-corsair (DDR5 SMBus CRC-8)"]
+        Hid["rgb-hid (Win32 Overlapped HID)"]
+    end
+
+    subgraph Buses["Windows Kernel & Driver Buses"]
+        WinHid["hid.dll / setupapi.dll"]
+        NvDll["nvapi64.dll (NVIDIA Driver)"]
+        PawnDll["PawnIOLib.dll + SmbusI801.bin (Signed PawnIO)"]
+    end
+
+    Web <-->|"REST + /ws"| Axum
+    HA <-->|"POST /api/*"| Axum
+    Tray -->|"Arc<RgbEngine>"| Engine
+    Axum <--> Engine
+    Cfg <--> Engine
+    LHM -.->|"CPU / GPU °C"| Engine
+
+    Engine --> Logi & Nzxt & Color & Cors
+    Logi & Nzxt & Color --> Hid --> WinHid
+    Color --> NvDll
+    Cors --> PawnDll
+```
+
+| Crate | Version | License | Purpose |
+| :--- | :--- | :--- | :--- |
+| `tokio` | `1.x` | MIT | Async runtime, timers, and zero-CPU `Notify` idle loop |
+| `axum` | `0.7` | MIT | Embedded HTTP server, REST API, and `/ws` WebSocket push |
+| `windows-sys` | `0.59` | MIT / Apache-2.0 | Direct Win32 FFI (`SetupDi*`, `HidD_*`, overlapped I/O, `ShellExecuteW`) |
+| `tray-icon` | `0.19` | MIT / Apache-2.0 | Native Windows System Tray icon & quick-profile menu |
+| `libloading` | `0.8` | ISC | Runtime dynamic loading of `nvapi64.dll` and `PawnIOLib.dll` |
+| `serde` / `serde_json` / `toml` | `1.x` / `0.8` | MIT / Apache-2.0 | `config.toml` profile persistence & JSON API serialization |
+| `reqwest` | `0.12` | MIT / Apache-2.0 | Optional temperature polling from LibreHardwareMonitor (`:8085`) |
+| `tracing` / `tracing-subscriber` | `0.1` / `0.3` | MIT | Structured logging to `rgb4all.log` |
+
+---
+
+## Quick Start
+
+### 1. Run from Release Archive
+1. Download `rgb4all-v0.1.0-windows-x86_64.zip` from [**Releases**](../../releases), extract it, and copy `config.example.toml` to `config.toml` if you want custom settings.
+2. *(Optional — Corsair DDR5 SMBus only)* Install the signed [**PawnIO**](https://pawnio.eu) driver, place the official `SmbusI801.bin` module next to `rgb4all.exe` (or in `C:\Program Files\PawnIO\`), set `safe_mode = false` under `[drivers.corsair]`, and run `rgb4all.exe` as Administrator.
+3. Launch `rgb4all.exe` — it runs silently in the background and adds the **rgb4all** icon to your Windows System Tray. Left-click the tray icon to open `http://127.0.0.1:7878`.
+
+### 2. Build from Source
+```powershell
+cargo build --release
+
+.\target\release\rgb4all.exe scan --probe     # Enumerate HID buses & probe RGB controllers
+.\target\release\rgb4all.exe serve            # Silent background daemon + Tray + Web UI (:7878)
+.\target\release\rgb4all.exe serve --no-tray  # Headless daemon mode
+.\target\release\rgb4all.exe --version        # Print version & author signature
+```
+
+### REST & WebSocket API (`:7878`)
+- `GET /` (`?lang=en` | `?lang=tr`) — Embedded bilingual Web Control Panel
+- `GET /api/status` — Version, author signature, master power, active profile, LHM temps, device states
+- `GET /api/devices` — Discovered RGB controllers & zones
+- `POST /api/power` — `{"on": true}` or `{"on": false}`
+- `POST /api/all/color` — `{"r": 238, "g": 255, "b": 0, "brightness": 100}`
+- `POST /api/all/effect` — `{"effect": {"type": "Rainbow", "speed": 1.0}, "brightness": 100}`
+- `POST /api/devices/:id/state` — Per-device effect, brightness, and enable toggle
+- `GET /api/profiles` / `POST /api/profiles/:name/apply` — Manage & trigger presets
+- `GET /ws` — Real-time WebSocket state synchronization
+
+---
+
+## Roadmap (`v0.2+`)
+
+- **Expanded Multi-Brand Hardware Support:** Broader VID/PID and I2C coverage across additional Logitech Lightspeed/Lightsync devices (`G502`, `G Pro`, `G815`, `G703`), ASUS Aura, MSI Mystic Light, Razer Chroma, Gigabyte, legacy NZXT Kraken X/Z coolers, and AMD AM5 SMBus (`SmbusPIIX4`).
+- **Redesigned Ground-Up UI:** A brand-new, built-from-scratch user interface featuring spatial per-zone/per-key layout editing, custom gradient timelines, and a guided PawnIO / conflict setup check.
+
+---
+
+## Branding, License & Disclaimers
+
+<p align="center"><img src="assets/logo-animated.gif" width="320" alt="rgb4all animated logo"></p>
+
+- **Original Work & Branding:** `rgb4all` is conceived, written, and branded by **Berkan Özkan** ([berkanozkan@ymail.com](mailto:berkanozkan@ymail.com)). Source code is licensed under [**GPL-2.0-or-later**](LICENSE). All third-party open-source crate licenses and acknowledgements are documented in [**THIRD_PARTY_NOTICES.md**](THIRD_PARTY_NOTICES.md); apart from those licensed third-party components, the `rgb4all` brand, original code, and custom artwork are copyright **© 2026 Berkan Özkan**.
+- **Hardware & SMBus/I2C Disclaimer (NO WARRANTY):** `rgb4all` interacts directly with low-level USB HID, GPU I2C, and motherboard SMBus registers and is provided **"AS IS" without warranty of any kind**. SMBus writes default to `safe_mode = true` in `config.example.toml`.
+- **Dynamic Drivers & Trademarks:** `PawnIO` (`LGPL-2.1-or-later`) and `nvapi64.dll` are loaded dynamically from the host OS and are not redistributed in release archives. *Logitech, NZXT, Colorful, iGame, Corsair, Vengeance, NVIDIA,* and *Windows* are trademarks of their respective owners, cited solely for compatibility identification.

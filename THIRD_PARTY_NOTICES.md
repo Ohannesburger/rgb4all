@@ -1,0 +1,44 @@
+# Third-Party Notices & Brand Attribution
+
+## Brand & Original Work Ownership
+
+**`rgb4all`**, its original Rust source code, architecture, Web UI, documentation, and custom mascot/wordmark artwork (`assets/logo-*.png`, `assets/logo-animated.gif`, `assets/rgb4all.ico`) are created, owned, and branded by:
+
+- **Author & Copyright Holder:** Berkan Özkan (<berkanozkan@ymail.com>)
+- **Copyright:** Copyright © 2026 Berkan Özkan. Released under `GPL-2.0-or-later` (source code); `rgb4all` name and custom mascot/logo artwork remain branded identifiers of Berkan Özkan's `rgb4all` project.
+
+---
+
+## Third-Party Open-Source Crates (Statically Compiled via Cargo)
+
+All Rust crate dependencies are used unmodified under their respective permissive open-source licenses:
+
+| Crate | License | Upstream |
+| :--- | :--- | :--- |
+| `tokio` | MIT | https://github.com/tokio-rs/tokio |
+| `axum` | MIT | https://github.com/tokio-rs/axum |
+| `windows-sys` | MIT OR Apache-2.0 | https://github.com/microsoft/windows-rs |
+| `tray-icon` | MIT OR Apache-2.0 | https://github.com/tauri-apps/tray-icon |
+| `libloading` | ISC | https://github.com/nagisa/rust_libloading |
+| `serde` / `serde_json` | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| `toml` | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
+| `reqwest` | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
+| `tracing` / `tracing-subscriber` | MIT | https://github.com/tokio-rs/tracing |
+| `anyhow` | MIT OR Apache-2.0 | https://github.com/dtolnay/anyhow |
+| `winresource` *(build-only)* | MIT | https://github.com/mxre/winres |
+
+---
+
+## Dynamically Loaded System & Driver Interfaces (Not Redistributed)
+
+`rgb4all` does **not** bundle or redistribute third-party kernel drivers or proprietary SDK binaries:
+
+1. **PawnIO (`PawnIOLib.dll` & `SmbusI801.bin`)** — Copyright © `namazso`, licensed under **LGPL-2.1-or-later** (https://github.com/namazso/PawnIO / https://github.com/namazso/PawnIO.Modules). Loaded dynamically via `LoadLibrary` only if installed on the host Windows system.
+2. **NVIDIA NVAPI (`nvapi64.dll`)** — Resolved dynamically from the host system's installed NVIDIA display driver (`System32`).
+3. **Protocol Research Acknowledgement** — Hardware wire-protocol interoperability research acknowledges the open-source [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) community (`GPL-2.0-or-later`).
+
+---
+
+## Trademarks
+
+*Logitech, G HUB, Lightspeed, NZXT, Kraken, Colorful, iGame, Corsair, Vengeance, NVIDIA,* and *Windows* are registered trademarks or trademarks of their respective owners and are referenced solely under nominative fair use to indicate hardware compatibility. `rgb4all` is an independent project by Berkan Özkan and is not affiliated with or endorsed by any hardware vendor.

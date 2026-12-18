@@ -1,0 +1,45 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LhmSnapshot {
+    pub cpu_temp_c: Option<f32>,
+    pub gpu_temp_c: Option<f32>,
+}
+
+pub async fn poll_lhm(client: &reqwest::Client, url: &str) -> Option<LhmSnapshot> {
+    let resp = client.get(url).send().await.ok()?;
+    let json: Value = resp.json().await.ok()?;
+    let mut snap = LhmSnapshot::default();
+    walk_node(&json, &mut snap, "");
+    Some(snap)
+}
+
+fn walk_node(node: &Value, snap: &mut LhmSnapshot, parent_hint: &str) {
+    let text = node.get("Text").and_then(|v| v.as_str()).unwrap_or("");
+    let val_str = node.get("Value").and_then(|v| v.as_str()).unwrap_or("");
+    let sensor_type = node.get("Type").and_then(|v| v.as_str()).unwrap_or("");
+    let next_hint = if text.is_empty() { parent_hint } else { text };
+
+    if sensor_type == "Temperature" || val_str.contains("°C") {
+        if let Some(temp) = parse_celsius(val_str) {
+            let combined = format!("{} {}", parent_hint, text).to_lowercase();
+            if combined.contains("gpu core") || (combined.contains("gpu") && snap.gpu_temp_c.is_none()) {
+                snap.gpu_temp_c = Some(temp);
+            } else if combined.contains("cpu package") || (combined.contains("core") && snap.cpu_temp_c.is_none()) {
+                snap.cpu_temp_c = Some(temp);
+            }
+        }
+    }
+
+    if let Some(children) = node.get("Children").and_then(|v| v.as_array()) {
+        for child in children {
+            walk_node(child, snap, next_hint);
+        }
+    }
+}
+
+fn parse_celsius(s: &str) -> Option<f32> {
+    let cleaned = s.replace("°C", "").replace(',', ".").trim().to_string();
+    cleaned.split_whitespace().next()?.parse::<f32>().ok()
+}

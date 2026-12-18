@@ -1,0 +1,12 @@
+# Changelog
+
+## [v0.1.0] - 2026-12-18
+
+### Initial Release (`v0.1`)
+- Unified Windows multi-vendor RGB daemon (`rgb4all.exe`) with ~8–17 MB RAM footprint and near-zero idle CPU usage.
+- Embedded dark-mode Web Control Panel, REST API, WebSocket state broadcast (`:7878`), and silent Windows System Tray integration.
+- **Logitech HID++ 2.0 Driver (`driver-logitech`)**: Wireless & wired support for G915 TKL (`046D:C545` / `046D:C343`) and G903 Lightspeed (`046D:C539` / `046D:C086`), including `0x8100` Onboard-to-Host unlock, `0x8040` hardware dimmer control, RF sleep wake-up handshake, and zero-RF passive `0x1D4B` wake event color restoration.
+- **NZXT USB HID Driver (`driver-nzxt`)**: Direct 512-byte HID protocol for NZXT Kraken Elite V2 (`1E71:3012`).
+- **Colorful Driver (`driver-colorful`)**: USB HID `0x88` windowed ARGB streaming with watchdog keepalive for Colorful `2F4C:1000` motherboards, plus NVAPI I2C (`0x61`) control for Colorful iGame GPUs (strictly gated by PCI Subsystem Vendor `0x7377`).
+- **Corsair DDR5 SMBus Driver (`driver-corsair`)**: Direct block-write and `0x90/0xA0` word-write fallback via signed `PawnIO` (`PawnIOLib.dll` + `SmbusI801.bin`).
+- Built-in presets (`Work`, `Gaming`, `Cinema`, `AI Load` via LibreHardwareMonitor temperatures, `Night`, `Off`) and Home Assistant YAML template.

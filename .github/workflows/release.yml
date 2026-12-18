@@ -1,0 +1,58 @@
+name: Release rgb4all
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package release archive & SHA256
+        shell: pwsh
+        run: |
+          $tag = "${env:GITHUB_REF_NAME}"
+          if (-not $tag) { $tag = "v0.1.0" }
+          $stage = "rgb4all-$tag-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/rgb4all.exe "$stage/rgb4all.exe"
+          Copy-Item config.example.toml "$stage/config.example.toml"
+          Copy-Item README.md "$stage/README.md"
+          if (Test-Path docs/README.tr.md) { Copy-Item docs/README.tr.md "$stage/README.tr.md" }
+          Copy-Item CHANGELOG.md "$stage/CHANGELOG.md"
+          Copy-Item ha-integration-example.yaml "$stage/ha-integration-example.yaml"
+          if (Test-Path LICENSE) { Copy-Item LICENSE "$stage/LICENSE" }
+          if (Test-Path THIRD_PARTY_NOTICES.md) { Copy-Item THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" }
+          if (Test-Path SECURITY.md) { Copy-Item SECURITY.md "$stage/SECURITY.md" }
+
+          $zip = "$stage.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
+          $exeHash = (Get-FileHash "$stage/rgb4all.exe" -Algorithm SHA256).Hash.ToLower()
+          $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$exeHash  rgb4all.exe"
+            "$zipHash  $zip"
+          ) | Set-Content -Encoding utf8 SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            rgb4all-*-windows-x86_64.zip
+            SHA256SUMS.txt
+          generate_release_notes: true

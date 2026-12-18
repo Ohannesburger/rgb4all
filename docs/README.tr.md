@@ -1,0 +1,115 @@
+<p align="center"><img src="../assets/logo-icon.png" width="88" alt="rgb4all icon"></p>
+
+<h1 align="center">rgb4all</h1>
+
+<p align="center">
+  <a href="../README.md">English</a> ·
+  <b>Türkçe</b>
+</p>
+
+<p align="center"><b>Farklı markalara ait tüm PC RGB donanımlarını ~5 MB'lık tek bir saf Rust servisiyle yönetin.</b><br>
+Doğrudan USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C ve imzalı PawnIO SMBus sürücüleri.<br>
+Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · Electron veya WebView2 yok.</p>
+
+<p align="center">
+  <a href="#hızlı-başlangıç"><b>Hızlı başlangıç</b></a> ·
+  <a href="#kaynak-tüketimi--sızıntı-leak-testi"><b>Kaynak Tüketimi (~5 MB RAM)</b></a> ·
+  <a href="#desteklenen-markalar--referans-test-sistemi-v01"><b>Desteklenen donanımlar</b></a> ·
+  <a href="#yol-haritası-v02"><b>v0.2 Yol Haritası</b></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.1.0-00b4ff" alt="Sürüm v0.1.0">
+  <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
+  <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
+  <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
+</p>
+
+<p align="center"><img src="hero-v0.1-tr.png" width="920" alt="rgb4all v0.1 Türkçe Web Kontrol Paneli"><br>
+<sub>Windows 11 üzerinde Logitech, NZXT, Colorful ve Corsair donanımlarını tek panelden yöneten <code>rgb4all v0.1</code>.</sub></p>
+
+---
+
+## Neden `rgb4all`? *(Kişisel Bir İhtiyaç Projesi)*
+
+`rgb4all`, **Berkan Özkan** ([berkanozkan@ymail.com](mailto:berkanozkan@ymail.com)) tarafından tamamen **kişisel bir masaüstü ihtiyacından** doğup açık kaynak olarak yayınlanmış bir mühendislik projesidir: Kasada ve masada 4 farklı markanın donanımı bulunduğunda yalnızca ışık rengini ayarlamak için **Logitech G HUB**, **Corsair iCUE 5**, **NZXT CAM** ve **Colorful iGameCenter** uygulamalarını aynı anda çalıştırmak **1.5 – 2.5 GB RAM** tüketiyor ve arka planda 15'ten fazla servis bırakıyordu.
+
+`rgb4all v0.1`, tüm bu yazılımların yerini **`2.89 MB` boyutunda tek bir native Rust çalıştırılabilir dosyası** (`rgb4all.exe`) ile alır. Boşta yalnızca **`4.85 MB` RAM** ve **`%0.0` CPU** harcar; Windows görev çubuğunda (System Tray) sessizce çalışır ve tıklandığında çift dilli (**TR / EN**) kontrol panelini tarayıcıda açar (sekme kapatıldığında arayüz RAM tüketimi **0 MB** olur).
+
+---
+
+## Neler Yapabilirsiniz? (`v0.1`)
+
+- **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR5 RAM aydınlatmasını tek tıkla senkron veya cihaz bazlı yönetin.
+- **Sıfır arayüz RAM yükü** — Görev çubuğundaki özel `rgb4all` simgesine sol tıkladığınızda `http://127.0.0.1:7878` açılır; kapattığınızda arka planda hiçbir tarayıcı/WebView motoru çalışmaz.
+- **Çift dil desteği (`TR | EN`)** — Sayfa yenilenmeden tek tıkla Türkçe / İngilizce geçişi (`/?lang=tr`, `/?lang=en`).
+- **Kablosuz pil dostu uyku yönetimi** — Kablosuz klavye ve fare uyurken RF paketi gönderip pili tüketmez; cihaz uyandığında HID++ `0x1D4B` olayını pasif yakalayıp rengi ~50 ms içinde otomatik geri yükler.
+- **Hazır efektler & sıcaklık reaktif mod** — `Sabit`, `Nefes`, `Gökkuşağı`, `Dalga`, `Kapalı` (*Karartma / Blackout*) ve LibreHardwareMonitor (`:8085`) üzerinden canlı CPU/GPU sıcaklığına göre renk değiştiren `TempReactive` modu.
+- **Home Assistant & Deskpanel entegrasyonu** — Dahili JSON REST API ve `/ws` WebSocket yayını ([ha-integration-example.yaml](../ha-integration-example.yaml) şablonu dahil).
+
+---
+
+## Kaynak Tüketimi & Sızıntı (Leak) Testi
+
+6 fiziksel RGB kontrolcünün tamamı bağlıyken Windows 11 Pro x64 üzerinde yapılan canlı ölçüm sonuçları:
+
+| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.1` *(Saf Rust)* |
+| :--- | :--- | :--- |
+| **Arka Plan Süreç / Servis Sayısı** | 15+ süreç ve servis | **Tek sessiz `.exe`** (`windows_subsystem`) |
+| **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **`2.89 MB`** tek taşınabilir dosya |
+| **Boşta (Idle) RAM Tüketimi** | ~1.500 – 2.500 MB | **`4.85 MB`** Working Set *(Private: `6.45 MB`)* |
+| **Yoğun Kullanım Tepe RAM (HTTP + WS + 20 FPS)** | ~1.800 – 2.800 MB | **`17.34 MB`** Working Set |
+| **Boşta CPU Kullanımı (Sabit / Kapalı)** | %1.5 – %6.0 sürekli | **`%0.0`** (`tokio::Notify` sıfır döngü uyku) |
+| **75 Döngülük Stres & Sızıntı (Leak) Testi** | — | **`238 → 238` handle (`Δ = 0`, sıfır sızıntı)** |
+
+---
+
+## Desteklenen Markalar & Referans Test Sistemi (`v0.1`)
+
+> [!IMPORTANT]
+> **`v0.1` Donanım Kapsamı:** `rgb4all v0.1` şu an **Intel, NVIDIA, Logitech, NZXT, Colorful ve Corsair** marka cihazları desteklemektedir (aşağıdaki referans sistem üzerinde doğrulanmıştır). Sonraki sürümlerde (`v0.2+`) yeni marka/model desteği ve sıfırdan tasarlanan arayüz eklenmesi planlanmaktadır.
+
+### Test Edilen Referans Sistem
+- **İşlemci (CPU):** Intel Core i9-14900KF
+- **Anakart:** Colorful BATTLE-AX Z790M-PLUS D5
+- **Ekran Kartı (GPU):** Colorful iGame GeForce RTX 4080 (16 GB)
+- **Bellek (RAM):** 64 GB (2×32 GB) Corsair Vengeance RGB DDR5-6400 (`CMH64GX5M2Y6400C32`)
+- **Sıvı Soğutucu (AIO):** NZXT Kraken Elite V2
+- **Klavye & Fare:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
+- **İşletim Sistemi:** Windows 11 Pro x64
+
+### `v0.1` Desteklenen RGB Kontrolcüleri
+
+| Marka | Model | Veri Yolu / Protokol | Kimlik (VID:PID / Adres) | Özellikler |
+| :--- | :--- | :--- | :--- | :--- |
+| **Logitech** | **G915 TKL** *(Lightspeed & Kablolu)* | USB HID++ 2.0 (`UP=0xFF00 U=0x0002`, 20B) | `046D:C545`, `046D:C343` | Otomatik `0x8100` Host-Mode kilidi açma, `0x8040` parlaklık, `0x4522` + `0x8071` çift bölge, pasif `0x1D4B` uyanma geri yüklemesi |
+| **Logitech** | **G903 Lightspeed** *(Kablosuz & Kablolu)* | USB HID++ 2.0 (`0x8070` / `0x8071`, 20B) | `046D:C539`, `046D:C086` | Sıfır RF uyku koruması, uyanmada otomatik renk geri yükleme, dahili DPI/tuş hafızasını koruma |
+| **NZXT** | **Kraken Elite V2** | USB HID (`2024+` 512B Doğrudan `0x26 0x14`) | `1E71:3012` | Pompa halkası ve fan kanallarında doğrudan GRB kontrolü |
+| **Colorful** | **BATTLE-AX Z790M-PLUS D5** *(Anakart & Kasa ARGB)* | USB HID (`UP=0xFF01`, `0x88` Pencereli + `0xFF` Commit) | `2F4C:1000` | 140 LED doğrudan ARGB akışı ve 150 ms MCU watchdog keepalive koruması |
+| **Colorful** | **iGame GeForce RTX 4080** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11 bayt CRC'li V1 paketi; yalnızca Colorful PCI Subsys `0x7377` doğrulamalı |
+| **Corsair** | **Vengeance RGB DDR5** | İmzalı `PawnIO` üzerinden Intel I801 SMBus | SMBus `0x18..0x1F` / `0x58..0x5F` | `0x43`/`0x44` kimlik doğrulaması, CRC-8 korumalı 32B blok yazma (`0x31`) + `0x90/0xA0` word fallback |
+
+---
+
+## Hızlı Başlangıç
+
+1. [**Releases**](../../releases) sayfasından `rgb4all-v0.1.0-windows-x86_64.zip` arşivini indirin ve çıkartın (özel ayar için `config.example.toml` dosyasını `config.toml` olarak kopyalayabilirsiniz).
+2. *(İsteğe Bağlı — yalnızca Corsair DDR5 SMBus için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, `SmbusI801.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın.
+3. `rgb4all.exe` dosyasını çalıştırın; pencere açmadan görev çubuğuna yerleşir. Görev çubuğundaki **rgb4all** simgesine sol tıklayarak `http://127.0.0.1:7878` kontrol panelini açın.
+
+---
+
+## Yol Haritası (`v0.2+`)
+
+- **Genişletilmiş Marka ve Model Desteği:** Ek Logitech Lightspeed/Lightsync modelleri (`G502`, `G Pro`, `G815`, `G703`), ASUS Aura, MSI Mystic Light, Razer Chroma, Gigabyte, NZXT Kraken X/Z serileri ve AMD AM5 SMBus (`SmbusPIIX4`) desteği.
+- **Baştan Yazılmış Yeni Nesil Arayüz (UI):** `v0.2+` sürümlerinde sıfırdan tasarlanmış yeni bir kullanıcı arayüzü, bölge/tuş bazlı görsel yerleşim düzenleyici ve tek tıkla çakışma/sürücü kurulum sihirbazı eklenecektir.
+
+---
+
+## Marka, Lisans ve Yasal Bildirimler
+
+<p align="center"><img src="../assets/logo-animated.gif" width="320" alt="rgb4all animasyonlu logo"></p>
+
+- **Özgün Eser & Marka Aidiyeti:** `rgb4all` projesi, özgün Rust kaynak kodları, mimarisi ve özel logo/maskot tasarımları **Berkan Özkan** ([berkanozkan@ymail.com](mailto:berkanozkan@ymail.com)) tarafından geliştirilmiş ve markalanmıştır. Kaynak kodu [**GPL-2.0-or-later**](../LICENSE) lisansıyla açıktır; kullanılan açık kaynaklı üçüncü parti kütüphanelerin lisansları [**THIRD_PARTY_NOTICES.md**](../THIRD_PARTY_NOTICES.md) içinde belirtilmiştir. Bu lisanslı üçüncü parti bileşenler haricindeki tüm özgün kod, tasarım ve `rgb4all` markası **© 2026 Berkan Özkan**'a aittir.
+- **Donanım Sorumluluk Reddi:** Düşük seviyeli USB HID, GPU I2C ve anakart SMBus erişimi nedeniyle yazılım **"OLDUĞU GİBİ" (AS IS), hiçbir garanti verilmeksizin** sunulur.

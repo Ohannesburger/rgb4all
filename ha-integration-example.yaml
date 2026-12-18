@@ -1,0 +1,55 @@
+# Home Assistant Integration Example for rgb4all v0.1
+# Written by Berkan Ozkan <berkanozkan@ymail.com>
+# Replace <PC_IP> with your Windows PC's local LAN IP address (e.g. 192.168.1.50).
+# Add to configuration.yaml (or split into packages/rgb4all.yaml)
+
+rest_command:
+  rgb4all_power:
+    url: "http://<PC_IP>:7878/api/power"
+    method: POST
+    content_type: "application/json"
+    payload: '{"on": {{ on | tojson }}}'
+
+  rgb4all_color:
+    url: "http://<PC_IP>:7878/api/all/color"
+    method: POST
+    content_type: "application/json"
+    payload: '{"r": {{ r }}, "g": {{ g }}, "b": {{ b }}, "brightness": {{ brightness | default(80) }}}'
+
+  rgb4all_profile:
+    url: "http://<PC_IP>:7878/api/profiles/{{ profile }}/apply"
+    method: POST
+
+sensor:
+  - platform: rest
+    name: rgb4all Status
+    resource: http://<PC_IP>:7878/api/status
+    scan_interval: 15
+    value_template: "{{ 'on' if value_json.master_power else 'off' }}"
+    json_attributes:
+      - version
+      - active_profile
+      - devices
+      - lhm
+
+light:
+  - platform: template
+    lights:
+      pc_rgb4all:
+        friendly_name: "PC RGB (rgb4all)"
+        value_template: "{{ is_state('sensor.rgb4all_status', 'on') }}"
+        turn_on:
+          service: rest_command.rgb4all_power
+          data:
+            on: true
+        turn_off:
+          service: rest_command.rgb4all_power
+          data:
+            on: false
+        set_color:
+          service: rest_command.rgb4all_color
+          data:
+            r: "{{ rgb_color[0] }}"
+            g: "{{ rgb_color[1] }}"
+            b: "{{ rgb_color[2] }}"
+            brightness: "{{ (brightness | default(204) / 255 * 100) | round(0) }}"

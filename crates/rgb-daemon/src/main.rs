@@ -1,0 +1,213 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod server;
+mod tray;
+
+use anyhow::Result;
+use rgb_core::{AppConfig, BoxedDevice, RgbEngine};
+use std::fs::OpenOptions;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+#[cfg(windows)]
+fn attach_parent_console() {
+    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_parent_console() {}
+
+const APP_NAME: &str = "rgb4all";
+const APP_VERSION: &str = "v0.1";
+const APP_AUTHOR: &str = "Berkan Ozkan <berkanozkan@ymail.com>";
+
+fn init_logging(is_serve: bool) {
+    if is_serve {
+        let log_path = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("rgb4all.log")))
+            .unwrap_or_else(|| PathBuf::from("rgb4all.log"));
+        if let Ok(file) = OpenOptions::new().create(true).write(true).truncate(true).open(&log_path) {
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(
+                    tracing_subscriber::EnvFilter::try_from_default_env()
+                        .unwrap_or_else(|_| "info".into()),
+                )
+                .with_ansi(false)
+                .with_writer(Mutex::new(file))
+                .try_init();
+            return;
+        }
+    }
+
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info".into()),
+        )
+        .try_init();
+}
+
+fn main() -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let cmd = args.get(1).map(|s| s.as_str()).unwrap_or("serve");
+    let has_probe = args.iter().any(|a| a == "--probe");
+    let no_tray = args.iter().any(|a| a == "--no-tray");
+
+    if matches!(cmd, "--version" | "-V" | "version" | "--help" | "-h" | "help") {
+        attach_parent_console();
+        println!("{APP_NAME} {APP_VERSION} (0.1.0) — Written by {APP_AUTHOR}");
+        println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | g915-diag | version]");
+        return Ok(());
+    }
+    if cmd == "scan" || cmd == "g915-diag" {
+        attach_parent_console();
+    }
+    if cmd == "g915-diag" {
+        let hid = rgb_hid::enumerate_hid_devices();
+        for line in driver_logitech::diagnose_g915(&hid, rgb_core::RgbColor::new(0xEE, 0xFF, 0x00)) {
+            println!("{line}");
+        }
+        return Ok(());
+    }
+    init_logging(cmd == "serve");
+
+    let cfg_path = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("config.toml")))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| PathBuf::from("config.toml"));
+    let cfg = AppConfig::load_or_default(&cfg_path);
+
+    match cmd {
+        "scan" => cmd_scan(has_probe, &cfg),
+        "serve" => cmd_serve(cfg, cfg_path, no_tray),
+        other => {
+            attach_parent_console();
+            eprintln!(
+                "{APP_NAME} {APP_VERSION} — Written by {APP_AUTHOR}\nUnknown command: {}. Use 'scan [--probe]', 'serve [--no-tray]', or 'version'.",
+                other
+            );
+            std::process::exit(1);
+        }
+    }
+}
+
+fn discover_all(cfg: &AppConfig) -> Vec<BoxedDevice> {
+    let hid_devices = rgb_hid::enumerate_hid_devices();
+    let mut all: Vec<BoxedDevice> = Vec::new();
+
+    if cfg.drivers.logitech.enabled {
+        all.extend(driver_logitech::discover(&hid_devices));
+    }
+    if cfg.drivers.nzxt.enabled {
+        all.extend(driver_nzxt::discover(&hid_devices));
+    }
+    if cfg.drivers.colorful.enabled {
+        all.extend(driver_colorful::discover(&hid_devices, &cfg.drivers.colorful));
+    }
+    if cfg.drivers.corsair.enabled {
+        all.extend(driver_corsair::discover(&cfg.drivers.corsair));
+    }
+    all
+}
+
+fn cmd_scan(probe: bool, cfg: &AppConfig) -> Result<()> {
+    let devs = rgb_hid::enumerate_hid_devices();
+    println!("=== HID DEVICES ({}) ===", devs.len());
+    for d in &devs {
+        if matches!(d.vid, 0x046D | 0x1E71 | 0x2F4C | 0x1B1C) {
+            println!(
+                "VID={:04X} PID={:04X} UsagePage=0x{:04X} Usage=0x{:04X} In={} Out={} Feat={} Prod={:?} Mfg={:?}",
+                d.vid,
+                d.pid,
+                d.usage_page,
+                d.usage,
+                d.input_report_len,
+                d.output_report_len,
+                d.feature_report_len,
+                d.product_string,
+                d.manufacturer_string,
+            );
+        }
+    }
+
+    if probe {
+        println!("\n=== DISCOVERED RGB CONTROLLERS ===");
+        let rgb_devs = discover_all(cfg);
+        for d in &rgb_devs {
+            let info = d.info();
+            println!(
+                "- [{}] {} ({:?}) | connected={} | note={}",
+                info.id,
+                info.name,
+                info.brand,
+                info.connected,
+                info.note.as_deref().unwrap_or("-")
+            );
+        }
+    }
+    Ok(())
+}
+
+fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
+    let bind_addr = cfg.server.bind.clone();
+    let devices = discover_all(&cfg);
+    tracing::info!("Discovered {} RGB device(s)", devices.len());
+    for d in &devices {
+        let info = d.info();
+        tracing::info!("  * {} ({}) - {}", info.name, info.id, info.note.as_deref().unwrap_or(""));
+    }
+
+    let engine = RgbEngine::new(devices, cfg);
+
+    if no_tray {
+        let rt = tokio::runtime::Runtime::new()?;
+        rt.block_on(run_async_server(engine, cfg_path, bind_addr))?;
+    } else {
+        let engine_srv = Arc::clone(&engine);
+        let cfg_srv = cfg_path.clone();
+        let bind_srv = bind_addr.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+            if let Err(e) = rt.block_on(run_async_server(engine_srv, cfg_srv, bind_srv)) {
+                tracing::error!("Server error: {}", e);
+            }
+        });
+
+        let panel_url = format!("http://{}", bind_addr.replace("0.0.0.0", "127.0.0.1"));
+        tray::run_tray_loop(engine, panel_url);
+    }
+
+    Ok(())
+}
+
+async fn run_async_server(
+    engine: Arc<RgbEngine>,
+    config_path: PathBuf,
+    bind_addr: String,
+) -> Result<()> {
+    let loop_engine = Arc::clone(&engine);
+    tokio::spawn(async move {
+        loop_engine.run_loop().await;
+    });
+
+    let app = server::build_router(server::AppState {
+        engine,
+        config_path,
+    });
+
+    let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
+    tracing::info!(
+        "{} {} — Written by {} — panel listening on http://{}",
+        APP_NAME,
+        APP_VERSION,
+        APP_AUTHOR,
+        bind_addr
+    );
+    axum::serve(listener, app).await?;
+    Ok(())
+}

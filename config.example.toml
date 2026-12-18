@@ -1,0 +1,70 @@
+[server]
+bind = "0.0.0.0:7878"
+fps = 20
+lhm_url = "http://127.0.0.1:8085/data.json"
+
+[drivers.logitech]
+enabled = true
+
+[drivers.nzxt]
+enabled = true
+
+[drivers.colorful]
+enabled = true
+mb_argb_leds = 24
+gpu_enabled = true
+
+[drivers.corsair]
+enabled = true
+# Set to false ONLY after installing signed PawnIO + SmbusI801.bin on an Intel DDR5 system
+safe_mode = true
+
+[default_effect]
+type = "Static"
+color = { r = 0, g = 180, b = 255 }
+
+[[profiles]]
+name = "Work"
+brightness = 80
+[profiles.effect]
+type = "Static"
+color = { r = 255, g = 240, b = 210 }
+
+[[profiles]]
+name = "Gaming"
+brightness = 100
+[profiles.effect]
+type = "Rainbow"
+speed = 1.0
+
+[[profiles]]
+name = "Cinema"
+brightness = 30
+[profiles.effect]
+type = "Static"
+color = { r = 140, g = 40, b = 255 }
+
+[[profiles]]
+name = "AI Load"
+brightness = 100
+[profiles.effect]
+type = "TempReactive"
+source = "GPU"
+low_c = 40.0
+high_c = 80.0
+cold_color = { r = 0, g = 200, b = 255 }
+hot_color = { r = 255, g = 40, b = 20 }
+
+[[profiles]]
+name = "Night"
+brightness = 15
+[profiles.effect]
+type = "Breathing"
+color = { r = 255, g = 90, b = 20 }
+speed = 0.5
+
+[[profiles]]
+name = "Off"
+brightness = 0
+[profiles.effect]
+type = "Off"

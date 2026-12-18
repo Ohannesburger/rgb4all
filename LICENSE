@@ -1,0 +1,25 @@
+rgb4all - Unified Multi-Vendor RGB Hardware Controller
+Copyright (C) 2026 Berkan Ozkan <berkanozkan@ymail.com>
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0.html>.
+
+---
+
+Third-Party Runtime Compatibility Notices:
+- PawnIO (`PawnIOLib.dll` / `SmbusI801.bin`), Copyright (C) namazso, is licensed under
+  GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later) and loaded dynamically
+  at runtime from the user's local installation (`C:\Program Files\PawnIO\`).
+- NVIDIA NVAPI (`nvapi64.dll`) is loaded dynamically at runtime from the system display driver.
