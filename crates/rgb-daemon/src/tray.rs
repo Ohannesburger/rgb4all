@@ -1,4 +1,5 @@
-use rgb_core::RgbEngine;
+use rgb_core::{RgbEngine, UiMode};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[cfg(windows)]
@@ -20,6 +21,46 @@ fn open_url_silent(url: &str) {
             null(),
             SW_SHOWNORMAL as i32,
         );
+    }
+}
+
+#[cfg(windows)]
+fn find_windows_ui_exe() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(cur) = std::env::current_exe() {
+        if let Some(dir) = cur.parent() {
+            candidates.push(dir.join("rgb4all-ui.exe"));
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        candidates.push(PathBuf::from(local).join("rgb4all").join("rgb4all-ui.exe"));
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        candidates.push(PathBuf::from(pf).join("rgb4all").join("rgb4all-ui.exe"));
+    }
+    candidates.push(PathBuf::from("rgb4all-ui.exe"));
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+#[cfg(windows)]
+fn open_windows_ui_or_fallback(panel_url: &str) {
+    if let Some(exe) = find_windows_ui_exe() {
+        let mut cmd = std::process::Command::new(&exe);
+        if let Some(parent) = exe.parent() {
+            cmd.current_dir(parent);
+        }
+        if cmd.spawn().is_ok() {
+            return;
+        }
+    }
+    open_url_silent(panel_url);
+}
+
+#[cfg(windows)]
+fn open_preferred_ui(engine: &RgbEngine, panel_url: &str) {
+    match engine.preferred_ui() {
+        UiMode::Windows => open_windows_ui_or_fallback(panel_url),
+        UiMode::Web => open_url_silent(panel_url),
     }
 }
 
@@ -48,13 +89,16 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
 
     let menu = Menu::new();
     let item_header = MenuItem::new(concat!("rgb4all v", env!("CARGO_PKG_VERSION")), false, None);
-    let item_open = MenuItem::new("Open Control Panel / Paneli Aç", true, None);
+    let item_win_ui = MenuItem::new("Windows UI (Desktop / Masaüstü)", true, None);
+    let item_web_ui = MenuItem::new("Web UI (Browser / Tarayıcı)", true, None);
     let item_blackout = MenuItem::new("Blackout (All Off / Tümünü Kapat)", true, None);
 
     let _ = menu.append_items(&[
         &item_header,
         &PredefinedMenuItem::separator(),
-        &item_open,
+        &item_win_ui,
+        &item_web_ui,
+        &PredefinedMenuItem::separator(),
         &item_blackout,
         &PredefinedMenuItem::separator(),
     ]);
@@ -74,7 +118,11 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip(concat!("rgb4all v", env!("CARGO_PKG_VERSION"), " (Click to open panel)"))
+        .with_tooltip(concat!(
+            "rgb4all v",
+            env!("CARGO_PKG_VERSION"),
+            " (Click to open preferred UI)"
+        ))
         .with_icon(icon)
         .build()
     {
@@ -86,6 +134,7 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
     };
 
     let url_for_click = panel_url.clone();
+    let engine_for_click = Arc::clone(&engine);
     let tray_rx = TrayIconEvent::receiver();
     std::thread::spawn(move || {
         while let Ok(evt) = tray_rx.recv() {
@@ -99,21 +148,24 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
                     button: MouseButton::Left,
                     ..
                 } => {
-                    open_url_silent(&url_for_click);
+                    open_preferred_ui(&engine_for_click, &url_for_click);
                 }
                 _ => {}
             }
         }
     });
 
-    let id_open = item_open.id().clone();
+    let id_win_ui = item_win_ui.id().clone();
+    let id_web_ui = item_web_ui.id().clone();
     let id_blackout = item_blackout.id().clone();
     let id_quit = item_quit.id().clone();
 
     let menu_rx = MenuEvent::receiver();
     std::thread::spawn(move || {
         while let Ok(evt) = menu_rx.recv() {
-            if evt.id == id_open {
+            if evt.id == id_win_ui {
+                open_windows_ui_or_fallback(&panel_url);
+            } else if evt.id == id_web_ui {
                 open_url_silent(&panel_url);
             } else if evt.id == id_blackout {
                 engine.set_master_power(false);
@@ -137,7 +189,6 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
         }
     }
 
-    // Remove tray icon cleanly and terminate background server threads immediately
     drop(tray);
     std::process::exit(0);
 }

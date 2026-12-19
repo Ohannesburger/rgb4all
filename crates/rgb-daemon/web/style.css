@@ -400,6 +400,27 @@ input[type="range"] {
   grid-template-columns: 1fr;
   gap: 7px;
 }
+.ui-mode-row {
+  margin-top: 9px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(9, 14, 26, 0.45);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ui-mode-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 180px;
+}
+.ui-mode-copy strong { font-size: 0.82rem; color: var(--text); }
+.ui-mode-copy span { font-size: 0.72rem; color: var(--muted); }
+.ui-mode-switch button { white-space: nowrap; }
 .toggle-card {
   display: flex;
   align-items: center;

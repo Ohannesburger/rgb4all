@@ -244,6 +244,14 @@ impl Default for AutomationConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UiMode {
+    #[default]
+    Windows,
+    Web,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedState {
     pub master_power: bool,
@@ -260,6 +268,8 @@ pub struct PersistedState {
     pub hardware_offload: bool,
     #[serde(default)]
     pub language: Option<String>,
+    #[serde(default)]
+    pub preferred_ui: UiMode,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -637,6 +647,7 @@ mod tests {
         assert!(!ps.lock_screen_blackout_enabled);
         assert!(ps.hardware_offload);
         assert!(ps.language.is_none());
+        assert_eq!(ps.preferred_ui, UiMode::Windows);
     }
 
     #[test]

@@ -307,6 +307,22 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "settings_lbl_lang") => "Interface Language:",
         (Lang::Tr, "settings_lbl_lang") => "Arayüz Dili:",
 
+        (Lang::En, "settings_lbl_uimode") => "Default Tray Interface:",
+        (Lang::Tr, "settings_lbl_uimode") => "Varsayılan Görev Çubuğu Arayüzü:",
+
+        (Lang::En, "settings_use_win_ui") => "Use Windows UI",
+        (Lang::Tr, "settings_use_win_ui") => "Windows UI Kullan",
+
+        (Lang::En, "settings_use_web_ui") => "Use Web UI",
+        (Lang::Tr, "settings_use_web_ui") => "Web UI Kullan",
+
+        (Lang::En, "settings_uimode_hint") => {
+            "Left-clicking the Windows tray icon opens the selected UI (right-click offers both)."
+        }
+        (Lang::Tr, "settings_uimode_hint") => {
+            "Sistem tepsisi (tray) simgesine sol tıklayınca seçili arayüz açılır (sağ tıkta her ikisi de bulunur)."
+        }
+
         (Lang::En, "settings_lbl_net") => "Network & Auth:",
         (Lang::Tr, "settings_lbl_net") => "Ağ & Kimlik Doğrulama:",
 

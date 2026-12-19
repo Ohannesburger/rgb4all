@@ -16,7 +16,7 @@ use eframe::egui::{
     self, Align, Color32, ComboBox, CornerRadius, Frame, Layout, Margin, Rect, RichText,
     ScrollArea, Sense, Stroke, TextureHandle, Ui, Vec2,
 };
-use rgb_core::{DeviceBrand, DeviceKind, DeviceSnapshot, DeviceState, Effect, Profile, RgbColor};
+use rgb_core::{DeviceBrand, DeviceKind, DeviceSnapshot, DeviceState, Effect, Profile, RgbColor, UiMode};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -1613,17 +1613,22 @@ impl RgbUiApp {
             return;
         }
         let lang = self.lang;
+        let screen_h = ctx.content_rect().height();
+        let win_h = (screen_h - 80.0).clamp(420.0, 680.0);
         egui::Window::new(tr(lang, "settings_title"))
             .collapsible(false)
             .resizable(false)
-            .fixed_size(Vec2::new(580.0, 0.0))
+            .default_size(Vec2::new(620.0, win_h))
+            .min_width(600.0)
+            .max_width(640.0)
+            .max_height(win_h)
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
                 ScrollArea::vertical()
-                    .max_height(600.0)
-                    .auto_shrink([false, true])
+                    .max_height((win_h - 64.0).max(280.0))
+                    .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        let modal_w = 548.0;
+                        let modal_w = 576.0;
                         ui.set_min_width(modal_w);
                         ui.set_max_width(modal_w);
 
@@ -1690,6 +1695,66 @@ impl RgbUiApp {
                                             }
                                         });
                                 });
+
+                                // 1b) Default Tray Interface (Windows UI vs Web UI)
+                                let current_mode = self
+                                    .status
+                                    .as_ref()
+                                    .map(|s| s.preferred_ui)
+                                    .unwrap_or(UiMode::Windows);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                                    ui.label(
+                                        RichText::new(tr(lang, "settings_lbl_uimode"))
+                                            .size(12.0)
+                                            .strong(),
+                                    );
+                                    Frame::NONE
+                                        .fill(SURFACE_ELEVATED)
+                                        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                                        .corner_radius(CornerRadius::same(255))
+                                        .inner_margin(Margin::symmetric(3, 2))
+                                        .show(ui, |ui| {
+                                            ui.spacing_mut().item_spacing.x = 2.0;
+                                            for (lbl_key, target) in [
+                                                ("settings_use_win_ui", UiMode::Windows),
+                                                ("settings_use_web_ui", UiMode::Web),
+                                            ] {
+                                                let active = current_mode == target;
+                                                let btn = egui::Button::new(
+                                                    RichText::new(tr(lang, lbl_key))
+                                                        .size(11.5)
+                                                        .strong()
+                                                        .color(if active {
+                                                            Color32::from_rgb(5, 17, 29)
+                                                        } else {
+                                                            TEXT_MUTED
+                                                        }),
+                                                )
+                                                .fill(if active {
+                                                    CYAN
+                                                } else {
+                                                    Color32::TRANSPARENT
+                                                })
+                                                .stroke(Stroke::NONE)
+                                                .corner_radius(CornerRadius::same(255))
+                                                .min_size(Vec2::new(108.0, 22.0));
+                                                if ui.add(btn).clicked() && !active {
+                                                    self.worker.send(ApiCommand::UpdateAutomation(
+                                                        AutomationPatch {
+                                                            preferred_ui: Some(target),
+                                                            ..Default::default()
+                                                        },
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                });
+                                ui.label(
+                                    RichText::new(tr(lang, "settings_uimode_hint"))
+                                        .size(10.5)
+                                        .color(TEXT_MUTED),
+                                );
 
                                 // 2) Network, LAN/Auth status, Daemon URL & API Token
                                 let sec_lbl = if let Some(ref st) = self.status {

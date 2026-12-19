@@ -34,6 +34,10 @@ const I18N = {
     descLockBlackout: 'Dim on Win+L / sleep, restore on wake',
     lblHwOffload: 'Hardware Offload (0% RF / CPU)',
     descHwOffload: 'Upload Breathing & Rainbow to Logitech 0x8071 chip',
+    lblUiMode: 'Default Tray Interface',
+    descUiMode: 'Left-clicking the Windows tray icon opens the selected UI (right-click offers both).',
+    useWindowsUi: 'Use Windows UI',
+    useWebUi: 'Use Web UI',
     hwOffloadBadge: 'HW Chip',
     on: 'ON',
     off: 'OFF',
@@ -63,6 +67,9 @@ const I18N = {
     'prof_AI Load': 'AI Load',
     prof_Night: 'Night',
     prof_Off: 'Off',
+    'prof_Tam Kırmızı': 'Full Red',
+    'prof_Tam Beyaz': 'Full White',
+    prof_Rainbow: 'Rainbow',
     sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.4.0 Screen Ambience & Auto Updater',
     updateAvailable: 'New update available',
     updateNow: 'Update Now',
@@ -108,6 +115,10 @@ const I18N = {
     descLockBlackout: 'Win+L / uykuda karart, uyanınca aç',
     lblHwOffload: 'Donanım İçi Efektler (%0 RF / CPU)',
     descHwOffload: 'Breathing & Rainbow efektlerini Logitech 0x8071 çipine yükle',
+    lblUiMode: 'Varsayılan Görev Çubuğu Arayüzü',
+    descUiMode: 'Sistem tepsisi simgesine sol tıklayınca seçili arayüz açılır (sağ tıkta her ikisi de bulunur).',
+    useWindowsUi: 'Windows UI Kullan',
+    useWebUi: 'Web UI Kullan',
     hwOffloadBadge: 'Donanım Çipi',
     on: 'AÇIK',
     off: 'KAPALI',
@@ -137,6 +148,9 @@ const I18N = {
     'prof_AI Load': 'AI Yükü (AI Load)',
     prof_Night: 'Gece (Night)',
     prof_Off: 'Kapalı (Off)',
+    'prof_Tam Kırmızı': 'Tam Kırmızı',
+    'prof_Tam Beyaz': 'Tam Beyaz',
+    prof_Rainbow: 'Gökkuşağı (Rainbow)',
     sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.4.0 Ekran Ambiyansı & Otomatik Güncelleme',
     updateAvailable: 'Yeni güncelleme mevcut',
     updateNow: 'Şimdi Güncelle',
@@ -229,6 +243,10 @@ function setLang(lang, persistRemote = false) {
   $('desc-lock-blackout').textContent = t('descLockBlackout');
   $('lbl-hw-offload').textContent = t('lblHwOffload');
   $('desc-hw-offload').textContent = t('descHwOffload');
+  $('lbl-ui-mode').textContent = t('lblUiMode');
+  $('desc-ui-mode').textContent = t('descUiMode');
+  $('btn-ui-windows').textContent = t('useWindowsUi');
+  $('btn-ui-web').textContent = t('useWebUi');
   $('hdr-devices').textContent = t('hdrDevices');
   $('lbl-refresh').textContent = t('lblRefresh');
   $('hdr-history').textContent = t('hdrHistory');
@@ -726,6 +744,10 @@ function render(data) {
   $('chip-hw-offload').classList.toggle('on', hwOffload);
   $('auto-cpu-note').textContent = (autoSw || hotkeys || lockBl) ? t('autoActiveNote') : t('autoCpuNote');
 
+  const preferredUi = data.preferred_ui === 'web' ? 'web' : 'windows';
+  $('btn-ui-windows')?.classList.toggle('active', preferredUi === 'windows');
+  $('btn-ui-web')?.classList.toggle('active', preferredUi === 'web');
+
   // Profiles
   const pGrid = $('profiles-grid');
   pGrid.innerHTML = '';
@@ -972,6 +994,12 @@ $('chk-lock-blackout').onchange = (e) => {
 };
 $('chk-hw-offload').onchange = (e) => {
   api('/api/automation', 'POST', { hardware_offload: e.target.checked }).then(render).catch(() => {});
+};
+$('btn-ui-windows').onclick = () => {
+  api('/api/automation', 'POST', { preferred_ui: 'windows' }).then(render).catch(() => {});
+};
+$('btn-ui-web').onclick = () => {
+  api('/api/automation', 'POST', { preferred_ui: 'web' }).then(render).catch(() => {});
 };
 
 // Force Device Refresh

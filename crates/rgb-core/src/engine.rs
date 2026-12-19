@@ -3,7 +3,7 @@ use crate::device::BoxedDevice;
 use crate::lhm::{poll_lhm, LhmSnapshot};
 use crate::types::{
     AppConfig, DeviceSnapshot, DeviceState, Effect, HistoryEntry, PersistedState, ProcessRule,
-    Profile, RgbColor,
+    Profile, RgbColor, UiMode,
 };
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -39,6 +39,7 @@ pub struct RgbEngine {
     lock_screen_blackout_enabled: Mutex<bool>,
     hardware_offload_enabled: Mutex<bool>,
     language: Mutex<Option<String>>,
+    preferred_ui: Mutex<UiMode>,
     state_path: Option<PathBuf>,
     notify: Arc<Notify>,
     events_tx: broadcast::Sender<EngineEvent>,
@@ -140,6 +141,10 @@ impl RgbEngine {
             .map(|ps| ps.hardware_offload)
             .unwrap_or(config.hardware_offload);
         let language = persisted.as_ref().and_then(|ps| ps.language.clone());
+        let preferred_ui = persisted
+            .as_ref()
+            .map(|ps| ps.preferred_ui)
+            .unwrap_or_default();
 
         let (events_tx, _) = broadcast::channel(64);
         let engine = Arc::new(Self {
@@ -155,6 +160,7 @@ impl RgbEngine {
             lock_screen_blackout_enabled: Mutex::new(lock_blackout),
             hardware_offload_enabled: Mutex::new(hardware_offload),
             language: Mutex::new(language),
+            preferred_ui: Mutex::new(preferred_ui),
             state_path,
             notify: Arc::new(Notify::new()),
             events_tx,
@@ -227,6 +233,20 @@ impl RgbEngine {
 
     pub fn language(&self) -> Option<String> {
         self.language.lock().unwrap().clone()
+    }
+
+    pub fn preferred_ui(&self) -> UiMode {
+        *self.preferred_ui.lock().unwrap()
+    }
+
+    pub fn set_preferred_ui(&self, mode: UiMode) {
+        let mut g = self.preferred_ui.lock().unwrap();
+        if *g != mode {
+            *g = mode;
+            drop(g);
+            self.persist_state();
+            let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        }
     }
 
     pub fn update_automation(
@@ -588,6 +608,7 @@ impl RgbEngine {
         let lock_screen_blackout_enabled = *self.lock_screen_blackout_enabled.lock().unwrap();
         let hardware_offload = *self.hardware_offload_enabled.lock().unwrap();
         let language = self.language.lock().unwrap().clone();
+        let preferred_ui = *self.preferred_ui.lock().unwrap();
         let devices = {
             let guard = self.devices.lock().unwrap();
             guard
@@ -604,6 +625,7 @@ impl RgbEngine {
             lock_screen_blackout_enabled,
             hardware_offload,
             language,
+            preferred_ui,
         };
         if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
             let tmp = path.with_extension("json.tmp");

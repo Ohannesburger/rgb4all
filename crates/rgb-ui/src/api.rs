@@ -6,6 +6,7 @@ use crate::installer::{
 use anyhow::{bail, Context, Result};
 use rgb_core::{
     DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule, Profile, RgbColor,
+    UiMode,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -48,6 +49,8 @@ pub struct StatusResponse {
     pub process_rules: Vec<ProcessRule>,
     #[serde(default)]
     pub language: Option<String>,
+    #[serde(default)]
+    pub preferred_ui: UiMode,
     #[serde(default)]
     pub lan_enabled: bool,
     #[serde(default)]
@@ -204,6 +207,7 @@ pub struct AutomationPatch {
     pub lock_screen_blackout_enabled: Option<bool>,
     pub hardware_offload: Option<bool>,
     pub language: Option<String>,
+    pub preferred_ui: Option<UiMode>,
 }
 
 #[derive(Debug, Clone)]
@@ -320,6 +324,7 @@ impl ApiWorker {
                                 "lock_screen_blackout_enabled": patch.lock_screen_blackout_enabled,
                                 "hardware_offload": patch.hardware_offload,
                                 "language": patch.language,
+                                "preferred_ui": patch.preferred_ui,
                             });
                             client.emit_status_result(
                                 client.post_json("/api/automation", &body),

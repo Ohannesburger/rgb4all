@@ -12,7 +12,7 @@ use axum::{
 };
 use rgb_core::{
     BoxedDevice, DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule,
-    Profile, RgbColor, RgbEngine,
+    Profile, RgbColor, RgbEngine, UiMode,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -56,6 +56,7 @@ struct StatusResponse {
     hardware_offload: bool,
     process_rules: Vec<ProcessRule>,
     language: Option<String>,
+    preferred_ui: UiMode,
     lan_enabled: bool,
     auth_required: bool,
 }
@@ -86,6 +87,7 @@ struct AutomationReq {
     lock_screen_blackout_enabled: Option<bool>,
     hardware_offload: Option<bool>,
     language: Option<String>,
+    preferred_ui: Option<UiMode>,
 }
 
 #[derive(Deserialize)]
@@ -265,6 +267,7 @@ fn build_status(st: &AppState) -> StatusResponse {
         hardware_offload: engine.hardware_offload_enabled(),
         process_rules: engine.process_rules(),
         language: engine.language(),
+        preferred_ui: engine.preferred_ui(),
         lan_enabled: st.lan_enabled,
         auth_required: st.api_token.is_some(),
     }
@@ -343,6 +346,9 @@ async fn post_automation(
         req.hardware_offload,
         req.language,
     );
+    if let Some(mode) = req.preferred_ui {
+        st.engine.set_preferred_ui(mode);
+    }
     st.automation.sync(&st.engine);
     Json(build_status(&st))
 }
