@@ -521,6 +521,11 @@ input[type="range"] {
   color: #a5b4fc;
   background: rgba(99, 102, 241, 0.14);
 }
+.badge-offload {
+  color: #86efac;
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
 .dev-note { font-size: 0.72rem; color: var(--muted); margin-top: 2px; word-break: break-word; }
 .dev-controls {
   display: flex;

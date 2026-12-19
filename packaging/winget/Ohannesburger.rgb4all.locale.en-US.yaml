@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Ohannesburger.rgb4all
+PackageVersion: 0.3.0
+PackageLocale: en-US
+Publisher: Berkan Ozkan
+PublisherUrl: https://github.com/Ohannesburger
+PublisherSupportUrl: https://github.com/Ohannesburger/rgb4all/issues
+Author: Berkan Ozkan
+PackageName: rgb4all
+PackageUrl: https://github.com/Ohannesburger/rgb4all
+License: GPL-2.0-or-later
+LicenseUrl: https://github.com/Ohannesburger/rgb4all/blob/main/LICENSE
+Copyright: Copyright (C) 2026 Berkan Ozkan
+ShortDescription: Lightweight multi-vendor PC RGB controller daemon & Web/REST panel in Rust.
+Description: >-
+  Control Logitech, NZXT, Colorful, Corsair, AMD, MSI, Razer, and SteelSeries RGB hardware
+  from a single ~5 MB native Rust daemon with zero bloatware, zero telemetry, hardware offload,
+  Windows System Tray integration, and an offline glassmorphism Web Control Panel.
+Tags:
+  - rgb
+  - lighting
+  - hardware
+  - open-source
+  - logitech
+  - corsair
+  - nzxt
+  - rust
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

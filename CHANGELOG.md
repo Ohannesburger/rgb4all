@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.3.0] - 2026-12-19
+
+### Auto Setup, Conflict Guard & Hardware Offload
+- **Hardware Effect Offload (`RgbDevice::offload_effect`):** Added optional `offload_effect(&mut self, effect: &Effect, brightness: u8) -> Result<bool>` to `RgbDevice` and implemented Logitech HID++ `0x8071` (`SendMode` `0x02` Breathing and `0x03` Color Cycle/Rainbow) hardware chip offload for G915 TKL, G903 Lightspeed, and compatible `0x8071` devices. When offloaded, `RgbEngine::run_loop` stops sending software animation frames (0% RF traffic & 0% CPU) and restores the offloaded effect automatically on wireless `0x1D4B` wake. Added `hardware_offload = true` (default) in `AppConfig`, `PersistedState`, `POST /api/automation`, and the Web UI.
+- **Auto Setup CLI & Interactive Wizard (`rgb4all setup`):** Added `rgb4all setup [--wizard | --install | --uninstall | --startup-on | --startup-off | --fix-conflicts]` supporting `%LOCALAPPDATA%\rgb4all` (default) or `%ProgramFiles%\rgb4all` (`--system`), Windows logon Scheduled Task registration (`schtasks`), Start Menu shortcut, PawnIO (`PawnIOLib.dll` / `SmbusI801.bin` / `SmbusPIIX4.bin`) status checks, conflicting vendor RGB process/service termination (`LGHUB`, `iCUE`, `NZXT CAM`, `iGameCenter`, `Razer Synapse`, `SteelSeries GG`, `MSI Center`), and clean deferred uninstallation. Added `packaging/setup.ps1` one-click PowerShell helper.
+- **Winget Manifest Draft (`packaging/winget/`):** Added `Ohannesburger.rgb4all.yaml`, `Ohannesburger.rgb4all.installer.yaml`, and `Ohannesburger.rgb4all.locale.en-US.yaml` portable zip manifests.
+- **Enhanced Anonymized Diagnostics (`rgb4all diag --export`):** Upgraded `rgb4all-diag.json` to schema v2 including PawnIO module presence (`SmbusI801.bin` Intel & `SmbusPIIX4.bin` AMD), NVAPI availability, running vendor conflict summary, and driver config summary while remaining strictly zero-PII.
+
 ## [v0.2.0] - 2026-12-19
 
 ### Offline-Bundled Web UI Redesign, History & Optional Smart Automation

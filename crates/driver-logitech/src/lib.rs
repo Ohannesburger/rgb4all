@@ -1,5 +1,5 @@
 use anyhow::{bail, Result};
-use rgb_core::{DeviceBrand, DeviceInfo, DeviceKind, RgbColor, RgbDevice, ZoneInfo};
+use rgb_core::{DeviceBrand, DeviceInfo, DeviceKind, Effect, RgbColor, RgbDevice, ZoneInfo};
 use rgb_hid::{HidDevice, HidDeviceInfo};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -44,6 +44,7 @@ pub struct LogitechDevice {
     last_tx: Option<Instant>,
     last_idle_poll: Instant,
     tx_err_count: u8,
+    last_offloaded: Option<(Effect, u8)>,
 }
 
 impl LogitechDevice {
@@ -275,6 +276,63 @@ impl LogitechDevice {
         }
     }
 
+    fn prepare_host_mode(&mut self, feat_8071: u8, active_lighting: bool) {
+        if !self.host_initialized {
+            if self.is_g915 {
+                if let Some(f8100) = self.feat_8100_idx {
+                    if let Err(e) = self.hidpp_tx(f8100, 0x10, &[0x02]) {
+                        tracing::debug!("{}: 0x8100 setMode(HOST) note: {}", self.info.name, e);
+                    }
+                }
+                if active_lighting {
+                    if let Some(f8040) = self.feat_8040_idx {
+                        let _ = self.hidpp_tx(f8040, 0x20, &[0x00, 0x64]);
+                    }
+                    let _ = self.hidpp_tx(feat_8071, 0x80, &[0x01, 0x00]);
+                }
+                if let Err(e) = self.hidpp_tx(feat_8071, 0x50, &[0x01, 0x03, 0x07]) {
+                    tracing::debug!("{}: InitializeModeSet note: {}", self.info.name, e);
+                }
+            } else {
+                let _ = self.hidpp_tx(feat_8071, 0x50, &[0x01, 0x03, 0x01]);
+            }
+            self.host_initialized = true;
+        }
+    }
+
+    fn send_hw_offload(&mut self, feat_8071: u8, effect: &Effect, brightness: u8) -> Result<bool> {
+        if build_offload_params(0x00, effect, brightness).is_none() {
+            return Ok(false);
+        }
+        if !self.ensure_awake() {
+            return Ok(false);
+        }
+        let did_init = !self.host_initialized;
+        self.prepare_host_mode(feat_8071, true);
+        if self.is_g915 && (did_init || self.last_tx.is_none_or(|t| t.elapsed() >= Duration::from_millis(600))) {
+            if let Some(f4522) = self.feat_4522_idx {
+                let _ = self.hidpp_tx(f4522, 0x30, &[]);
+                let _ = self.hidpp_tx(f4522, 0x10, &[]);
+            }
+        }
+        let zones: &[u8] = if self.is_g915 { &[0x01u8, 0x00u8] } else { &[0x00u8, 0x01u8] };
+        for &zone in zones {
+            let Some(params) = build_offload_params(zone, effect, brightness) else {
+                return Ok(false);
+            };
+            if let Err(e) = self.hidpp_tx_timeout(feat_8071, 0x10, &params, HIDPP_TIMEOUT_MS) {
+                self.host_initialized = false;
+                self.last_ok = None;
+                return Err(e);
+            }
+        }
+        self.tx_err_count = 0;
+        self.last_tx = Some(Instant::now());
+        self.last_offloaded = Some((effect.clone(), brightness));
+        tracing::info!("{}: offloaded {:?} to 0x8071 hardware chip (0% RF/CPU)", self.info.name, effect);
+        Ok(true)
+    }
+
     fn send_g915_static(&mut self, feat_8071: u8, color: RgbColor, immediate: bool) -> Result<()> {
         let is_rapid = !immediate
             && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
@@ -425,6 +483,7 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_color(&mut self, color: RgbColor) -> Result<()> {
+        self.last_offloaded = None;
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
         }
@@ -439,6 +498,7 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_color_immediate(&mut self, color: RgbColor) -> Result<()> {
+        self.last_offloaded = None;
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
         }
@@ -453,7 +513,21 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_off(&mut self) -> Result<()> {
+        self.last_offloaded = None;
         self.set_color(RgbColor::BLACK)
+    }
+
+    fn offload_effect(&mut self, effect: &Effect, brightness: u8) -> Result<bool> {
+        if !self.features_probed || self.rgb_feature_idx.is_none() {
+            self.init_features();
+        }
+        if self.rgb_feature_id != FEAT_RGB_EFFECTS {
+            return Ok(false);
+        }
+        let Some(feat_idx) = self.rgb_feature_idx else {
+            return Ok(false);
+        };
+        self.send_hw_offload(feat_idx, effect, brightness)
     }
 
     fn has_idle_poll(&self) -> bool {
@@ -487,7 +561,11 @@ impl RgbDevice for LogitechDevice {
             self.host_initialized = false;
             self.last_wake_fail = None;
             self.last_ok = Some(Instant::now());
-            let _ = self.set_color(desired_color);
+            if let Some((eff, bri)) = self.last_offloaded.clone() {
+                let _ = self.offload_effect(&eff, bri);
+            } else {
+                let _ = self.set_color(desired_color);
+            }
         }
     }
 }
@@ -603,6 +681,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     last_tx: None,
                     last_idle_poll: Instant::now(),
                     tx_err_count: 0,
+                    last_offloaded: None,
                 };
                 if is_generic {
                     // For unknown Logitech PIDs, probe wired (0xFF) then wireless slot 1 (0x01)
@@ -643,4 +722,69 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     }
 
     out
+}
+
+/// Build Logitech HID++ `0x8071` (`SendMode` func `0x10`) payload for hardware-offloaded effects.
+/// Supports Breathing (`0x02`) and Color Cycle / Rainbow (`0x03`).
+pub fn build_offload_params(zone: u8, effect: &Effect, brightness: u8) -> Option<[u8; 16]> {
+    let mut params = [0u8; 16];
+    params[0] = zone;
+    params[12] = 0x01;
+    let bri = brightness.min(100);
+    match effect {
+        Effect::Breathing { color, speed } => {
+            let scaled = color.scale(bri);
+            let period_ms = (3000.0 / speed.clamp(0.1, 5.0)).round().clamp(500.0, 10000.0) as u16;
+            params[1] = 0x02;
+            params[2] = scaled.r;
+            params[3] = scaled.g;
+            params[4] = scaled.b;
+            params[5] = (period_ms >> 8) as u8;
+            params[6] = (period_ms & 0xFF) as u8;
+            params[7] = bri;
+            Some(params)
+        }
+        Effect::Rainbow { speed } => {
+            let period_ms = (6000.0 / speed.clamp(0.1, 5.0)).round().clamp(1000.0, 15000.0) as u16;
+            params[1] = 0x03;
+            params[7] = (period_ms >> 8) as u8;
+            params[8] = (period_ms & 0xFF) as u8;
+            params[9] = bri;
+            Some(params)
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offload_params_breathing_and_rainbow() {
+        let b = build_offload_params(
+            0x01,
+            &Effect::Breathing {
+                color: RgbColor::new(200, 100, 50),
+                speed: 1.0,
+            },
+            50,
+        )
+        .expect("breathing params");
+        assert_eq!(b[0], 0x01);
+        assert_eq!(b[1], 0x02);
+        assert_eq!(&b[2..5], &[100, 50, 25]);
+        assert_eq!(u16::from_be_bytes([b[5], b[6]]), 3000);
+        assert_eq!(b[7], 50);
+        assert_eq!(b[12], 0x01);
+
+        let r = build_offload_params(0x00, &Effect::Rainbow { speed: 2.0 }, 80).expect("rainbow params");
+        assert_eq!(r[0], 0x00);
+        assert_eq!(r[1], 0x03);
+        assert_eq!(u16::from_be_bytes([r[7], r[8]]), 3000);
+        assert_eq!(r[9], 80);
+        assert_eq!(r[12], 0x01);
+
+        assert!(build_offload_params(0x00, &Effect::Off, 100).is_none());
+    }
 }

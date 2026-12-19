@@ -52,6 +52,7 @@ struct StatusResponse {
     process_auto_switch_enabled: bool,
     global_hotkeys_enabled: bool,
     lock_screen_blackout_enabled: bool,
+    hardware_offload: bool,
     process_rules: Vec<ProcessRule>,
     language: Option<String>,
     lan_enabled: bool,
@@ -82,6 +83,7 @@ struct AutomationReq {
     process_auto_switch_enabled: Option<bool>,
     global_hotkeys_enabled: Option<bool>,
     lock_screen_blackout_enabled: Option<bool>,
+    hardware_offload: Option<bool>,
     language: Option<String>,
 }
 
@@ -246,7 +248,7 @@ fn build_status(st: &AppState) -> StatusResponse {
     let engine = &st.engine;
     StatusResponse {
         app: "rgb4all",
-        version: "v0.2.0",
+        version: concat!("v", env!("CARGO_PKG_VERSION")),
         master_power: engine.master_power(),
         active_profile: engine.active_profile(),
         lhm: engine.lhm(),
@@ -257,6 +259,7 @@ fn build_status(st: &AppState) -> StatusResponse {
         process_auto_switch_enabled: engine.process_auto_switch_enabled(),
         global_hotkeys_enabled: engine.global_hotkeys_enabled(),
         lock_screen_blackout_enabled: engine.lock_screen_blackout_enabled(),
+        hardware_offload: engine.hardware_offload_enabled(),
         process_rules: engine.process_rules(),
         language: engine.language(),
         lan_enabled: st.lan_enabled,
@@ -334,6 +337,7 @@ async fn post_automation(
         req.process_auto_switch_enabled,
         req.global_hotkeys_enabled,
         req.lock_screen_blackout_enabled,
+        req.hardware_offload,
         req.language,
     );
     st.automation.sync(&st.engine);

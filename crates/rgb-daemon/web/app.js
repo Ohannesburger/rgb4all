@@ -32,6 +32,9 @@ const I18N = {
     descHotkeys: 'Ctrl+Alt+Shift+0..4 (Power & Profiles)',
     lblLockBlackout: 'Lock / Sleep Auto-Blackout',
     descLockBlackout: 'Dim on Win+L / sleep, restore on wake',
+    lblHwOffload: 'Hardware Offload (0% RF / CPU)',
+    descHwOffload: 'Upload Breathing & Rainbow to Logitech 0x8071 chip',
+    hwOffloadBadge: 'HW Chip',
     on: 'ON',
     off: 'OFF',
     hdrDevices: 'Connected Hardware',
@@ -59,7 +62,7 @@ const I18N = {
     'prof_AI Load': 'AI Load',
     prof_Night: 'Night',
     prof_Off: 'Off',
-    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.2.0 offline Web UI',
+    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.3.0 Hardware Offload & Auto Setup',
     updateAvailable: 'New update available',
     tokTitle: 'API Token Required',
     tokDesc: 'Enter the configured rgb4all API token to unlock control.',
@@ -98,6 +101,9 @@ const I18N = {
     descHotkeys: 'Ctrl+Alt+Shift+0..4 (Güç & Profiller)',
     lblLockBlackout: 'Kilit / Uyku Otomatik Karartma',
     descLockBlackout: 'Win+L / uykuda karart, uyanınca aç',
+    lblHwOffload: 'Donanım İçi Efektler (%0 RF / CPU)',
+    descHwOffload: 'Breathing & Rainbow efektlerini Logitech 0x8071 çipine yükle',
+    hwOffloadBadge: 'Donanım Çipi',
     on: 'AÇIK',
     off: 'KAPALI',
     hdrDevices: 'Bağlı Donanımlar',
@@ -125,7 +131,7 @@ const I18N = {
     'prof_AI Load': 'AI Yükü (AI Load)',
     prof_Night: 'Gece (Night)',
     prof_Off: 'Kapalı (Off)',
-    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.2.0 çevrimdışı Web UI',
+    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.3.0 Donanım İçi Efekt & Kurulum',
     updateAvailable: 'Yeni güncelleme mevcut',
     tokTitle: 'API Token Gerekli',
     tokDesc: 'Kontrol panelini açmak için yapılandırılmış rgb4all API token değerini girin.',
@@ -135,7 +141,7 @@ const I18N = {
   },
 };
 
-const CURRENT_VERSION = 'v0.2.0';
+const CURRENT_VERSION = 'v0.3.0';
 const BUILTIN_PROFILES = new Set(['Work', 'Gaming', 'Cinema', 'AI Load', 'Night', 'Off']);
 
 const urlLang = new URLSearchParams(location.search).get('lang');
@@ -211,6 +217,8 @@ function setLang(lang, persistRemote = false) {
   $('desc-hotkeys').textContent = t('descHotkeys');
   $('lbl-lock-blackout').textContent = t('lblLockBlackout');
   $('desc-lock-blackout').textContent = t('descLockBlackout');
+  $('lbl-hw-offload').textContent = t('lblHwOffload');
+  $('desc-hw-offload').textContent = t('descHwOffload');
   $('hdr-devices').textContent = t('hdrDevices');
   $('lbl-refresh').textContent = t('lblRefresh');
   $('hdr-history').textContent = t('hdrHistory');
@@ -678,16 +686,20 @@ function render(data) {
   const autoSw = !!data.process_auto_switch_enabled;
   const hotkeys = !!data.global_hotkeys_enabled;
   const lockBl = !!data.lock_screen_blackout_enabled;
+  const hwOffload = data.hardware_offload !== false;
 
   $('chk-auto-switch').checked = autoSw;
   $('chk-hotkeys').checked = hotkeys;
   $('chk-lock-blackout').checked = lockBl;
+  $('chk-hw-offload').checked = hwOffload;
   $('chip-auto-switch').textContent = autoSw ? t('on') : t('off');
   $('chip-auto-switch').classList.toggle('on', autoSw);
   $('chip-hotkeys').textContent = hotkeys ? t('on') : t('off');
   $('chip-hotkeys').classList.toggle('on', hotkeys);
   $('chip-lock-blackout').textContent = lockBl ? t('on') : t('off');
   $('chip-lock-blackout').classList.toggle('on', lockBl);
+  $('chip-hw-offload').textContent = hwOffload ? t('on') : t('off');
+  $('chip-hw-offload').classList.toggle('on', hwOffload);
   $('auto-cpu-note').textContent = (autoSw || hotkeys || lockBl) ? t('autoActiveNote') : t('autoCpuNote');
 
   // Profiles
@@ -783,6 +795,7 @@ function render(data) {
           <div class="dev-note">${escapeHtml(d.info.note || '')}</div>
         </div>
         <div class="dev-badges">
+          ${d.offloaded ? `<span class="badge badge-offload">${t('hwOffloadBadge')}</span>` : ''}
           <span class="badge badge-zone">${zoneCount} ${t('zones')}</span>
           <span class="badge">${d.info.brand}</span>
         </div>
@@ -931,6 +944,9 @@ $('chk-hotkeys').onchange = (e) => {
 };
 $('chk-lock-blackout').onchange = (e) => {
   api('/api/automation', 'POST', { lock_screen_blackout_enabled: e.target.checked }).then(render).catch(() => {});
+};
+$('chk-hw-offload').onchange = (e) => {
+  api('/api/automation', 'POST', { hardware_offload: e.target.checked }).then(render).catch(() => {});
 };
 
 // Force Device Refresh

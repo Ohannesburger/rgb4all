@@ -1,3 +1,6 @@
+# Offload Breathing & Rainbow effects to hardware controller chip when supported (Logitech 0x8071) -> 0% RF/CPU
+hardware_offload = true
+
 [server]
 bind = "0.0.0.0:7878"
 # Set to false to restrict the HTTP/WebSocket panel to 127.0.0.1 (local-only)

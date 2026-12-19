@@ -1,4 +1,4 @@
-use crate::types::{DeviceInfo, RgbColor};
+use crate::types::{DeviceInfo, Effect, RgbColor};
 use anyhow::Result;
 
 pub trait RgbDevice: Send + Sync {
@@ -30,6 +30,11 @@ pub trait RgbDevice: Send + Sync {
         false
     }
     fn poll_idle(&mut self, _desired_color: RgbColor) {}
+    /// Optionally offload an animated effect directly to the device's hardware controller chip.
+    /// Returns `Ok(true)` if hardware now drives the effect autonomously (0% engine RF/CPU).
+    fn offload_effect(&mut self, _effect: &Effect, _brightness: u8) -> Result<bool> {
+        Ok(false)
+    }
 }
 
 pub type BoxedDevice = Box<dyn RgbDevice>;

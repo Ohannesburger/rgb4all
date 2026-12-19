@@ -178,6 +178,8 @@ pub struct DeviceSnapshot {
     pub info: DeviceInfo,
     pub state: DeviceState,
     pub current_color: RgbColor,
+    #[serde(default)]
+    pub offloaded: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -250,6 +252,8 @@ pub struct PersistedState {
     pub global_hotkeys_enabled: bool,
     #[serde(default)]
     pub lock_screen_blackout_enabled: bool,
+    #[serde(default = "default_true")]
+    pub hardware_offload: bool,
     #[serde(default)]
     pub language: Option<String>,
 }
@@ -476,6 +480,8 @@ pub struct AppConfig {
     pub drivers: DriversConfig,
     #[serde(default)]
     pub automation: AutomationConfig,
+    #[serde(default = "default_true")]
+    pub hardware_offload: bool,
     #[serde(default = "default_effect")]
     pub default_effect: Effect,
     #[serde(default = "default_profiles")]
@@ -570,6 +576,7 @@ impl Default for AppConfig {
             server: ServerConfig::default(),
             drivers: DriversConfig::default(),
             automation: AutomationConfig::default(),
+            hardware_offload: true,
             default_effect: default_effect(),
             profiles: default_profiles(),
         }
@@ -624,6 +631,7 @@ mod tests {
         assert!(!ps.process_auto_switch_enabled);
         assert!(!ps.global_hotkeys_enabled);
         assert!(!ps.lock_screen_blackout_enabled);
+        assert!(ps.hardware_offload);
         assert!(ps.language.is_none());
     }
 

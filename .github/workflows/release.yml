@@ -40,6 +40,7 @@ jobs:
           if (Test-Path LICENSE) { Copy-Item LICENSE "$stage/LICENSE" }
           if (Test-Path THIRD_PARTY_NOTICES.md) { Copy-Item THIRD_PARTY_NOTICES.md "$stage/THIRD_PARTY_NOTICES.md" }
           if (Test-Path SECURITY.md) { Copy-Item SECURITY.md "$stage/SECURITY.md" }
+          if (Test-Path packaging/setup.ps1) { Copy-Item packaging/setup.ps1 "$stage/setup.ps1" }
 
           $zip = "$stage.zip"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force

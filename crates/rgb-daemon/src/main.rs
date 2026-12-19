@@ -2,6 +2,7 @@
 
 mod automation;
 mod server;
+mod setup;
 mod tray;
 
 use anyhow::Result;
@@ -22,7 +23,7 @@ fn attach_parent_console() {
 fn attach_parent_console() {}
 
 const APP_NAME: &str = "rgb4all";
-const APP_VERSION: &str = "v0.2.0";
+const APP_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 #[cfg(windows)]
@@ -105,12 +106,15 @@ fn main() -> Result<()> {
 
     if matches!(cmd, "--version" | "-V" | "version" | "--help" | "-h" | "help") {
         attach_parent_console();
-        println!("{APP_NAME} {APP_VERSION} (0.2.0)");
-        println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | diag [--export] | g915-diag | version]");
+        println!("{APP_NAME} {APP_VERSION} ({})", env!("CARGO_PKG_VERSION"));
+        println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | diag [--export] | setup [--wizard|--install|--uninstall|--startup-on|--startup-off|--fix-conflicts] | g915-diag | version]");
         return Ok(());
     }
-    if cmd == "scan" || cmd == "diag" || cmd == "g915-diag" {
+    if matches!(cmd, "scan" | "diag" | "g915-diag" | "setup") {
         attach_parent_console();
+    }
+    if cmd == "setup" {
+        return setup::run_setup_cli(&args[2..]);
     }
     if cmd == "g915-diag" {
         let hid = rgb_hid::enumerate_hid_devices();
@@ -213,7 +217,7 @@ fn cmd_scan(probe: bool, cfg: &AppConfig) -> Result<()> {
     Ok(())
 }
 
-fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {
+fn build_diag_report(cfg: &AppConfig) -> serde_json::Value {
     let devs = rgb_hid::enumerate_hid_devices();
     let hid_summary: Vec<serde_json::Value> = devs
         .iter()
@@ -242,21 +246,47 @@ fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {
                 "name": info.name,
                 "brand": format!("{:?}", info.brand),
                 "kind": format!("{:?}", info.kind),
+                "zones": info.zones.len(),
                 "connected": info.connected,
                 "note": info.note,
             })
         })
         .collect();
 
+    let pawnio = setup::check_pawnio_status();
+    let nvapi_available = setup::check_nvapi_available();
+    let conflicts = automation::detect_vendor_conflicts();
+
     // Strictly anonymized hardware report: no IP, MAC, hostname, username, serial, or paths.
-    let report = serde_json::json!({
+    serde_json::json!({
+        "schema_version": "2",
         "app": APP_NAME,
         "version": APP_VERSION,
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
+        "pawnio": pawnio,
+        "nvapi_available": nvapi_available,
+        "vendor_conflicts": conflicts,
+        "driver_config_summary": {
+            "hardware_offload": cfg.hardware_offload,
+            "logitech_enabled": cfg.drivers.logitech.enabled,
+            "nzxt_enabled": cfg.drivers.nzxt.enabled,
+            "colorful_enabled": cfg.drivers.colorful.enabled,
+            "corsair_enabled": cfg.drivers.corsair.enabled,
+            "corsair_safe_mode": cfg.drivers.corsair.safe_mode,
+            "amd_enabled": cfg.drivers.amd.enabled,
+            "amd_safe_mode": cfg.drivers.amd.safe_mode,
+            "msi_enabled": cfg.drivers.msi.enabled,
+            "razer_enabled": cfg.drivers.razer.enabled,
+            "steelseries_enabled": cfg.drivers.steelseries.enabled,
+        },
         "hid_interfaces": hid_summary,
         "discovered_controllers": discovered,
-    });
+    })
+}
+
+fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {
+    let report = build_diag_report(cfg);
     let pretty = serde_json::to_string_pretty(&report)?;
     if export {
         let out_path = std::env::current_exe()
@@ -264,11 +294,28 @@ fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {
             .and_then(|p| p.parent().map(|d| d.join("rgb4all-diag.json")))
             .unwrap_or_else(|| PathBuf::from("rgb4all-diag.json"));
         std::fs::write(&out_path, &pretty)?;
-        println!("Anonymized hardware diagnostic report written to: rgb4all-diag.json");
+        println!("Anonymized hardware diagnostic report (v2) written to: rgb4all-diag.json");
     } else {
         println!("{pretty}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diag_report_is_v2_and_zero_pii() {
+        let cfg = AppConfig::default();
+        let report = build_diag_report(&cfg);
+        assert_eq!(report["schema_version"], "2");
+        assert!(report["pawnio"].is_object());
+        assert!(report["driver_config_summary"]["hardware_offload"].as_bool().unwrap());
+        let raw = serde_json::to_string(&report).unwrap();
+        assert!(!raw.contains("C:\\Users"));
+        assert!(!raw.contains("/home/"));
+    }
 }
 
 fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {

@@ -22,6 +22,7 @@ struct ManagedDevice {
     device: BoxedDevice,
     state: DeviceState,
     last_color: RgbColor,
+    offloaded: bool,
 }
 
 pub struct RgbEngine {
@@ -35,6 +36,7 @@ pub struct RgbEngine {
     process_auto_switch_enabled: Mutex<bool>,
     global_hotkeys_enabled: Mutex<bool>,
     lock_screen_blackout_enabled: Mutex<bool>,
+    hardware_offload_enabled: Mutex<bool>,
     language: Mutex<Option<String>>,
     state_path: Option<PathBuf>,
     notify: Arc<Notify>,
@@ -113,6 +115,7 @@ impl RgbEngine {
                     device: d,
                     state,
                     last_color: RgbColor::BLACK,
+                    offloaded: false,
                 }
             })
             .collect();
@@ -130,6 +133,10 @@ impl RgbEngine {
             .as_ref()
             .map(|ps| ps.lock_screen_blackout_enabled)
             .unwrap_or(config.automation.lock_screen_blackout_enabled);
+        let hardware_offload = persisted
+            .as_ref()
+            .map(|ps| ps.hardware_offload)
+            .unwrap_or(config.hardware_offload);
         let language = persisted.as_ref().and_then(|ps| ps.language.clone());
 
         let (events_tx, _) = broadcast::channel(64);
@@ -144,6 +151,7 @@ impl RgbEngine {
             process_auto_switch_enabled: Mutex::new(process_auto_switch),
             global_hotkeys_enabled: Mutex::new(global_hotkeys),
             lock_screen_blackout_enabled: Mutex::new(lock_blackout),
+            hardware_offload_enabled: Mutex::new(hardware_offload),
             language: Mutex::new(language),
             state_path,
             notify: Arc::new(Notify::new()),
@@ -207,6 +215,10 @@ impl RgbEngine {
         *self.lock_screen_blackout_enabled.lock().unwrap()
     }
 
+    pub fn hardware_offload_enabled(&self) -> bool {
+        *self.hardware_offload_enabled.lock().unwrap()
+    }
+
     pub fn process_rules(&self) -> Vec<ProcessRule> {
         self.config.lock().unwrap().automation.process_rules.clone()
     }
@@ -220,9 +232,11 @@ impl RgbEngine {
         process_auto_switch: Option<bool>,
         global_hotkeys: Option<bool>,
         lock_blackout: Option<bool>,
+        hardware_offload: Option<bool>,
         language: Option<String>,
     ) {
         let mut changed = false;
+        let mut reapply = false;
         if let Some(v) = process_auto_switch {
             let mut g = self.process_auto_switch_enabled.lock().unwrap();
             if *g != v {
@@ -286,6 +300,28 @@ impl RgbEngine {
                 );
             }
         }
+        if let Some(v) = hardware_offload {
+            let mut g = self.hardware_offload_enabled.lock().unwrap();
+            if *g != v {
+                *g = v;
+                drop(g);
+                changed = true;
+                reapply = true;
+                self.record_history(
+                    "automation",
+                    if v {
+                        "Hardware offload enabled (0% CPU/RF)"
+                    } else {
+                        "Hardware offload disabled (software frames)"
+                    },
+                    if v {
+                        "Donanım içi efektler açıldı (%0 CPU/RF)"
+                    } else {
+                        "Donanım içi efektler kapatıldı (yazılım kareleri)"
+                    },
+                );
+            }
+        }
         if let Some(lang) = language {
             let normalized = lang.to_lowercase();
             if normalized == "en" || normalized == "tr" {
@@ -295,6 +331,10 @@ impl RgbEngine {
                     changed = true;
                 }
             }
+        }
+        if reapply {
+            self.apply_static_now(true);
+            self.notify.notify_one();
         }
         if changed {
             self.persist_state();
@@ -335,6 +375,7 @@ impl RgbEngine {
                         device: d,
                         state,
                         last_color: RgbColor::BLACK,
+                        offloaded: false,
                     }
                 })
                 .collect();
@@ -359,6 +400,7 @@ impl RgbEngine {
                 info: m.device.info(),
                 state: m.state.clone(),
                 current_color: m.last_color,
+                offloaded: m.offloaded,
             })
             .collect()
     }
@@ -542,6 +584,7 @@ impl RgbEngine {
         let process_auto_switch_enabled = *self.process_auto_switch_enabled.lock().unwrap();
         let global_hotkeys_enabled = *self.global_hotkeys_enabled.lock().unwrap();
         let lock_screen_blackout_enabled = *self.lock_screen_blackout_enabled.lock().unwrap();
+        let hardware_offload = *self.hardware_offload_enabled.lock().unwrap();
         let language = self.language.lock().unwrap().clone();
         let devices = {
             let guard = self.devices.lock().unwrap();
@@ -557,6 +600,7 @@ impl RgbEngine {
             process_auto_switch_enabled,
             global_hotkeys_enabled,
             lock_screen_blackout_enabled,
+            hardware_offload,
             language,
         };
         if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
@@ -659,10 +703,12 @@ impl RgbEngine {
 
     fn apply_static_now(&self, force: bool) {
         let power = *self.master_power.lock().unwrap();
+        let hw_offload = *self.hardware_offload_enabled.lock().unwrap();
         let lhm = self.lhm_snapshot.lock().unwrap().clone();
         let mut guard = self.devices.lock().unwrap();
         for m in guard.iter_mut() {
             if !power || !m.state.enabled || matches!(m.state.effect, Effect::Off) {
+                m.offloaded = false;
                 if force || m.last_color != RgbColor::BLACK {
                     if let Err(e) = m.device.set_off() {
                         tracing::warn!("set_off({}) failed: {}", m.device.id(), e);
@@ -672,6 +718,7 @@ impl RgbEngine {
                 continue;
             }
             if !m.state.effect.is_animated() {
+                m.offloaded = false;
                 let color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
                 if force || color != m.last_color {
                     let res = if force {
@@ -684,6 +731,22 @@ impl RgbEngine {
                     }
                     m.last_color = color;
                 }
+            } else if hw_offload {
+                match m.device.offload_effect(&m.state.effect, m.state.brightness) {
+                    Ok(true) => {
+                        m.offloaded = true;
+                        m.last_color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
+                    }
+                    Ok(false) => {
+                        m.offloaded = false;
+                    }
+                    Err(e) => {
+                        tracing::debug!("offload_effect({}) fallback to SW: {}", m.device.id(), e);
+                        m.offloaded = false;
+                    }
+                }
+            } else {
+                m.offloaded = false;
             }
         }
     }
@@ -741,9 +804,11 @@ impl RgbEngine {
                 } else {
                     let anim = guard
                         .iter()
-                        .any(|m| m.state.enabled && m.state.effect.is_animated());
+                        .any(|m| m.state.enabled && m.state.effect.is_animated() && !m.offloaded);
                     let temp = guard.iter().any(|m| {
-                        m.state.enabled && matches!(m.state.effect, Effect::TempReactive { .. })
+                        m.state.enabled
+                            && !m.offloaded
+                            && matches!(m.state.effect, Effect::TempReactive { .. })
                     });
                     (anim, temp, keepalive, idle_poll)
                 }
@@ -791,7 +856,7 @@ impl RgbEngine {
                         }
                         continue;
                     }
-                    if m.state.effect.is_animated() {
+                    if m.state.effect.is_animated() && !m.offloaded {
                         let color = eval_effect(&m.state.effect, t, &lhm).scale(m.state.brightness);
                         if color != m.last_color || (do_keepalive && m.device.needs_keepalive()) {
                             if let Err(e) = m.device.set_color(color) {
@@ -944,14 +1009,62 @@ mod tests {
         assert!(!engine.global_hotkeys_enabled());
         assert!(!engine.lock_screen_blackout_enabled());
 
-        engine.update_automation(Some(true), Some(true), Some(false), Some("tr".into()));
+        engine.update_automation(Some(true), Some(true), Some(false), Some(true), Some("tr".into()));
         let reloaded = RgbEngine::new(vec![DummyDevice::new("d1", "Dev 1")], AppConfig::default(), Some(tmp.clone()));
         assert!(reloaded.process_auto_switch_enabled());
         assert!(reloaded.global_hotkeys_enabled());
         assert!(!reloaded.lock_screen_blackout_enabled());
+        assert!(reloaded.hardware_offload_enabled());
         assert_eq!(reloaded.language().as_deref(), Some("tr"));
 
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn hardware_offload_sets_flag_and_toggles_cleanly() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct OffloadDev {
+            id: String,
+            offloads: Arc<AtomicUsize>,
+        }
+        impl RgbDevice for OffloadDev {
+            fn id(&self) -> &str { &self.id }
+            fn info(&self) -> DeviceInfo {
+                DeviceInfo {
+                    id: self.id.clone(),
+                    name: "Offload Dev".into(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Keyboard,
+                    zones: vec![ZoneInfo { id: "all".into(), name: "All".into(), led_count: 1 }],
+                    connected: true,
+                    note: None,
+                }
+            }
+            fn set_color(&mut self, _color: RgbColor) -> anyhow::Result<()> { Ok(()) }
+            fn offload_effect(&mut self, effect: &Effect, _brightness: u8) -> anyhow::Result<bool> {
+                if matches!(effect, Effect::Breathing { .. } | Effect::Rainbow { .. }) {
+                    self.offloads.fetch_add(1, Ordering::SeqCst);
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+        }
+
+        let offloads = Arc::new(AtomicUsize::new(0));
+        let dev: BoxedDevice = Box::new(OffloadDev {
+            id: "logi-1".into(),
+            offloads: Arc::clone(&offloads),
+        });
+        let engine = RgbEngine::new(vec![dev], AppConfig::default(), None);
+        assert!(engine.hardware_offload_enabled());
+
+        engine.set_all(Effect::Rainbow { speed: 1.0 }, Some(90));
+        assert_eq!(offloads.load(Ordering::SeqCst), 1);
+        assert!(engine.snapshots()[0].offloaded);
+
+        engine.update_automation(None, None, None, Some(false), None);
+        assert!(!engine.snapshots()[0].offloaded);
     }
 
     #[test]
