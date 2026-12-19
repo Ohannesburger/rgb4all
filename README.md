@@ -76,10 +76,11 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 | **Disk / Binary Size** | ~3.5+ GB installed | **~4 MB** single standalone binary |
 | **Settled Idle RAM (Working Set)** | ~1.5 – 2.5 GB | **`4.85 MB`** *(Private: `6.45 MB`)* |
 | **Warmed Peak RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
+| **Optional Native Desktop UI (`rgb4all-ui.exe`, `v0.5.0-dev`)** | Always resident (hundreds of MB) | **`~55–60 MB`** *only while UI window is open* (**`0 MB`** when closed) |
 | **Idle CPU Usage (Static / Off)** | 1.5% – 6.0% continuous | **`0.0%`** (`tokio::Notify` zero-spin sleep) |
 | **75-Cycle Stress & Handle Leak Test** | — | **`238 → 238` handles (`Δ = 0`, zero leak)** |
 
-<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further.*</sub>
+<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further. In `v0.5.0-dev`, the 24/7 background daemon (`rgb4all.exe`) continues to run at ~5–7 MB RAM; launching the optional `eframe`/`glow` native desktop window (`rgb4all-ui.exe`) allocates ~55–60 MB of OpenGL/font-atlas memory while open and releases all of it (`0 MB`) as soon as the window is closed.*</sub>
 
 ---
 

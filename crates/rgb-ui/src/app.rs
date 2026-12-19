@@ -3,14 +3,14 @@ use crate::api::{
     AutomationPatch, EffectKind, StatusResponse, UiSettings, UpdateCheckResult,
 };
 use crate::i18n::{detect_default_lang, localize_history_kind, localize_profile_name, tr, Lang};
-use crate::installer::{default_install_dir, InstallPlan, SetupStatus, UninstallPlan};
+use crate::installer::{default_install_dir, relaunch_as_admin, InstallPlan, SetupStatus, UninstallPlan};
 use crate::rig_preview::RigPreviewState;
 use crate::theme::{
     apply_theme, danger_button, github_icon_button, glass_frame, glass_subcard, gradient_button,
     icon_pill_badge, load_logo_texture, paint_ambient_background, paint_brand_title,
-    paint_vector_icon, pill_badge, styled_icon_button, BtnStyle, VectorIcon, BG_BASE,
-    BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT, SURFACE_DEEP, SURFACE_ELEVATED,
-    TEXT_MUTED, TEXT_PRIMARY, VIOLET_SOFT, WARN_SOFT,
+    paint_vector_icon, pill_badge, profile_chip_button, styled_icon_button, BtnStyle, VectorIcon,
+    BG_BASE, BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT, SURFACE_DEEP,
+    SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, VIOLET_SOFT, WARN_SOFT,
 };
 use eframe::egui::{
     self, Align, Color32, ComboBox, CornerRadius, Frame, Layout, Margin, Rect, RichText,
@@ -425,23 +425,6 @@ impl RgbUiApp {
             self.worker.send(ApiCommand::RefreshDevices);
         }
 
-        // Setup & Uninstaller Wizard button
-        if styled_icon_button(
-            ui,
-            Some(VectorIcon::Setup),
-            tr(lang, "btn_setup"),
-            BtnStyle::SubtleCyan,
-            true,
-        )
-        .clicked()
-        {
-            self.setup_uninstall_focus = false;
-            self.setup_msg = None;
-            self.worker
-                .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
-            self.show_setup_modal = true;
-        }
-
         // Language Switch EN | TR
         Frame::NONE
             .fill(SURFACE_ELEVATED)
@@ -499,14 +482,19 @@ impl RgbUiApp {
             BORDER_SUBTLE,
         );
 
-        // Perf Pill
-        pill_badge(
-            ui,
-            tr(lang, "perf_pill"),
-            EMERALD_SOFT,
-            Color32::from_rgba_unmultiplied(34, 197, 94, 22),
-            Color32::from_rgba_unmultiplied(34, 197, 94, 85),
-        );
+        // Perf Pill (with hover tooltip explaining daemon vs UI open RAM)
+        let perf_resp = ui
+            .scope(|ui| {
+                pill_badge(
+                    ui,
+                    tr(lang, "perf_pill"),
+                    EMERALD_SOFT,
+                    Color32::from_rgba_unmultiplied(34, 197, 94, 22),
+                    Color32::from_rgba_unmultiplied(34, 197, 94, 85),
+                );
+            })
+            .response;
+        perf_resp.on_hover_text(tr(lang, "perf_tooltip"));
 
         // Security / LAN / Token badge
         let sec_lbl = if let Some(ref st) = self.status {
@@ -556,9 +544,11 @@ impl RgbUiApp {
 
     fn draw_topbar(&mut self, ui: &mut Ui, t_sec: f32) {
         glass_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let wide = ui.available_width() >= 1060.0;
-            if wide {
+            let panel_w = ui.available_width();
+            ui.set_min_width(panel_w);
+            ui.set_max_width(panel_w);
+
+            if panel_w >= 1180.0 {
                 ui.horizontal(|ui| {
                     self.draw_brand_block(ui);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -567,7 +557,7 @@ impl RgbUiApp {
                         self.draw_topbar_pills(ui);
                     });
                 });
-            } else {
+            } else if panel_w >= 760.0 {
                 ui.horizontal(|ui| {
                     self.draw_brand_block(ui);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -577,7 +567,19 @@ impl RgbUiApp {
                 });
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    self.draw_topbar_pills(ui);
+                });
+            } else {
+                self.draw_brand_block(ui);
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    self.draw_topbar_controls(ui, t_sec);
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                     self.draw_topbar_pills(ui);
                 });
             }
@@ -600,7 +602,9 @@ impl RgbUiApp {
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
-                ui.set_width(ui.available_width());
+                let panel_w = ui.available_width();
+                ui.set_min_width(panel_w);
+                ui.set_max_width(panel_w);
                 ui.horizontal_wrapped(|ui| {
                     if !self.daemon_online {
                         let (ico_rect, _) =
@@ -669,7 +673,9 @@ impl RgbUiApp {
     fn draw_rig_preview_panel(&mut self, ui: &mut Ui, t_sec: f32, dt: f32, min_stage_h: f32) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let panel_w = ui.available_width();
+            ui.set_min_width(panel_w);
+            ui.set_max_width(panel_w);
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(tr(lang, "hdr_preview").to_uppercase())
@@ -713,7 +719,9 @@ impl RgbUiApp {
     fn draw_profiles_panel(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let panel_w = ui.available_width();
+            ui.set_min_width(panel_w);
+            ui.set_max_width(panel_w);
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(tr(lang, "hdr_profiles").to_uppercase())
@@ -760,43 +768,13 @@ impl RgbUiApp {
                     let is_active = active_profile.as_deref() == Some(p.name.as_str());
                     let is_builtin = BUILTIN_PROFILES.contains(&p.name.as_str());
                     let disp = localize_profile_name(lang, &p.name);
-
-                    Frame::NONE
-                        .fill(if is_active {
-                            Color32::from_rgba_unmultiplied(0, 180, 255, 55)
-                        } else {
-                            SURFACE_ELEVATED
-                        })
-                        .stroke(Stroke::new(
-                            1.0,
-                            if is_active { CYAN } else { BORDER_SUBTLE },
-                        ))
-                        .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::symmetric(5, 2))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 2.0;
-                                let btn = egui::Button::new(
-                                    RichText::new(disp).size(12.5).color(TEXT_PRIMARY),
-                                )
-                                .fill(Color32::TRANSPARENT)
-                                .stroke(Stroke::NONE);
-                                if ui.add(btn).clicked() && self.daemon_online {
-                                    self.worker.send(ApiCommand::ApplyProfile(p.name.clone()));
-                                }
-                                if !is_builtin {
-                                    let del = egui::Button::new(
-                                        RichText::new("×").size(13.0).color(TEXT_MUTED),
-                                    )
-                                    .fill(Color32::TRANSPARENT)
-                                    .stroke(Stroke::NONE);
-                                    if ui.add(del).clicked() && self.daemon_online {
-                                        self.worker
-                                            .send(ApiCommand::DeleteProfile(p.name.clone()));
-                                    }
-                                }
-                            });
-                        });
+                    let (apply_clicked, del_clicked) =
+                        profile_chip_button(ui, disp, is_active, !is_builtin, self.daemon_online);
+                    if apply_clicked {
+                        self.worker.send(ApiCommand::ApplyProfile(p.name.clone()));
+                    } else if del_clicked {
+                        self.worker.send(ApiCommand::DeleteProfile(p.name.clone()));
+                    }
                 }
             });
 
@@ -862,7 +840,9 @@ impl RgbUiApp {
     fn draw_master_panel(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let panel_w = ui.available_width();
+            ui.set_min_width(panel_w);
+            ui.set_max_width(panel_w);
             ui.label(
                 RichText::new(tr(lang, "hdr_master").to_uppercase())
                     .size(12.5)
@@ -871,96 +851,31 @@ impl RgbUiApp {
             );
             ui.add_space(6.0);
 
-            // Clean top-aligned baseline so Color, Brightness, Effect, and Apply to All sit level
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-
-                // 1) Color
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(RichText::new(tr(lang, "lbl_color")).size(11.5).color(TEXT_MUTED));
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        if ui.color_edit_button_srgb(&mut self.master_color).changed() {
-                            self.master_hex = format_hex(self.master_color);
-                        }
-                        let hex_resp = ui.add(
-                            egui::TextEdit::singleline(&mut self.master_hex)
-                                .desired_width(72.0)
-                                .min_size(Vec2::new(72.0, 28.0))
-                                .font(egui::TextStyle::Monospace),
-                        );
-                        if hex_resp.changed() {
-                            if let Some(parsed) = parse_hex(&self.master_hex) {
-                                self.master_color = parsed;
-                            }
-                        }
-                    });
+            let single_row = panel_w >= 560.0;
+            if single_row {
+                let flex_slider_w = (panel_w - 430.0).clamp(80.0, 210.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    self.draw_master_color_group(ui);
+                    self.draw_master_brightness_group(ui, flex_slider_w);
+                    self.draw_master_effect_group(ui, 165.0);
+                    self.draw_master_apply_group(ui);
                 });
-
-                // 2) Brightness
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(
-                        RichText::new(format!(
-                            "{}: {}%",
-                            tr(lang, "lbl_brightness"),
-                            self.master_brightness
-                        ))
-                        .size(11.5)
-                        .color(TEXT_MUTED),
-                    );
-                    ui.add_sized(
-                        [150.0, 28.0],
-                        egui::Slider::new(&mut self.master_brightness, 0..=100)
-                            .show_value(false)
-                            .suffix("%"),
-                    );
+            } else {
+                let row1_slider_w = (panel_w - 150.0).clamp(90.0, 320.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    self.draw_master_color_group(ui);
+                    self.draw_master_brightness_group(ui, row1_slider_w);
                 });
-
-                // 3) Effect
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(RichText::new(tr(lang, "lbl_effect")).size(11.5).color(TEXT_MUTED));
-                    ComboBox::from_id_salt("master_effect_cb")
-                        .width(172.0)
-                        .selected_text(tr(lang, self.master_effect.i18n_key()))
-                        .show_ui(ui, |ui| {
-                            for kind in EffectKind::ALL {
-                                ui.selectable_value(
-                                    &mut self.master_effect,
-                                    kind,
-                                    tr(lang, kind.i18n_key()),
-                                );
-                            }
-                        });
+                ui.add_space(6.0);
+                let row2_cb_w = (panel_w - 155.0).clamp(130.0, 260.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    self.draw_master_effect_group(ui, row2_cb_w);
+                    self.draw_master_apply_group(ui);
                 });
-
-                // 4) Apply to All (aligned with controls row)
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(RichText::new(" ").size(11.5));
-                    if styled_icon_button(
-                        ui,
-                        None,
-                        tr(lang, "apply_all"),
-                        BtnStyle::PrimaryGradient,
-                        self.daemon_online,
-                    )
-                    .clicked()
-                    {
-                        let col = RgbColor::new(
-                            self.master_color[0],
-                            self.master_color[1],
-                            self.master_color[2],
-                        );
-                        self.worker.send(ApiCommand::SetAllEffect {
-                            effect: build_effect(self.master_effect, col),
-                            brightness: self.master_brightness,
-                        });
-                    }
-                });
-            });
+            }
 
             // Smooth indicator bar
             ui.add_space(8.0);
@@ -987,10 +902,107 @@ impl RgbUiApp {
         });
     }
 
+    fn draw_master_color_group(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(RichText::new(tr(lang, "lbl_color")).size(11.5).color(TEXT_MUTED));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if ui.color_edit_button_srgb(&mut self.master_color).changed() {
+                    self.master_hex = format_hex(self.master_color);
+                }
+                let hex_resp = ui.add(
+                    egui::TextEdit::singleline(&mut self.master_hex)
+                        .desired_width(70.0)
+                        .min_size(Vec2::new(70.0, 28.0))
+                        .font(egui::TextStyle::Monospace),
+                );
+                if hex_resp.changed() {
+                    if let Some(parsed) = parse_hex(&self.master_hex) {
+                        self.master_color = parsed;
+                    }
+                }
+            });
+        });
+    }
+
+    fn draw_master_brightness_group(&mut self, ui: &mut Ui, slider_w: f32) {
+        let lang = self.lang;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(
+                RichText::new(format!(
+                    "{}: {}%",
+                    tr(lang, "lbl_brightness"),
+                    self.master_brightness
+                ))
+                .size(11.5)
+                .color(TEXT_MUTED),
+            );
+            ui.spacing_mut().slider_width = slider_w;
+            ui.add_sized(
+                [slider_w, 28.0],
+                egui::Slider::new(&mut self.master_brightness, 0..=100)
+                    .show_value(false)
+                    .suffix("%"),
+            );
+        });
+    }
+
+    fn draw_master_effect_group(&mut self, ui: &mut Ui, cb_w: f32) {
+        let lang = self.lang;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(RichText::new(tr(lang, "lbl_effect")).size(11.5).color(TEXT_MUTED));
+            ComboBox::from_id_salt("master_effect_cb")
+                .width(cb_w)
+                .selected_text(tr(lang, self.master_effect.i18n_key()))
+                .show_ui(ui, |ui| {
+                    for kind in EffectKind::ALL {
+                        ui.selectable_value(
+                            &mut self.master_effect,
+                            kind,
+                            tr(lang, kind.i18n_key()),
+                        );
+                    }
+                });
+        });
+    }
+
+    fn draw_master_apply_group(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(RichText::new(" ").size(11.5));
+            if styled_icon_button(
+                ui,
+                None,
+                tr(lang, "apply_all"),
+                BtnStyle::PrimaryGradient,
+                self.daemon_online,
+            )
+            .clicked()
+            {
+                let col = RgbColor::new(
+                    self.master_color[0],
+                    self.master_color[1],
+                    self.master_color[2],
+                );
+                self.worker.send(ApiCommand::SetAllEffect {
+                    effect: build_effect(self.master_effect, col),
+                    brightness: self.master_brightness,
+                });
+            }
+        });
+    }
+
     fn draw_automation_panel(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let panel_w = ui.available_width();
+            ui.set_min_width(panel_w);
+            ui.set_max_width(panel_w);
             let mut auto_sw = self
                 .status
                 .as_ref()
@@ -1012,22 +1024,32 @@ impl RgbUiApp {
                 .map(|s| s.hardware_offload)
                 .unwrap_or(true);
 
-            ui.horizontal(|ui| {
+            let note = if auto_sw || hotkeys || lock_bl {
+                tr(lang, "auto_active_note")
+            } else {
+                tr(lang, "auto_cpu_note")
+            };
+            if panel_w >= 480.0 {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tr(lang, "hdr_automation").to_uppercase())
+                            .size(12.5)
+                            .strong()
+                            .color(TEXT_MUTED),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new(note).size(11.5).color(EMERALD_SOFT));
+                    });
+                });
+            } else {
                 ui.label(
                     RichText::new(tr(lang, "hdr_automation").to_uppercase())
                         .size(12.5)
                         .strong()
                         .color(TEXT_MUTED),
                 );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let note = if auto_sw || hotkeys || lock_bl {
-                        tr(lang, "auto_active_note")
-                    } else {
-                        tr(lang, "auto_cpu_note")
-                    };
-                    ui.label(RichText::new(note).size(11.5).color(EMERALD_SOFT));
-                });
-            });
+                ui.label(RichText::new(note).size(11.5).color(EMERALD_SOFT));
+            }
             ui.add_space(6.0);
 
             let online = self.daemon_online;
@@ -1101,78 +1123,87 @@ impl RgbUiApp {
         let master_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(true);
 
         glass_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(format!(
-                        "{} ({})",
-                        tr(lang, "hdr_devices").to_uppercase(),
-                        devices.len()
-                    ))
-                    .size(12.5)
-                    .strong()
-                    .color(TEXT_MUTED),
-                );
+            let panel_w = ui.available_width();
+            ui.set_min_width(panel_w);
+            ui.set_max_width(panel_w);
 
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    if styled_icon_button(
-                        ui,
-                        Some(VectorIcon::Refresh { spin_angle }),
-                        tr(lang, "lbl_refresh"),
-                        BtnStyle::Ghost,
-                        self.daemon_online && !self.refreshing_devices,
-                    )
-                    .clicked()
-                    {
-                        self.refreshing_devices = true;
-                        self.worker.send(ApiCommand::RefreshDevices);
-                    }
+            let mut brands_present = BTreeSet::new();
+            for d in &devices {
+                brands_present.insert(brand_sort_key(d.info.brand));
+            }
+            let mut filters = vec![BrandFilter::All];
+            for key in brands_present {
+                if let Some(b) = brand_from_sort_key(key) {
+                    filters.push(BrandFilter::Brand(b));
+                }
+            }
+            if !filters.contains(&self.brand_filter) {
+                self.brand_filter = BrandFilter::All;
+            }
 
-                    let mut brands_present = BTreeSet::new();
-                    for d in &devices {
-                        brands_present.insert(brand_sort_key(d.info.brand));
-                    }
-                    let mut filters = vec![BrandFilter::All];
-                    for key in brands_present {
-                        if let Some(b) = brand_from_sort_key(key) {
-                            filters.push(BrandFilter::Brand(b));
-                        }
-                    }
-                    if !filters.contains(&self.brand_filter) {
-                        self.brand_filter = BrandFilter::All;
-                    }
-
-                    for f in filters.into_iter().rev() {
-                        let count = match f {
-                            BrandFilter::All => devices.len(),
-                            BrandFilter::Brand(b) => {
-                                devices.iter().filter(|d| d.info.brand == b).count()
-                            }
-                        };
-                        let active = self.brand_filter == f;
-                        let pill = egui::Button::new(
-                            RichText::new(f.label(lang, count))
-                                .size(11.5)
-                                .strong()
-                                .color(if active { CYAN_SOFT } else { TEXT_MUTED }),
-                        )
-                        .fill(if active {
-                            Color32::from_rgba_unmultiplied(0, 180, 255, 45)
-                        } else {
-                            Color32::from_rgba_unmultiplied(148, 163, 184, 20)
-                        })
-                        .stroke(Stroke::new(
-                            1.0,
-                            if active { CYAN } else { BORDER_SUBTLE },
+            let toolbar_fits_one_row = panel_w >= (340.0 + (filters.len() as f32) * 95.0);
+            if toolbar_fits_one_row {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({})",
+                            tr(lang, "hdr_devices").to_uppercase(),
+                            devices.len()
                         ))
-                        .corner_radius(CornerRadius::same(255));
-                        if ui.add(pill).clicked() {
-                            self.brand_filter = f;
+                        .size(12.5)
+                        .strong()
+                        .color(TEXT_MUTED),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if styled_icon_button(
+                            ui,
+                            Some(VectorIcon::Refresh { spin_angle }),
+                            tr(lang, "lbl_refresh"),
+                            BtnStyle::Ghost,
+                            self.daemon_online && !self.refreshing_devices,
+                        )
+                        .clicked()
+                        {
+                            self.refreshing_devices = true;
+                            self.worker.send(ApiCommand::RefreshDevices);
                         }
-                    }
+                        self.draw_brand_filter_pills(ui, &filters, &devices, true);
+                    });
                 });
-            });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({})",
+                            tr(lang, "hdr_devices").to_uppercase(),
+                            devices.len()
+                        ))
+                        .size(12.5)
+                        .strong()
+                        .color(TEXT_MUTED),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if styled_icon_button(
+                            ui,
+                            Some(VectorIcon::Refresh { spin_angle }),
+                            tr(lang, "lbl_refresh"),
+                            BtnStyle::Ghost,
+                            self.daemon_online && !self.refreshing_devices,
+                        )
+                        .clicked()
+                        {
+                            self.refreshing_devices = true;
+                            self.worker.send(ApiCommand::RefreshDevices);
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    self.draw_brand_filter_pills(ui, &filters, &devices, false);
+                });
+            }
 
             ui.add_space(10.0);
 
@@ -1226,6 +1257,47 @@ impl RgbUiApp {
         });
     }
 
+    fn draw_brand_filter_pills(
+        &mut self,
+        ui: &mut Ui,
+        filters: &[BrandFilter],
+        devices: &[DeviceSnapshot],
+        reverse: bool,
+    ) {
+        let lang = self.lang;
+        let iter: Box<dyn Iterator<Item = &BrandFilter>> = if reverse {
+            Box::new(filters.iter().rev())
+        } else {
+            Box::new(filters.iter())
+        };
+        for &f in iter {
+            let count = match f {
+                BrandFilter::All => devices.len(),
+                BrandFilter::Brand(b) => devices.iter().filter(|d| d.info.brand == b).count(),
+            };
+            let active = self.brand_filter == f;
+            let pill = egui::Button::new(
+                RichText::new(f.label(lang, count))
+                    .size(11.5)
+                    .strong()
+                    .color(if active { CYAN_SOFT } else { TEXT_MUTED }),
+            )
+            .fill(if active {
+                Color32::from_rgba_unmultiplied(0, 180, 255, 45)
+            } else {
+                Color32::from_rgba_unmultiplied(148, 163, 184, 20)
+            })
+            .stroke(Stroke::new(
+                1.0,
+                if active { CYAN } else { BORDER_SUBTLE },
+            ))
+            .corner_radius(CornerRadius::same(255));
+            if ui.add(pill).clicked() {
+                self.brand_filter = f;
+            }
+        }
+    }
+
     fn draw_device_card(&mut self, ui: &mut Ui, d: &DeviceSnapshot, master_on: bool, card_w: f32) {
         let lang = self.lang;
         let is_highlighted = self.highlighted_kind == Some(d.info.kind);
@@ -1245,7 +1317,8 @@ impl RgbUiApp {
         let inner_w = (card_w - 26.0).max(180.0);
 
         glass_subcard(is_highlighted).show(ui, |ui| {
-            ui.set_width(inner_w);
+            ui.set_min_width(inner_w);
+            ui.set_max_width(inner_w);
 
             // Top 3px accent bar
             let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 3.0), Sense::hover());
@@ -1346,7 +1419,7 @@ impl RgbUiApp {
                     push_needed = true;
                 }
                 let prev_eff = eff_kind;
-                let cb_w = (inner_w - 110.0).clamp(115.0, 220.0);
+                let cb_w = (inner_w - 118.0).clamp(95.0, 210.0);
                 ComboBox::from_id_salt(("dev_eff", &id))
                     .width(cb_w)
                     .selected_text(tr(lang, eff_kind.i18n_key()))
@@ -1448,7 +1521,9 @@ impl RgbUiApp {
             .unwrap_or(&[]);
 
         glass_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let panel_w = ui.available_width();
+            ui.set_min_width(panel_w);
+            ui.set_max_width(panel_w);
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(tr(lang, "hdr_history").to_uppercase())
@@ -1529,127 +1604,145 @@ impl RgbUiApp {
     }
 
     fn draw_footer(&mut self, ui: &mut Ui) {
-        let lang = self.lang;
         glass_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 3.0;
-                    ui.horizontal(|ui| {
+            let panel_w = ui.available_width();
+            ui.set_min_width(panel_w);
+            ui.set_max_width(panel_w);
+
+            if panel_w >= 860.0 {
+                ui.horizontal(|ui| {
+                    self.draw_footer_left(ui);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(
-                            RichText::new(format!("rgb4all {UI_VERSION}"))
-                                .size(13.0)
-                                .strong()
-                                .color(TEXT_PRIMARY),
-                        );
-                        if let Some(ref info) = self.update_info {
-                            if info.update_available {
-                                let txt = format!(
-                                    "{} ({})",
-                                    tr(lang, "update_available"),
-                                    info.latest_version
-                                );
-                                let btn = egui::Button::new(
-                                    RichText::new(txt).size(11.5).strong().color(WARN_SOFT),
-                                )
-                                .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 30))
-                                .stroke(Stroke::new(
-                                    1.0,
-                                    Color32::from_rgba_unmultiplied(245, 158, 11, 115),
-                                ))
-                                .corner_radius(CornerRadius::same(255));
-                                if ui.add(btn).clicked() {
-                                    open_external_url(&info.release_url);
-                                }
-
-                                let upd_lbl = if self.update_applying {
-                                    tr(lang, "updating")
-                                } else {
-                                    tr(lang, "update_now")
-                                };
-                                if styled_icon_button(
-                                    ui,
-                                    None,
-                                    upd_lbl,
-                                    BtnStyle::PrimaryGradient,
-                                    self.daemon_online && !self.update_applying,
-                                )
-                                .clicked()
-                                {
-                                    self.update_applying = true;
-                                    self.worker.send(ApiCommand::ApplyUpdate);
-                                }
-                            } else {
-                                // Vector checkmark icon — never renders a missing glyph box!
-                                icon_pill_badge(
-                                    ui,
-                                    VectorIcon::Check,
-                                    &format!("{} ({})", tr(lang, "up_to_date"), info.latest_version),
-                                    EMERALD_SOFT,
-                                    Color32::from_rgba_unmultiplied(34, 197, 94, 22),
-                                    Color32::from_rgba_unmultiplied(34, 197, 94, 75),
-                                );
-                            }
-                        }
-                        if let Some(ref msg) = self.update_status_msg {
-                            ui.label(RichText::new(msg).size(11.5).color(WARN_SOFT));
-                        }
+                        self.draw_footer_actions(ui);
                     });
-                    ui.label(
-                        RichText::new(tr(lang, "sig_roadmap"))
-                            .size(11.5)
-                            .color(TEXT_MUTED),
-                    );
                 });
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if github_icon_button(ui, "GitHub — https://github.com/Ohannesburger").clicked()
-                    {
-                        open_external_url("https://github.com/Ohannesburger");
-                    }
-
-                    pill_badge(
-                        ui,
-                        "GPL-2.0-or-later",
-                        TEXT_MUTED,
-                        SURFACE_ELEVATED,
-                        BORDER_SUBTLE,
-                    );
-
-                    if styled_icon_button(
-                        ui,
-                        Some(VectorIcon::Setup),
-                        tr(lang, "btn_setup"),
-                        BtnStyle::Ghost,
-                        true,
-                    )
-                    .clicked()
-                    {
-                        self.setup_uninstall_focus = false;
-                        self.setup_msg = None;
-                        self.worker
-                            .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
-                        self.show_setup_modal = true;
-                    }
-
-                    if styled_icon_button(
-                        ui,
-                        None,
-                        tr(lang, "check_updates"),
-                        BtnStyle::Ghost,
-                        !self.update_checking,
-                    )
-                    .clicked()
-                    {
-                        self.update_checking = true;
-                        self.update_status_msg = None;
-                        self.worker.send(ApiCommand::CheckUpdates);
-                    }
+            } else {
+                self.draw_footer_left(ui);
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                    self.draw_footer_actions(ui);
                 });
-            });
+            }
         });
+    }
+
+    fn draw_footer_left(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.label(
+                    RichText::new(format!("rgb4all {UI_VERSION}"))
+                        .size(13.0)
+                        .strong()
+                        .color(TEXT_PRIMARY),
+                );
+                if let Some(ref info) = self.update_info {
+                    if info.update_available {
+                        let txt = format!(
+                            "{} ({})",
+                            tr(lang, "update_available"),
+                            info.latest_version
+                        );
+                        let btn = egui::Button::new(
+                            RichText::new(txt).size(11.5).strong().color(WARN_SOFT),
+                        )
+                        .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 30))
+                        .stroke(Stroke::new(
+                            1.0,
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 115),
+                        ))
+                        .corner_radius(CornerRadius::same(255));
+                        if ui.add(btn).clicked() {
+                            open_external_url(&info.release_url);
+                        }
+
+                        let upd_lbl = if self.update_applying {
+                            tr(lang, "updating")
+                        } else {
+                            tr(lang, "update_now")
+                        };
+                        if styled_icon_button(
+                            ui,
+                            None,
+                            upd_lbl,
+                            BtnStyle::PrimaryGradient,
+                            self.daemon_online && !self.update_applying,
+                        )
+                        .clicked()
+                        {
+                            self.update_applying = true;
+                            self.worker.send(ApiCommand::ApplyUpdate);
+                        }
+                    } else {
+                        icon_pill_badge(
+                            ui,
+                            VectorIcon::Check,
+                            &format!("{} ({})", tr(lang, "up_to_date"), info.latest_version),
+                            EMERALD_SOFT,
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 22),
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 75),
+                        );
+                    }
+                }
+                if let Some(ref msg) = self.update_status_msg {
+                    ui.label(RichText::new(msg).size(11.5).color(WARN_SOFT));
+                }
+            });
+            ui.label(
+                RichText::new(tr(lang, "sig_roadmap"))
+                    .size(11.5)
+                    .color(TEXT_MUTED),
+            );
+        });
+    }
+
+    fn draw_footer_actions(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        if github_icon_button(ui, "GitHub — https://github.com/Ohannesburger").clicked() {
+            open_external_url("https://github.com/Ohannesburger");
+        }
+
+        pill_badge(
+            ui,
+            "GPL-2.0-or-later",
+            TEXT_MUTED,
+            SURFACE_ELEVATED,
+            BORDER_SUBTLE,
+        );
+
+        if styled_icon_button(
+            ui,
+            Some(VectorIcon::Setup),
+            tr(lang, "btn_setup"),
+            BtnStyle::SubtleCyan,
+            true,
+        )
+        .clicked()
+        {
+            self.setup_uninstall_focus = false;
+            self.setup_msg = None;
+            self.worker
+                .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
+            self.show_setup_modal = true;
+        }
+
+        if styled_icon_button(
+            ui,
+            None,
+            tr(lang, "check_updates"),
+            BtnStyle::Ghost,
+            !self.update_checking,
+        )
+        .clicked()
+        {
+            self.update_checking = true;
+            self.update_status_msg = None;
+            self.worker.send(ApiCommand::CheckUpdates);
+        }
     }
 
     fn draw_setup_modal(&mut self, ctx: &egui::Context) {
@@ -1660,16 +1753,84 @@ impl RgbUiApp {
         egui::Window::new(tr(lang, "setup_title"))
             .collapsible(false)
             .resizable(false)
-            .default_width(560.0)
+            .fixed_size(Vec2::new(560.0, 0.0))
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.set_min_width(520.0);
+                let modal_w = 540.0;
+                ui.set_min_width(modal_w);
+                ui.set_max_width(modal_w);
                 ui.label(
                     RichText::new(tr(lang, "setup_subtitle"))
                         .size(12.0)
                         .color(TEXT_MUTED),
                 );
                 ui.add_space(6.0);
+
+                // Administrator elevation requirement notice + one-click UAC relaunch
+                let is_admin = self.setup_status.is_elevated;
+                Frame::NONE
+                    .fill(if is_admin {
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 20)
+                    } else {
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 28)
+                    })
+                    .stroke(Stroke::new(
+                        1.0,
+                        if is_admin {
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 85)
+                        } else {
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 130)
+                        },
+                    ))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(modal_w - 22.0);
+                        ui.horizontal(|ui| {
+                            icon_pill_badge(
+                                ui,
+                                if is_admin {
+                                    VectorIcon::Check
+                                } else {
+                                    VectorIcon::Warn
+                                },
+                                tr(lang, if is_admin { "setup_admin_ok" } else { "setup_admin_no" }),
+                                if is_admin { EMERALD_SOFT } else { WARN_SOFT },
+                                SURFACE_DEEP,
+                                BORDER_SUBTLE,
+                            );
+                            if !is_admin {
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if styled_icon_button(
+                                        ui,
+                                        Some(VectorIcon::Power),
+                                        tr(lang, "setup_btn_relaunch_admin"),
+                                        BtnStyle::PrimaryGradient,
+                                        true,
+                                    )
+                                    .clicked()
+                                    {
+                                        let arg = if self.setup_uninstall_focus {
+                                            "--uninstall"
+                                        } else {
+                                            "--setup"
+                                        };
+                                        if relaunch_as_admin(arg) {
+                                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(tr(lang, "setup_admin_note"))
+                                .size(11.5)
+                                .color(if is_admin { TEXT_MUTED } else { WARN_SOFT }),
+                        );
+                    });
+
+                ui.add_space(8.0);
 
                 // Live status badges
                 ui.horizontal_wrapped(|ui| {
@@ -1733,7 +1894,7 @@ impl RgbUiApp {
                 // Driver, Shortcut & Source Binary Readiness summary
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                     let fmt_flag = |name: &str, ok: bool| {
                         format!("{name}: {}", if ok { "OK" } else { "—" })
                     };
@@ -1842,6 +2003,13 @@ impl RgbUiApp {
                         },
                     );
                 }
+
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(tr(lang, "setup_ram_note"))
+                        .size(11.0)
+                        .color(TEXT_MUTED),
+                );
 
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
@@ -2064,17 +2232,19 @@ impl eframe::App for RgbUiApp {
                                 bottom: 4,
                             })
                             .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
+                                let content_w = ui.available_width();
+                                ui.set_min_width(content_w);
+                                ui.set_max_width(content_w);
                                 ui.spacing_mut().item_spacing.y = 12.0;
 
                                 self.draw_topbar(ui, t_sec);
                                 self.draw_offline_or_conn_bar(ui);
 
                                 let avail_w = ui.available_width();
-                                if avail_w >= 840.0 {
+                                if avail_w >= 880.0 {
                                     let gap = 12.0;
-                                    let left_w = ((avail_w - gap) * 0.41).clamp(320.0, 520.0);
-                                    let right_w = (avail_w - gap - left_w).max(360.0);
+                                    let left_w = ((avail_w - gap) * 0.40).clamp(310.0, 500.0);
+                                    let right_w = (avail_w - gap - left_w).max(380.0);
                                     let target_stage_h =
                                         (self.last_right_col_height - 76.0).max(285.0);
 
@@ -2084,7 +2254,8 @@ impl eframe::App for RgbUiApp {
                                             Vec2::new(left_w, 0.0),
                                             Layout::top_down(Align::Min),
                                             |ui| {
-                                                ui.set_width(left_w);
+                                                ui.set_min_width(left_w);
+                                                ui.set_max_width(left_w);
                                                 self.draw_rig_preview_panel(
                                                     ui,
                                                     t_sec,
@@ -2097,7 +2268,8 @@ impl eframe::App for RgbUiApp {
                                             Vec2::new(right_w, 0.0),
                                             Layout::top_down(Align::Min),
                                             |ui| {
-                                                ui.set_width(right_w);
+                                                ui.set_min_width(right_w);
+                                                ui.set_max_width(right_w);
                                                 ui.spacing_mut().item_spacing.y = 12.0;
                                                 self.draw_profiles_panel(ui);
                                                 self.draw_master_panel(ui);
@@ -2137,24 +2309,32 @@ fn draw_auto_row(
 ) -> bool {
     let mut changed = false;
     let row_w = ui.available_width();
+    let inner_w = (row_w - 22.0).max(160.0);
     Frame::NONE
         .fill(SURFACE_ELEVATED)
         .stroke(Stroke::new(1.0, BORDER_SUBTLE))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
-            ui.set_width((row_w - 22.0).max(160.0));
+            ui.set_min_width(inner_w);
+            ui.set_max_width(inner_w);
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(enabled, |ui| {
                     if ui.checkbox(val, "").changed() {
                         changed = true;
                     }
                 });
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(RichText::new(title).size(12.5).strong().color(TEXT_PRIMARY));
-                    ui.label(RichText::new(desc).size(11.0).color(TEXT_MUTED));
-                });
+                let text_max_w = (inner_w - 106.0).max(100.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(text_max_w, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_max_width(text_max_w);
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.label(RichText::new(title).size(12.5).strong().color(TEXT_PRIMARY));
+                        ui.label(RichText::new(desc).size(11.0).color(TEXT_MUTED));
+                    },
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if *val {
                         pill_badge(

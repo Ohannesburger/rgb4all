@@ -54,8 +54,15 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "subtitle") => "Unified Multi-Vendor Rust RGB Controller",
         (Lang::Tr, "subtitle") => "Çok Markalı Yerel Rust RGB Kontrolcüsü",
 
-        (Lang::En, "perf_pill") => "~5 MB RAM · 0% Idle CPU",
-        (Lang::Tr, "perf_pill") => "~5 MB RAM · %0 Boşta CPU",
+        (Lang::En, "perf_pill") => "Daemon ~6 MB · UI ~60 MB",
+        (Lang::Tr, "perf_pill") => "Servis ~6 MB · UI ~60 MB",
+
+        (Lang::En, "perf_tooltip") => {
+            "Background rgb4all daemon uses ~5-7 MB RAM (0% idle CPU). Native OpenGL desktop UI uses ~55-60 MB additional RAM only while open (0 MB when closed)."
+        }
+        (Lang::Tr, "perf_tooltip") => {
+            "Arka plan rgb4all servisi ~5-7 MB RAM (%0 boşta CPU) harcar. Native OpenGL masaüstü arayüzü yalnızca açıkken ~55-60 MB ek RAM kullanır; pencere kapatıldığında 0 MB olur."
+        }
 
         (Lang::En, "daemon_online") => "Daemon Live",
         (Lang::Tr, "daemon_online") => "Daemon Aktif",
@@ -351,6 +358,29 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
 
         (Lang::En, "setup_btn_close") => "Close",
         (Lang::Tr, "setup_btn_close") => "Kapat",
+
+        (Lang::En, "setup_admin_ok") => "Admin: Active",
+        (Lang::Tr, "setup_admin_ok") => "Yönetici: Aktif",
+
+        (Lang::En, "setup_admin_no") => "Admin: Standard User",
+        (Lang::Tr, "setup_admin_no") => "Yönetici: Standart Kullanıcı",
+
+        (Lang::En, "setup_admin_note") => {
+            "Administrator privileges are recommended (and required for Program Files, elevated PawnIO startup task, and stopping vendor services). Please open the UI as Administrator before installing."
+        }
+        (Lang::Tr, "setup_admin_note") => {
+            "Kurulum işleminin (özellikle Program Files, yüksek yetkili PawnIO başlangıç görevi ve üretici servislerini durdurma) sorunsuz yapılabilmesi için UI Yönetici Olarak açılmalıdır."
+        }
+
+        (Lang::En, "setup_btn_relaunch_admin") => "Restart UI as Administrator",
+        (Lang::Tr, "setup_btn_relaunch_admin") => "UI'ı Yönetici Olarak Yeniden Başlat",
+
+        (Lang::En, "setup_ram_note") => {
+            "Memory note: Background service idles at ~5-7 MB RAM; opening the native desktop UI uses ~55-60 MB extra GPU/window RAM and drops back to 0 MB when closed."
+        }
+        (Lang::Tr, "setup_ram_note") => {
+            "Bellek notu: Arka plan servisi ~5-7 MB RAM harcar; masaüstü UI penceresi açıkken ~55-60 MB ek RAM kullanır, kapatıldığında 0 MB'a düşer."
+        }
 
         _ => "?",
     }

@@ -76,10 +76,11 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 | **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **~4 MB** tek taşınabilir dosya |
 | **Boşta (Idle) RAM Tüketimi** | ~1.5 – 2.5 GB | **`4.85 MB`** Working Set *(Private: `6.45 MB`)* |
 | **Yoğun Kullanım Tepe RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
+| **Opsiyonel Native Masaüstü UI (`rgb4all-ui.exe`, `v0.5.0-dev`)** | Sürekli arka planda (yüzlerce MB) | **`~55–60 MB`** *yalnızca pencere açıkken* (kapatıldığında **`0 MB`**) |
 | **Boşta CPU Kullanımı (Sabit / Kapalı)** | %1.5 – %6.0 sürekli | **`%0.0`** (`tokio::Notify` sıfır döngü uyku) |
 | **75 Döngülük Stres & Sızıntı (Leak) Testi** | — | **`238 → 238` handle (`Δ = 0`, sıfır sızıntı)** |
 
-<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır.*</sub>
+<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. `v0.5.0-dev` ile gelen opsiyonel native masaüstü arayüzü (`rgb4all-ui.exe`), OpenGL (`glow`) ve Türkçe/sembol font atlas yüzeyleri nedeniyle **yalnızca penceresi açıkken ~55–60 MB ek RAM** kullanır; pencere kapatıldığında arka planda çalışmaz (**0 MB** ek yük) ve yalnızca ~5–7 MB tüketen `rgb4all.exe` servisi aktif kalır.*</sub>
 
 ---
 

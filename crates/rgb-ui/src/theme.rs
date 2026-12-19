@@ -125,24 +125,6 @@ fn install_turkish_and_symbol_fonts(ctx: &egui::Context) {
         }
     }
 
-    // Fallback symbol font on Windows so glyphs like arrows/checks/warnings also exist in text
-    let sym_candidates = [
-        r"C:\Windows\Fonts\seguisym.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ];
-    for path in sym_candidates {
-        if let Ok(bytes) = std::fs::read(path) {
-            fonts
-                .font_data
-                .insert("os_sym".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
-            if let Some(fam) = fonts.families.get_mut(&FontFamily::Proportional) {
-                let pos = fam.len().min(1);
-                fam.insert(pos, "os_sym".into());
-            }
-            break;
-        }
-    }
-
     let mono_candidates = [
         r"C:\Windows\Fonts\consola.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
@@ -318,14 +300,27 @@ pub fn paint_vector_icon(painter: &egui::Painter, center: Pos2, r: f32, icon: Ve
 }
 
 pub fn pill_badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, border: Color32) {
-    Frame::NONE
-        .fill(bg)
-        .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(255))
-        .inner_margin(Margin::symmetric(9, 4))
-        .show(ui, |ui| {
-            ui.label(egui::RichText::new(text).size(11.5).strong().color(fg));
-        });
+    let font_id = egui::FontId::proportional(11.5);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font_id, fg);
+    let desired = Vec2::new(galley.size().x + 18.0, (galley.size().y + 8.0).max(22.0));
+    let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        p.rect(
+            rect,
+            CornerRadius::same(255),
+            bg,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        let text_pos = Pos2::new(
+            rect.center().x - galley.size().x * 0.5,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        p.galley(text_pos, galley, fg);
+    }
 }
 
 pub fn icon_pill_badge(
@@ -336,19 +331,111 @@ pub fn icon_pill_badge(
     bg: Color32,
     border: Color32,
 ) {
-    Frame::NONE
-        .fill(bg)
-        .stroke(Stroke::new(1.0, border))
-        .corner_radius(CornerRadius::same(255))
-        .inner_margin(Margin::symmetric(9, 4))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 5.0;
-                let (ico_rect, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
-                paint_vector_icon(ui.painter(), ico_rect.center(), 4.8, icon, fg);
-                ui.label(egui::RichText::new(text).size(11.5).strong().color(fg));
-            });
-        });
+    let font_id = egui::FontId::proportional(11.5);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font_id, fg);
+    let desired = Vec2::new(
+        galley.size().x + 18.0 + 16.0,
+        (galley.size().y + 8.0).max(22.0),
+    );
+    let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        p.rect(
+            rect,
+            CornerRadius::same(255),
+            bg,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        let start_x = rect.left() + 9.0;
+        let ico_center = Pos2::new(start_x + 5.5, rect.center().y);
+        paint_vector_icon(p, ico_center, 4.8, icon, fg);
+        let text_pos = Pos2::new(
+            start_x + 16.0,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        p.galley(text_pos, galley, fg);
+    }
+}
+
+/// Atomic wrapping profile chip with optional custom-profile delete (`×`) hit region.
+/// Returns `(apply_clicked, delete_clicked)`.
+pub fn profile_chip_button(
+    ui: &mut Ui,
+    label: &str,
+    is_active: bool,
+    removable: bool,
+    enabled: bool,
+) -> (bool, bool) {
+    let font_id = egui::FontId::proportional(12.5);
+    let fg = if enabled { TEXT_PRIMARY } else { TEXT_MUTED };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font_id, fg);
+    let del_w = if removable { 18.0 } else { 0.0 };
+    let desired = Vec2::new(galley.size().x + 22.0 + del_w, 28.0);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(desired, sense);
+
+    let del_rect = Rect::from_min_max(
+        Pos2::new(rect.right() - del_w - 2.0, rect.top()),
+        rect.right_bottom(),
+    );
+    let pointer_pos = resp.interact_pointer_pos().or_else(|| resp.hover_pos());
+    let over_del = removable && pointer_pos.is_some_and(|pt| del_rect.contains(pt));
+
+    if ui.is_rect_visible(rect) {
+        let hovered = enabled && resp.hovered();
+        let bg = if is_active {
+            Color32::from_rgba_unmultiplied(0, 180, 255, 58)
+        } else if hovered {
+            Color32::from_rgb(31, 44, 71)
+        } else {
+            SURFACE_ELEVATED
+        };
+        let border = if is_active {
+            CYAN
+        } else if hovered {
+            BORDER_HI
+        } else {
+            BORDER_SUBTLE
+        };
+        let p = ui.painter();
+        p.rect(
+            rect,
+            CornerRadius::same(10),
+            bg,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        let text_pos = Pos2::new(
+            rect.left() + 11.0,
+            rect.center().y - galley.size().y * 0.5,
+        );
+        p.galley(text_pos, galley, fg);
+
+        if removable {
+            let x_col = if over_del { DANGER } else { TEXT_MUTED };
+            let c = Pos2::new(rect.right() - 10.0, rect.center().y);
+            let s = 3.2;
+            p.line_segment([Pos2::new(c.x - s, c.y - s), Pos2::new(c.x + s, c.y + s)], Stroke::new(1.4, x_col));
+            p.line_segment([Pos2::new(c.x + s, c.y - s), Pos2::new(c.x - s, c.y + s)], Stroke::new(1.4, x_col));
+        }
+    }
+
+    if enabled {
+        let clicked = resp.clicked();
+        let _ = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        if clicked {
+            if over_del {
+                return (false, true);
+            }
+            return (true, false);
+        }
+    }
+    (false, false)
 }
 
 pub fn styled_icon_button(

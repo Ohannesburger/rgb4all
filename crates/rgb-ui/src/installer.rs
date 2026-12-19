@@ -7,6 +7,7 @@ pub const UNINSTALL_REG_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVer
 #[derive(Debug, Clone, Default)]
 pub struct SetupStatus {
     pub target_dir: PathBuf,
+    pub is_elevated: bool,
     pub daemon_installed: bool,
     pub ui_installed: bool,
     pub startup_task_enabled: bool,
@@ -173,6 +174,7 @@ pub fn probe_setup_status(target_dir: &Path) -> SetupStatus {
 
     SetupStatus {
         target_dir: target_dir.to_path_buf(),
+        is_elevated: is_process_elevated(),
         daemon_installed,
         ui_installed,
         startup_task_enabled,
@@ -185,6 +187,79 @@ pub fn probe_setup_status(target_dir: &Path) -> SetupStatus {
         nvapi_dll,
         source_daemon_exe,
         source_ui_exe,
+    }
+}
+
+pub fn is_process_elevated() -> bool {
+    #[cfg(windows)]
+    {
+        use std::ptr::null_mut;
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows_sys::Win32::Security::{
+            GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        unsafe {
+            let mut token: HANDLE = null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+                return false;
+            }
+            let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+            let mut ret_len: u32 = 0;
+            let ok = GetTokenInformation(
+                token,
+                TokenElevation,
+                (&mut elevation as *mut TOKEN_ELEVATION).cast(),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut ret_len,
+            );
+            CloseHandle(token);
+            ok != 0 && elevation.TokenIsElevated != 0
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+pub fn relaunch_as_admin(arg: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        let verb: Vec<u16> = OsStr::new("runas").encode_wide().chain(Some(0)).collect();
+        let file: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        let params: Vec<u16> = OsStr::new(arg).encode_wide().chain(Some(0)).collect();
+        let dir_w: Option<Vec<u16>> = exe
+            .parent()
+            .map(|p| p.as_os_str().encode_wide().chain(Some(0)).collect());
+        let dir_ptr = dir_w.as_ref().map_or(null(), |v| v.as_ptr());
+
+        let res = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                params.as_ptr(),
+                dir_ptr,
+                SW_SHOWNORMAL as i32,
+            )
+        };
+        (res as isize) > 32
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = arg;
+        false
     }
 }
 
