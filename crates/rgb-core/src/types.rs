@@ -180,12 +180,78 @@ pub struct DeviceSnapshot {
     pub current_color: RgbColor,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HistoryEntry {
+    pub ts: String,
+    pub message_en: String,
+    pub message_tr: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProcessRule {
+    pub process: String,
+    pub profile: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AutomationConfig {
+    #[serde(default)]
+    pub process_auto_switch_enabled: bool,
+    #[serde(default)]
+    pub global_hotkeys_enabled: bool,
+    #[serde(default)]
+    pub lock_screen_blackout_enabled: bool,
+    #[serde(default = "default_process_rules")]
+    pub process_rules: Vec<ProcessRule>,
+}
+
+fn default_process_rules() -> Vec<ProcessRule> {
+    vec![
+        ProcessRule {
+            process: "DCS.exe".into(),
+            profile: "Gaming".into(),
+        },
+        ProcessRule {
+            process: "FlightSimulator.exe".into(),
+            profile: "Gaming".into(),
+        },
+        ProcessRule {
+            process: "FlightSimulator2024.exe".into(),
+            profile: "Gaming".into(),
+        },
+        ProcessRule {
+            process: "vlc.exe".into(),
+            profile: "Cinema".into(),
+        },
+    ]
+}
+
+impl Default for AutomationConfig {
+    fn default() -> Self {
+        Self {
+            process_auto_switch_enabled: false,
+            global_hotkeys_enabled: false,
+            lock_screen_blackout_enabled: false,
+            process_rules: default_process_rules(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedState {
     pub master_power: bool,
     pub active_profile: Option<String>,
     #[serde(default)]
     pub devices: HashMap<String, DeviceState>,
+    #[serde(default)]
+    pub process_auto_switch_enabled: bool,
+    #[serde(default)]
+    pub global_hotkeys_enabled: bool,
+    #[serde(default)]
+    pub lock_screen_blackout_enabled: bool,
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -210,6 +276,32 @@ pub struct ServerConfig {
     pub fps: u32,
     #[serde(default = "default_lhm_url")]
     pub lhm_url: String,
+    #[serde(default = "default_true")]
+    pub lan_enabled: bool,
+    #[serde(default)]
+    pub api_token: Option<String>,
+}
+
+impl ServerConfig {
+    pub fn effective_bind(&self) -> String {
+        if self.lan_enabled {
+            return self.bind.clone();
+        }
+        if let Some(port) = self.bind.strip_prefix("0.0.0.0:") {
+            format!("127.0.0.1:{port}")
+        } else if let Some(port) = self.bind.strip_prefix("[::]:") {
+            format!("[::1]:{port}")
+        } else {
+            self.bind.clone()
+        }
+    }
+
+    pub fn active_token(&self) -> Option<String> {
+        self.api_token
+            .as_ref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    }
 }
 
 fn default_bind() -> String {
@@ -228,6 +320,8 @@ impl Default for ServerConfig {
             bind: default_bind(),
             fps: default_fps(),
             lhm_url: default_lhm_url(),
+            lan_enabled: true,
+            api_token: None,
         }
     }
 }
@@ -380,6 +474,8 @@ pub struct AppConfig {
     pub server: ServerConfig,
     #[serde(default)]
     pub drivers: DriversConfig,
+    #[serde(default)]
+    pub automation: AutomationConfig,
     #[serde(default = "default_effect")]
     pub default_effect: Effect,
     #[serde(default = "default_profiles")]
@@ -473,6 +569,7 @@ impl Default for AppConfig {
         Self {
             server: ServerConfig::default(),
             drivers: DriversConfig::default(),
+            automation: AutomationConfig::default(),
             default_effect: default_effect(),
             profiles: default_profiles(),
         }
@@ -499,5 +596,42 @@ impl AppConfig {
         }
         std::fs::write(path, raw)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automation_defaults_are_off() {
+        let cfg = AppConfig::default();
+        assert!(!cfg.automation.process_auto_switch_enabled);
+        assert!(!cfg.automation.global_hotkeys_enabled);
+        assert!(!cfg.automation.lock_screen_blackout_enabled);
+        assert!(cfg
+            .automation
+            .process_rules
+            .iter()
+            .any(|r| r.process.eq_ignore_ascii_case("DCS.exe")));
+    }
+
+    #[test]
+    fn persisted_state_v015_backward_compat() {
+        let raw = r#"{"master_power":true,"active_profile":"Work","devices":{}}"#;
+        let ps: PersistedState = serde_json::from_str(raw).expect("deserialize v0.1.5 state");
+        assert!(ps.master_power);
+        assert!(!ps.process_auto_switch_enabled);
+        assert!(!ps.global_hotkeys_enabled);
+        assert!(!ps.lock_screen_blackout_enabled);
+        assert!(ps.language.is_none());
+    }
+
+    #[test]
+    fn server_effective_bind_respects_lan_flag() {
+        let mut s = ServerConfig::default();
+        assert_eq!(s.effective_bind(), "0.0.0.0:7878");
+        s.lan_enabled = false;
+        assert_eq!(s.effective_bind(), "127.0.0.1:7878");
     }
 }

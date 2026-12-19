@@ -1,5 +1,6 @@
 const I18N = {
   tr: {
+    navDemo: 'Canlı Önizleme',
     navVision: 'Vizyon',
     navBench: 'Benchmark',
     navHw: 'Markalar & Plan',
@@ -8,12 +9,23 @@ const I18N = {
     heroBadge: 'Açık Kaynak · GPL-2.0-or-later · Windows 10 & 11',
     heroTitle: 'Tüm RGB donanımlar için<br><span class="gradient-text">tek, ~3 MB saf Rust servisi.</span>',
     heroSub: 'Farklı markaların GB\'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C ve imzalı PawnIO SMBus ile doğrudan donanım kontrolü — sıfır Electron, sıfır WebView2, sıfır telemetri.',
-    ctaDownload: 'Son Sürümü İndir (v0.1.5)',
+    ctaDownload: 'Son Sürümü İndir (v0.2.0)',
     ctaGithub: 'GitHub\'da İncele',
     statRam: 'Boşta RAM',
     statCpu: 'Boşta CPU',
     statSize: 'Tek Taşınabilir .exe',
     statLeak: 'Handle / Bellek Sızıntısı',
+    demoEyebrow: 'v0.2.0 İnteraktif Motor',
+    demoTitle: 'Arayüzü Şimdi Tarayıcıda Dene',
+    demoSub: 'Web UI ile aynı koyu glassmorphism tasarım dili ve canlı, çevrimdışı donanım önizleme sahnesi.',
+    dpCyan: 'Siber Mavi',
+    dpWork: 'Çalışma',
+    dpRainbow: 'Rainbow',
+    dpCinema: 'Sinema',
+    dpRed: 'Tam Kırmızı',
+    dpNight: 'Gece',
+    dpOff: 'Karart',
+    demoBri: 'Parlaklık',
     shotCaption: 'Görev çubuğundan tek tıkla açılan çift dilli (TR / EN) kontrol paneli — sekme kapandığında UI RAM yükü 0 MB\'dır.',
     visionEyebrow: 'Vizyon',
     visionTitle: 'Masaüstünden Odaya ve Tüm Eve',
@@ -28,7 +40,7 @@ const I18N = {
     benchTitle: 'GB\'larca Bloatware Yerine ~5 MB Rust',
     benchSub: 'Windows 11 Pro x64 üzerinde 6 fiziksel RGB kontrolcünün tamamı aktifken ölçülen gerçek değerler.',
     bVendors: '4 Üretici RGB Yazılımı (Toplam)',
-    bIdle: 'rgb4all v0.1.5 (Boşta / Statik)',
+    bIdle: 'rgb4all v0.2.0 (Boşta / Statik)',
     benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır.',
     hwEyebrow: 'Donanım & Yol Haritası',
     hwTitle: 'Desteklenen Markalar ve Gelecek Planı',
@@ -42,10 +54,13 @@ const I18N = {
     bMsi: 'Mystic Light VID 1462 USB HID 64/185-byte protokolü.',
     bRazer: 'Chroma VID 1532 90-byte HID raporu & XOR checksum.',
     bSteel: 'VID 1038 Apex / Rival / Aerox / Arctis USB HID kontrolü.',
+    rm010: 'İlk sürüm: 4 marka (Logitech, NZXT, Colorful, Corsair), gömülü Web UI (:7878), System Tray & REST/WS API',
+    rm011: 'Atomik <code>state.json</code> kalıcılığı, dinamik PawnIO keşfi & anonim HA şablonu',
+    rm012: 'G915 TKL Rainbow düzeltmesi, Tray Exit, Single Instance, 5 MB log rotasyonu, 3 örnek senaryo & pasif Update Checker',
     rm013: '4 markada universal keşif & anonim <code>diag --export</code>',
     rm014: '<strong>AMD</strong> (SmbusPIIX4) &amp; <strong>MSI Mystic Light</strong> desteği',
     rm015: '<strong>Razer Chroma</strong> &amp; <strong>SteelSeries</strong> desteği',
-    rm020: 'Sıfırdan yeni Web UI (<code>ola</code> + <code>motion</code> + <code>two.js</code>), Force Refresh, Hot-Plug, Uyku/Kilit, Process Auto-Switch',
+    rm020: 'Yeni glassmorphism Web UI (canlı önizleme), Son 5 İşlem, Force Refresh, Process Auto-Switch &amp; Global Hotkeys (varsayılan kapalı), Uyku/Kilit, JSON Export/Import, çakışma rozeti, opsiyonel LAN / API token',
     rm030: 'Auto Setup (kurulum sihirbazı, başlangıç ayarı, kaldırma)',
     rm040: 'Auto Updater (SHA256 + imza doğrulamalı güncelleme)',
     rm050: 'Yerel Windows Masaüstü Arayüzü (Native Windows UI)',
@@ -65,6 +80,7 @@ const I18N = {
     crowdCta: 'Donanım Raporu Gönder (Issue)',
   },
   en: {
+    navDemo: 'Live Preview',
     navVision: 'Vision',
     navBench: 'Benchmark',
     navHw: 'Brands & Plan',
@@ -73,12 +89,23 @@ const I18N = {
     heroBadge: 'Open Source · GPL-2.0-or-later · Windows 10 & 11',
     heroTitle: 'One ~3 MB native Rust daemon<br><span class="gradient-text">for all your RGB hardware.</span>',
     heroSub: 'Replace gigabytes of vendor RGB bloatware. Direct USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C, and signed PawnIO SMBus control — zero Electron, zero WebView2, zero telemetry.',
-    ctaDownload: 'Download Latest (v0.1.5)',
+    ctaDownload: 'Download Latest (v0.2.0)',
     ctaGithub: 'View on GitHub',
     statRam: 'Idle RAM',
     statCpu: 'Idle CPU',
     statSize: 'Single Portable .exe',
     statLeak: 'Handle / Memory Leak',
+    demoEyebrow: 'v0.2.0 Interactive Engine',
+    demoTitle: 'Try the Interface Live in Your Browser',
+    demoSub: 'Same dark glassmorphism design language as the daemon Web UI with a live offline hardware preview scene.',
+    dpCyan: 'Cyber Cyan',
+    dpWork: 'Work',
+    dpRainbow: 'Rainbow',
+    dpCinema: 'Cinema',
+    dpRed: 'Full Red',
+    dpNight: 'Night',
+    dpOff: 'Blackout',
+    demoBri: 'Brightness',
     shotCaption: 'Bilingual (EN / TR) control panel opened on demand from the tray — 0 MB UI RAM when the tab is closed.',
     visionEyebrow: 'Vision',
     visionTitle: 'From Your Desk to Your Whole Home',
@@ -93,7 +120,7 @@ const I18N = {
     benchTitle: '~5 MB Native Rust vs. Gigabytes of Bloat',
     benchSub: 'Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously.',
     bVendors: '4 Vendor RGB Suites (Combined)',
-    bIdle: 'rgb4all v0.1.5 (Idle / Static)',
+    bIdle: 'rgb4all v0.2.0 (Idle / Static)',
     benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further.',
     hwEyebrow: 'Hardware & Roadmap',
     hwTitle: 'Supported Brands & Future Plan',
@@ -107,10 +134,13 @@ const I18N = {
     bMsi: 'Mystic Light VID 1462 USB HID 64/185-byte protocol.',
     bRazer: 'Chroma VID 1532 90-byte HID report & XOR checksum.',
     bSteel: 'VID 1038 Apex / Rival / Aerox / Arctis USB HID control.',
+    rm010: 'Initial release: 4 brands (Logitech, NZXT, Colorful, Corsair), embedded Web UI (:7878), System Tray & REST/WS API',
+    rm011: 'Atomic <code>state.json</code> persistence, dynamic PawnIO lookup & anonymized HA template',
+    rm012: 'G915 TKL Rainbow fix, Tray Exit, Single Instance, 5 MB log rotation, 3 sample scenarios & passive Update Checker',
     rm013: 'Universal discovery for 4 brands & anonymized <code>diag --export</code>',
     rm014: '<strong>AMD</strong> (SmbusPIIX4) &amp; <strong>MSI Mystic Light</strong> drivers',
     rm015: '<strong>Razer Chroma</strong> &amp; <strong>SteelSeries</strong> drivers',
-    rm020: 'Ground-up Web UI (<code>ola</code> + <code>motion</code> + <code>two.js</code>), Force Refresh, Hot-Plug, Sleep/Lock, Process Auto-Switch',
+    rm020: 'Glassmorphism Web UI (live preview), Last 5 History, Force Refresh, Process Auto-Switch &amp; Global Hotkeys (default OFF), Sleep/Lock, JSON Export/Import, conflict badge, optional LAN / API token',
     rm030: 'Auto Setup (installer wizard, startup toggle, clean uninstall)',
     rm040: 'Auto Updater (SHA256 + signature verification)',
     rm050: 'Dedicated Native Windows Desktop UI',
@@ -131,6 +161,16 @@ const I18N = {
   },
 };
 
+const MotionAPI = window.Motion || null;
+function motionAnim(el, keyframes, opts) {
+  if (!el || !MotionAPI?.animate) return;
+  try {
+    MotionAPI.animate(el, keyframes, opts || { duration: 0.28, easing: [0.22, 1, 0.36, 1] });
+  } catch {
+    // No-op
+  }
+}
+
 let lang = localStorage.getItem('rgb4all_site_lang') || 'tr';
 function applyLang(next) {
   lang = I18N[next] ? next : 'tr';
@@ -138,7 +178,7 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  document.getElementById('hero-shot').src = lang === 'tr' ? 'assets/hero-v0.1-tr.png' : 'assets/hero-v0.1-en.png';
+  document.getElementById('hero-shot').src = lang === 'tr' ? 'assets/hero-v0.2-tr.png' : 'assets/hero-v0.2-en.png';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];
@@ -151,15 +191,182 @@ document.getElementById('btn-en').onclick = () => applyLang('en');
 document.getElementById('copy-cmd').onclick = async (e) => {
   const txt = document.getElementById('diag-cmd').textContent;
   await navigator.clipboard?.writeText(txt);
+  motionAnim(e.target, { scale: [1, 0.93, 1] }, { duration: 0.2 });
   e.target.textContent = I18N[lang].copiedBtn;
   setTimeout(() => { e.target.textContent = I18N[lang].copyBtn; }, 1600);
 };
 
+/* Interactive Landing Page Rig Preview (ola + motion + two.js) */
+const PRESETS = {
+  cyan: { mode: 'static', r: 0, g: 180, b: 255 },
+  work: { mode: 'static', r: 255, g: 240, b: 210 },
+  rainbow: { mode: 'rainbow', r: 0, g: 180, b: 255 },
+  cinema: { mode: 'static', r: 140, g: 40, b: 255 },
+  red: { mode: 'static', r: 255, g: 0, b: 0 },
+  night: { mode: 'breathing', r: 255, g: 90, b: 20 },
+  off: { mode: 'off', r: 22, g: 30, b: 48 },
+};
+let activePreset = 'cyan';
+let siteBrightness = 1;
+
+function hslToRgb(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r1 = 0, g1 = 0, b1 = 0;
+  if (h < 60) [r1, g1, b1] = [c, x, 0];
+  else if (h < 120) [r1, g1, b1] = [x, c, 0];
+  else if (h < 180) [r1, g1, b1] = [0, c, x];
+  else if (h < 240) [r1, g1, b1] = [0, x, c];
+  else if (h < 300) [r1, g1, b1] = [x, 0, c];
+  else [r1, g1, b1] = [c, 0, x];
+  return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255 };
+}
+
+function rgbCss(c, a = 1) {
+  return `rgba(${Math.round(c.r)}, ${Math.round(c.g)}, ${Math.round(c.b)}, ${a})`;
+}
+
+function initSiteRig() {
+  const stage = document.getElementById('site-rig-stage');
+  if (!stage || !window.Two) return;
+  const W = Math.max(320, stage.clientWidth || 780);
+  const H = 290;
+  const two = new window.Two({ type: window.Two.Types.canvas, width: W, height: H, autostart: true }).appendTo(stage);
+
+  const smooth = typeof window.Ola === 'function'
+    ? window.Ola({ r: 0, g: 180, b: 255, a: 1 }, 360)
+    : { r: 0, g: 180, b: 255, a: 1, set(v) { Object.assign(this, v); } };
+
+  const cx = W * 0.5;
+  const glow = two.makeCircle(cx, 118, 175);
+  glow.noStroke();
+  glow.fill = 'rgba(0,180,255,0.12)';
+
+  // PC Case
+  const caseBox = two.makeRoundedRectangle(cx - 115, 132, 232, 186, 15);
+  caseBox.fill = 'rgba(13, 20, 34, 0.94)';
+  caseBox.stroke = 'rgba(148, 163, 184, 0.28)';
+  caseBox.linewidth = 1.6;
+  const mbStrip = two.makeRoundedRectangle(cx - 115, 132, 208, 162, 11);
+  mbStrip.fill = 'rgba(17, 25, 42, 0.55)';
+  mbStrip.stroke = '#00b4ff';
+  mbStrip.linewidth = 2.6;
+
+  const fans = [0, 1, 2].map((i) => {
+    const f = two.makeCircle(cx - 172 + i * 57, 72, 17);
+    f.fill = 'rgba(8, 14, 26, 0.92)';
+    f.stroke = '#00b4ff';
+    f.linewidth = 3.2;
+    return f;
+  });
+  const aioOuter = two.makeCircle(cx - 146, 128, 27);
+  aioOuter.fill = 'rgba(6, 11, 20, 0.96)';
+  aioOuter.stroke = '#00b4ff';
+  aioOuter.linewidth = 4.6;
+  const aioCore = two.makeCircle(cx - 146, 128, 12);
+  aioCore.noStroke();
+  const rams = [0, 1].map((i) => {
+    const bar = two.makeRoundedRectangle(cx - 90 + i * 16, 128, 9, 54, 4);
+    bar.noStroke();
+    return bar;
+  });
+  const gpuLed = two.makeRoundedRectangle(cx - 122, 182, 148, 8, 4);
+  gpuLed.noStroke();
+
+  // Keyboard & Mouse side by side on desk
+  const kbBody = two.makeRoundedRectangle(cx + 122, 148, 198, 52, 10);
+  kbBody.fill = 'rgba(13, 20, 34, 0.95)';
+  kbBody.stroke = '#00b4ff';
+  kbBody.linewidth = 1.6;
+  const kbKeys = [];
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 11; c++) {
+      const k = two.makeRoundedRectangle(cx + 42 + c * 16, 136 + r * 12, 12, 7, 2);
+      k.noStroke();
+      kbKeys.push(k);
+    }
+  }
+  const mouseBody = two.makeRoundedRectangle(cx + 122, 222, 34, 48, 15);
+  mouseBody.fill = 'rgba(13, 20, 34, 0.95)';
+  mouseBody.stroke = '#00b4ff';
+  mouseBody.linewidth = 1.6;
+  const mouseLogo = two.makeCircle(cx + 122, 229, 5);
+  mouseLogo.noStroke();
+  const mouseWheel = two.makeRoundedRectangle(cx + 122, 208, 4, 10, 2);
+  mouseWheel.noStroke();
+
+  const barFill = document.getElementById('site-smooth-bar');
+  const t0 = performance.now();
+  two.bind('update', () => {
+    const t = (performance.now() - t0) / 1000;
+    const p = PRESETS[activePreset] || PRESETS.cyan;
+    let target = { r: p.r, g: p.g, b: p.b, a: 1 };
+    if (p.mode === 'off') {
+      target = { r: 22, g: 30, b: 48, a: 0.25 };
+    } else if (p.mode === 'rainbow') {
+      const c = hslToRgb(t * 70, 0.95, 0.56);
+      target = { r: c.r * siteBrightness, g: c.g * siteBrightness, b: c.b * siteBrightness, a: siteBrightness };
+    } else if (p.mode === 'breathing') {
+      const pulse = 0.25 + 0.75 * ((Math.sin(t * Math.PI) + 1) * 0.5);
+      target = { r: p.r * pulse * siteBrightness, g: p.g * pulse * siteBrightness, b: p.b * pulse * siteBrightness, a: Math.max(0.2, pulse * siteBrightness) };
+    } else {
+      target = { r: p.r * siteBrightness, g: p.g * siteBrightness, b: p.b * siteBrightness, a: siteBrightness };
+    }
+    smooth.set(target);
+
+    glow.fill = rgbCss(smooth, 0.14 * smooth.a);
+    mbStrip.stroke = rgbCss(smooth, 0.85);
+    fans.forEach((f) => { f.stroke = rgbCss(smooth, 0.88); });
+    aioOuter.stroke = rgbCss(smooth, 0.98);
+    aioCore.fill = rgbCss(smooth, 0.36);
+    rams.forEach((b) => { b.fill = rgbCss(smooth, 0.95); });
+    gpuLed.fill = rgbCss(smooth, 0.95);
+    kbBody.stroke = rgbCss(smooth, 0.82);
+    kbKeys.forEach((k, i) => {
+      if (p.mode === 'rainbow') {
+        const c = hslToRgb((t * 70 + (i % 11) * 20) % 360, 0.95, 0.56);
+        k.fill = rgbCss({ r: c.r * siteBrightness, g: c.g * siteBrightness, b: c.b * siteBrightness }, 0.92);
+      } else {
+        k.fill = rgbCss(smooth, 0.9);
+      }
+    });
+    mouseBody.stroke = rgbCss(smooth, 0.88);
+    mouseLogo.fill = rgbCss(smooth, 0.95);
+    mouseWheel.fill = rgbCss(smooth, 0.95);
+    if (barFill) {
+      barFill.style.width = `${p.mode === 'off' ? 4 : Math.round(siteBrightness * 100)}%`;
+      barFill.style.background = p.mode === 'rainbow'
+        ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#a78bfa)'
+        : rgbCss(smooth, 0.95);
+    }
+  });
+}
+
+document.querySelectorAll('.demo-pill').forEach((btn) => {
+  btn.onclick = () => {
+    activePreset = btn.dataset.preset;
+    document.querySelectorAll('.demo-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    motionAnim(btn, { scale: [1, 0.92, 1.05, 1] }, { duration: 0.28 });
+  };
+});
+
+document.getElementById('site-bri').oninput = (e) => {
+  const v = parseInt(e.target.value, 10) || 100;
+  siteBrightness = v / 100;
+  document.getElementById('site-bri-val').textContent = `${v}%`;
+};
+
 const observer = new IntersectionObserver((entries) => {
   entries.forEach((entry) => {
-    if (entry.isIntersecting) entry.target.classList.add('visible');
+    if (entry.isIntersecting) {
+      entry.target.classList.add('visible');
+      motionAnim(entry.target, { opacity: [0.2, 1], y: [18, 0] }, { duration: 0.45 });
+    }
   });
 }, { threshold: 0.12 });
 document.querySelectorAll('.reveal').forEach((el) => observer.observe(el));
 
 applyLang(lang);
+initSiteRig();

@@ -1,7 +1,33 @@
 [server]
 bind = "0.0.0.0:7878"
+# Set to false to restrict the HTTP/WebSocket panel to 127.0.0.1 (local-only)
+lan_enabled = true
+# Optional API token required on /api/* and /ws when non-empty (Authorization: Bearer <token> or X-API-Token)
+# api_token = "change-me"
 fps = 20
 lhm_url = "http://127.0.0.1:8085/data.json"
+
+[automation]
+# Both are strictly OFF by default (zero extra CPU/threads when disabled)
+process_auto_switch_enabled = false
+global_hotkeys_enabled = false
+lock_screen_blackout_enabled = false
+
+[[automation.process_rules]]
+process = "DCS.exe"
+profile = "Gaming"
+
+[[automation.process_rules]]
+process = "FlightSimulator.exe"
+profile = "Gaming"
+
+[[automation.process_rules]]
+process = "FlightSimulator2024.exe"
+profile = "Gaming"
+
+[[automation.process_rules]]
+process = "vlc.exe"
+profile = "Cinema"
 
 [drivers.logitech]
 enabled = true

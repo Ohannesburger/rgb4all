@@ -1,13 +1,16 @@
 use crate::device::BoxedDevice;
 use crate::lhm::{poll_lhm, LhmSnapshot};
 use crate::types::{
-    AppConfig, DeviceSnapshot, DeviceState, Effect, PersistedState, Profile, RgbColor,
+    AppConfig, DeviceSnapshot, DeviceState, Effect, HistoryEntry, PersistedState, ProcessRule,
+    Profile, RgbColor,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{broadcast, Notify};
+
+const MAX_HISTORY_ENTRIES: usize = 20;
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "event", content = "data")]
@@ -27,9 +30,59 @@ pub struct RgbEngine {
     active_profile: Mutex<Option<String>>,
     master_power: Mutex<bool>,
     lhm_snapshot: Mutex<LhmSnapshot>,
+    history: Mutex<VecDeque<HistoryEntry>>,
+    conflicts: Mutex<Vec<String>>,
+    process_auto_switch_enabled: Mutex<bool>,
+    global_hotkeys_enabled: Mutex<bool>,
+    lock_screen_blackout_enabled: Mutex<bool>,
+    language: Mutex<Option<String>>,
     state_path: Option<PathBuf>,
     notify: Arc<Notify>,
     events_tx: broadcast::Sender<EngineEvent>,
+}
+
+fn now_iso_utc() -> String {
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format_unix_iso(secs)
+}
+
+/// Howard Hinnant civil-from-days algorithm: zero external dependencies.
+fn format_unix_iso(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let sod = secs % 86_400;
+    let hour = sod / 3_600;
+    let min = (sod % 3_600) / 60;
+    let sec = sod % 60;
+
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}Z")
+}
+
+fn describe_effect(effect: &Effect) -> (&'static str, &'static str) {
+    match effect {
+        Effect::Off => ("Off", "Kapalı"),
+        Effect::Static { .. } => ("Static", "Sabit"),
+        Effect::Breathing { .. } => ("Breathing", "Nefes"),
+        Effect::Rainbow { .. } => ("Rainbow", "Gökkuşağı"),
+        Effect::Wave { .. } => ("Wave", "Dalga"),
+        Effect::TempReactive { .. } => ("Temp Reactive", "Sıcaklık Reaktif"),
+    }
+}
+
+fn format_color_hex(c: RgbColor) -> String {
+    format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b)
 }
 
 impl RgbEngine {
@@ -44,6 +97,7 @@ impl RgbEngine {
             .and_then(|raw| serde_json::from_str::<PersistedState>(&raw).ok());
 
         let default_effect = config.default_effect.clone();
+        let dev_count = devices.len();
         let managed = devices
             .into_iter()
             .map(|d| {
@@ -63,6 +117,21 @@ impl RgbEngine {
             })
             .collect();
 
+        // Both process auto-switch and global hotkeys strictly default to false unless explicitly persisted/configured.
+        let process_auto_switch = persisted
+            .as_ref()
+            .map(|ps| ps.process_auto_switch_enabled)
+            .unwrap_or(config.automation.process_auto_switch_enabled);
+        let global_hotkeys = persisted
+            .as_ref()
+            .map(|ps| ps.global_hotkeys_enabled)
+            .unwrap_or(config.automation.global_hotkeys_enabled);
+        let lock_blackout = persisted
+            .as_ref()
+            .map(|ps| ps.lock_screen_blackout_enabled)
+            .unwrap_or(config.automation.lock_screen_blackout_enabled);
+        let language = persisted.as_ref().and_then(|ps| ps.language.clone());
+
         let (events_tx, _) = broadcast::channel(64);
         let engine = Arc::new(Self {
             devices: Mutex::new(managed),
@@ -70,17 +139,216 @@ impl RgbEngine {
             active_profile: Mutex::new(persisted.as_ref().and_then(|ps| ps.active_profile.clone())),
             master_power: Mutex::new(persisted.as_ref().map(|ps| ps.master_power).unwrap_or(true)),
             lhm_snapshot: Mutex::new(LhmSnapshot::default()),
+            history: Mutex::new(VecDeque::with_capacity(MAX_HISTORY_ENTRIES)),
+            conflicts: Mutex::new(Vec::new()),
+            process_auto_switch_enabled: Mutex::new(process_auto_switch),
+            global_hotkeys_enabled: Mutex::new(global_hotkeys),
+            lock_screen_blackout_enabled: Mutex::new(lock_blackout),
+            language: Mutex::new(language),
             state_path,
             notify: Arc::new(Notify::new()),
             events_tx,
         });
 
         engine.apply_static_now(true);
+        engine.record_history(
+            "device",
+            format!("Connected {dev_count} RGB device(s)"),
+            format!("{dev_count} RGB cihaz bağlandı"),
+        );
         engine
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
         self.events_tx.subscribe()
+    }
+
+    pub fn record_history(
+        &self,
+        kind: &str,
+        message_en: impl Into<String>,
+        message_tr: impl Into<String>,
+    ) {
+        let mut hist = self.history.lock().unwrap();
+        hist.push_front(HistoryEntry {
+            ts: now_iso_utc(),
+            message_en: message_en.into(),
+            message_tr: message_tr.into(),
+            kind: kind.to_string(),
+        });
+        while hist.len() > MAX_HISTORY_ENTRIES {
+            hist.pop_back();
+        }
+    }
+
+    pub fn recent_history(&self, limit: usize) -> Vec<HistoryEntry> {
+        let hist = self.history.lock().unwrap();
+        hist.iter().take(limit).cloned().collect()
+    }
+
+    pub fn conflicts(&self) -> Vec<String> {
+        self.conflicts.lock().unwrap().clone()
+    }
+
+    pub fn set_conflicts(&self, list: Vec<String>) {
+        *self.conflicts.lock().unwrap() = list;
+        let _ = self.events_tx.send(EngineEvent::StateUpdated);
+    }
+
+    pub fn process_auto_switch_enabled(&self) -> bool {
+        *self.process_auto_switch_enabled.lock().unwrap()
+    }
+
+    pub fn global_hotkeys_enabled(&self) -> bool {
+        *self.global_hotkeys_enabled.lock().unwrap()
+    }
+
+    pub fn lock_screen_blackout_enabled(&self) -> bool {
+        *self.lock_screen_blackout_enabled.lock().unwrap()
+    }
+
+    pub fn process_rules(&self) -> Vec<ProcessRule> {
+        self.config.lock().unwrap().automation.process_rules.clone()
+    }
+
+    pub fn language(&self) -> Option<String> {
+        self.language.lock().unwrap().clone()
+    }
+
+    pub fn update_automation(
+        &self,
+        process_auto_switch: Option<bool>,
+        global_hotkeys: Option<bool>,
+        lock_blackout: Option<bool>,
+        language: Option<String>,
+    ) {
+        let mut changed = false;
+        if let Some(v) = process_auto_switch {
+            let mut g = self.process_auto_switch_enabled.lock().unwrap();
+            if *g != v {
+                *g = v;
+                drop(g);
+                changed = true;
+                self.record_history(
+                    "automation",
+                    if v {
+                        "Process auto-switch enabled"
+                    } else {
+                        "Process auto-switch disabled"
+                    },
+                    if v {
+                        "Otomatik süreç geçişi açıldı"
+                    } else {
+                        "Otomatik süreç geçişi kapatıldı"
+                    },
+                );
+            }
+        }
+        if let Some(v) = global_hotkeys {
+            let mut g = self.global_hotkeys_enabled.lock().unwrap();
+            if *g != v {
+                *g = v;
+                drop(g);
+                changed = true;
+                self.record_history(
+                    "automation",
+                    if v {
+                        "Global hotkeys enabled"
+                    } else {
+                        "Global hotkeys disabled"
+                    },
+                    if v {
+                        "Global kısayollar açıldı"
+                    } else {
+                        "Global kısayollar kapatıldı"
+                    },
+                );
+            }
+        }
+        if let Some(v) = lock_blackout {
+            let mut g = self.lock_screen_blackout_enabled.lock().unwrap();
+            if *g != v {
+                *g = v;
+                drop(g);
+                changed = true;
+                self.record_history(
+                    "automation",
+                    if v {
+                        "Lock/sleep auto-blackout enabled"
+                    } else {
+                        "Lock/sleep auto-blackout disabled"
+                    },
+                    if v {
+                        "Kilit/uyku karartma açıldı"
+                    } else {
+                        "Kilit/uyku karartma kapatıldı"
+                    },
+                );
+            }
+        }
+        if let Some(lang) = language {
+            let normalized = lang.to_lowercase();
+            if normalized == "en" || normalized == "tr" {
+                let mut g = self.language.lock().unwrap();
+                if g.as_deref() != Some(normalized.as_str()) {
+                    *g = Some(normalized);
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            self.persist_state();
+            let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        }
+    }
+
+    pub fn replace_devices(&self, new_devices: Vec<BoxedDevice>) -> usize {
+        let default_effect = self.config.lock().unwrap().default_effect.clone();
+        let persisted = self
+            .state_path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|raw| serde_json::from_str::<PersistedState>(&raw).ok());
+
+        let count = new_devices.len();
+        {
+            let mut guard = self.devices.lock().unwrap();
+            let prev_states: HashMap<String, DeviceState> = guard
+                .iter()
+                .map(|m| (m.device.id().to_string(), m.state.clone()))
+                .collect();
+
+            *guard = new_devices
+                .into_iter()
+                .map(|d| {
+                    let id = d.id().to_string();
+                    let state = prev_states
+                        .get(&id)
+                        .cloned()
+                        .or_else(|| persisted.as_ref().and_then(|ps| ps.devices.get(&id).cloned()))
+                        .unwrap_or_else(|| DeviceState {
+                            enabled: true,
+                            brightness: 100,
+                            effect: default_effect.clone(),
+                        });
+                    ManagedDevice {
+                        device: d,
+                        state,
+                        last_color: RgbColor::BLACK,
+                    }
+                })
+                .collect();
+        }
+        self.apply_static_now(true);
+        self.persist_state();
+        self.record_history(
+            "refresh",
+            format!("Refreshed hardware: {count} device(s) connected"),
+            format!("Donanım taraması yenilendi: {count} cihaz bağlı"),
+        );
+        self.notify.notify_one();
+        let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        count
     }
 
     pub fn snapshots(&self) -> Vec<DeviceSnapshot> {
@@ -112,14 +380,39 @@ impl RgbEngine {
     }
 
     pub fn set_master_power(&self, on: bool) {
+        self.set_master_power_with_note(on, None, None);
+    }
+
+    pub fn set_master_power_with_note(
+        &self,
+        on: bool,
+        note_en: Option<&str>,
+        note_tr: Option<&str>,
+    ) {
         *self.master_power.lock().unwrap() = on;
         self.apply_static_now(true);
         self.persist_state();
+        let en = note_en
+            .map(str::to_string)
+            .unwrap_or_else(|| if on { "Power turned ON" } else { "Power turned OFF (Blackout)" }.to_string());
+        let tr = note_tr
+            .map(str::to_string)
+            .unwrap_or_else(|| if on { "Güç açıldı" } else { "Güç kapatıldı (Karartma)" }.to_string());
+        self.record_history("power", en, tr);
         self.notify.notify_one();
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
     }
 
     pub fn set_all(&self, effect: Effect, brightness: Option<u8>) {
+        let (eff_en, eff_tr) = describe_effect(&effect);
+        let color_suffix = match &effect {
+            Effect::Static { color } | Effect::Breathing { color, .. } => {
+                format!(" {}", format_color_hex(*color))
+            }
+            _ => String::new(),
+        };
+        let bri_suffix = brightness.map(|b| format!(" ({b}%)")).unwrap_or_default();
+
         *self.master_power.lock().unwrap() = !matches!(effect, Effect::Off);
         *self.active_profile.lock().unwrap() = None;
         {
@@ -133,33 +426,72 @@ impl RgbEngine {
         }
         self.apply_static_now(true);
         self.persist_state();
+        self.record_history(
+            "effect",
+            format!("Applied {eff_en}{color_suffix}{bri_suffix} to all"),
+            format!("Tüm cihazlara {eff_tr}{color_suffix}{bri_suffix} uygulandı"),
+        );
         self.notify.notify_one();
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
     }
 
     pub fn set_device_state(&self, device_id: &str, state: DeviceState) -> bool {
-        let mut found = false;
+        let mut dev_name: Option<String> = None;
+        let (eff_en, eff_tr) = describe_effect(&state.effect);
+        let color_suffix = match &state.effect {
+            Effect::Static { color } | Effect::Breathing { color, .. } => {
+                format!(" {}", format_color_hex(*color))
+            }
+            _ => String::new(),
+        };
+        let bri = state.brightness.min(100);
+        let enabled = state.enabled;
         {
             let mut guard = self.devices.lock().unwrap();
             for m in guard.iter_mut() {
                 if m.device.id() == device_id {
+                    dev_name = Some(m.device.info().name);
                     m.state = state;
-                    found = true;
+                    m.state.brightness = bri;
                     break;
                 }
             }
         }
-        if found {
+        if let Some(name) = dev_name {
             *self.active_profile.lock().unwrap() = None;
             self.apply_static_now(true);
             self.persist_state();
+            if enabled {
+                self.record_history(
+                    "effect",
+                    format!("{name}: {eff_en}{color_suffix} ({bri}%)"),
+                    format!("{name}: {eff_tr}{color_suffix} ({bri}%)"),
+                );
+            } else {
+                self.record_history(
+                    "power",
+                    format!("{name}: disabled"),
+                    format!("{name}: kapatıldı"),
+                );
+            }
             self.notify.notify_one();
             let _ = self.events_tx.send(EngineEvent::StateUpdated);
+            true
+        } else {
+            false
         }
-        found
     }
 
     pub fn apply_profile(&self, name: &str) -> bool {
+        self.apply_profile_with_source(name, None, None)
+    }
+
+    pub fn apply_profile_with_source(
+        &self,
+        name: &str,
+        src_en: Option<&str>,
+        src_tr: Option<&str>,
+    ) -> bool {
         let profile = {
             let cfg = self.config.lock().unwrap();
             cfg.profiles
@@ -187,6 +519,15 @@ impl RgbEngine {
         }
         self.apply_static_now(true);
         self.persist_state();
+        let en = match src_en {
+            Some(s) => format!("Profile '{}' applied ({s})", p.name),
+            None => format!("Profile '{}' applied", p.name),
+        };
+        let tr = match src_tr {
+            Some(s) => format!("'{}' profili uygulandı ({s})", p.name),
+            None => format!("'{}' profili uygulandı", p.name),
+        };
+        self.record_history("profile", en, tr);
         self.notify.notify_one();
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
         true
@@ -198,6 +539,10 @@ impl RgbEngine {
         };
         let master_power = *self.master_power.lock().unwrap();
         let active_profile = self.active_profile.lock().unwrap().clone();
+        let process_auto_switch_enabled = *self.process_auto_switch_enabled.lock().unwrap();
+        let global_hotkeys_enabled = *self.global_hotkeys_enabled.lock().unwrap();
+        let lock_screen_blackout_enabled = *self.lock_screen_blackout_enabled.lock().unwrap();
+        let language = self.language.lock().unwrap().clone();
         let devices = {
             let guard = self.devices.lock().unwrap();
             guard
@@ -209,6 +554,10 @@ impl RgbEngine {
             master_power,
             active_profile,
             devices,
+            process_auto_switch_enabled,
+            global_hotkeys_enabled,
+            lock_screen_blackout_enabled,
+            language,
         };
         if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
             let tmp = path.with_extension("json.tmp");
@@ -222,17 +571,85 @@ impl RgbEngine {
     }
 
     pub fn upsert_profile(&self, profile: Profile) {
-        let mut cfg = self.config.lock().unwrap();
-        if let Some(existing) = cfg
-            .profiles
-            .iter_mut()
-            .find(|p| p.name.eq_ignore_ascii_case(&profile.name))
+        let name = profile.name.clone();
         {
-            *existing = profile;
-        } else {
-            cfg.profiles.push(profile);
+            let mut cfg = self.config.lock().unwrap();
+            if let Some(existing) = cfg
+                .profiles
+                .iter_mut()
+                .find(|p| p.name.eq_ignore_ascii_case(&profile.name))
+            {
+                *existing = profile;
+            } else {
+                cfg.profiles.push(profile);
+            }
         }
+        self.record_history(
+            "profile",
+            format!("Saved profile '{name}'"),
+            format!("'{name}' profili kaydedildi"),
+        );
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
+    }
+
+    pub fn delete_profile(&self, name: &str) -> bool {
+        let removed = {
+            let mut cfg = self.config.lock().unwrap();
+            let before = cfg.profiles.len();
+            cfg.profiles.retain(|p| !p.name.eq_ignore_ascii_case(name));
+            cfg.profiles.len() < before
+        };
+        if removed {
+            {
+                let mut ap = self.active_profile.lock().unwrap();
+                if ap
+                    .as_deref()
+                    .map(|s| s.eq_ignore_ascii_case(name))
+                    .unwrap_or(false)
+                {
+                    *ap = None;
+                }
+            }
+            self.record_history(
+                "profile",
+                format!("Deleted profile '{name}'"),
+                format!("'{name}' profili silindi"),
+            );
+            self.persist_state();
+            let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        }
+        removed
+    }
+
+    pub fn import_profiles(&self, profiles: Vec<Profile>) -> usize {
+        let mut count = 0usize;
+        {
+            let mut cfg = self.config.lock().unwrap();
+            for p in profiles {
+                if p.name.trim().is_empty() {
+                    continue;
+                }
+                if let Some(existing) = cfg
+                    .profiles
+                    .iter_mut()
+                    .find(|e| e.name.eq_ignore_ascii_case(&p.name))
+                {
+                    *existing = p;
+                } else {
+                    cfg.profiles.push(p);
+                }
+                count += 1;
+            }
+        }
+        if count > 0 {
+            self.record_history(
+                "profile",
+                format!("Imported {count} profile(s)"),
+                format!("{count} profil içe aktarıldı"),
+            );
+            let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        }
+        count
     }
 
     pub fn save_config(&self, path: &std::path::Path) -> anyhow::Result<()> {
@@ -444,5 +861,132 @@ pub fn eval_effect(effect: &Effect, t: f32, lhm: &LhmSnapshot) -> RgbColor {
             let ratio = ((temp - low_c) / span).clamp(0.0, 1.0);
             cold_color.lerp(*hot_color, ratio)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::RgbDevice;
+    use crate::types::{DeviceBrand, DeviceInfo, DeviceKind, ZoneInfo};
+
+    struct DummyDevice {
+        id: String,
+        name: String,
+        last: RgbColor,
+    }
+
+    impl DummyDevice {
+        fn new(id: &str, name: &str) -> BoxedDevice {
+            Box::new(Self {
+                id: id.into(),
+                name: name.into(),
+                last: RgbColor::BLACK,
+            })
+        }
+    }
+
+    impl RgbDevice for DummyDevice {
+        fn id(&self) -> &str {
+            &self.id
+        }
+        fn info(&self) -> DeviceInfo {
+            DeviceInfo {
+                id: self.id.clone(),
+                name: self.name.clone(),
+                brand: DeviceBrand::Logitech,
+                kind: DeviceKind::Keyboard,
+                zones: vec![ZoneInfo {
+                    id: "all".into(),
+                    name: "All".into(),
+                    led_count: 1,
+                }],
+                connected: true,
+                note: None,
+            }
+        }
+        fn set_color(&mut self, color: RgbColor) -> anyhow::Result<()> {
+            self.last = color;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn format_unix_iso_known_dates() {
+        assert_eq!(format_unix_iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_unix_iso(1_700_000_000), "2023-11-14T22:13:20Z");
+    }
+
+    #[test]
+    fn history_ring_buffer_caps_and_returns_newest_five() {
+        let engine = RgbEngine::new(vec![DummyDevice::new("d1", "Dev 1")], AppConfig::default(), None);
+        for i in 0..25 {
+            engine.record_history("test", format!("msg-{i}"), format!("tr-{i}"));
+        }
+        assert_eq!(engine.recent_history(50).len(), MAX_HISTORY_ENTRIES);
+        let top5 = engine.recent_history(5);
+        assert_eq!(top5.len(), 5);
+        assert_eq!(top5[0].message_en, "msg-24");
+        assert_eq!(top5[4].message_en, "msg-20");
+    }
+
+    #[test]
+    fn automation_flags_default_off_and_persist() {
+        let tmp = std::env::temp_dir().join(format!("rgb4all-test-state-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&tmp);
+
+        let engine = RgbEngine::new(
+            vec![DummyDevice::new("d1", "Dev 1")],
+            AppConfig::default(),
+            Some(tmp.clone()),
+        );
+        assert!(!engine.process_auto_switch_enabled());
+        assert!(!engine.global_hotkeys_enabled());
+        assert!(!engine.lock_screen_blackout_enabled());
+
+        engine.update_automation(Some(true), Some(true), Some(false), Some("tr".into()));
+        let reloaded = RgbEngine::new(vec![DummyDevice::new("d1", "Dev 1")], AppConfig::default(), Some(tmp.clone()));
+        assert!(reloaded.process_auto_switch_enabled());
+        assert!(reloaded.global_hotkeys_enabled());
+        assert!(!reloaded.lock_screen_blackout_enabled());
+        assert_eq!(reloaded.language().as_deref(), Some("tr"));
+
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn replace_devices_preserves_state_and_records_history() {
+        let engine = RgbEngine::new(vec![DummyDevice::new("d1", "Dev 1")], AppConfig::default(), None);
+        engine.set_all(
+            Effect::Static {
+                color: RgbColor::new(12, 34, 56),
+            },
+            Some(77),
+        );
+        let count = engine.replace_devices(vec![
+            DummyDevice::new("d1", "Dev 1"),
+            DummyDevice::new("d2", "Dev 2"),
+        ]);
+        assert_eq!(count, 2);
+        let snaps = engine.snapshots();
+        assert_eq!(snaps[0].state.brightness, 77);
+        assert_eq!(engine.recent_history(1)[0].kind, "refresh");
+    }
+
+    #[test]
+    fn profile_import_and_delete() {
+        let engine = RgbEngine::new(vec![DummyDevice::new("d1", "Dev 1")], AppConfig::default(), None);
+        let imported = engine.import_profiles(vec![Profile {
+            name: "CustomSim".into(),
+            brightness: 60,
+            effect: Effect::Static {
+                color: RgbColor::new(10, 200, 120),
+            },
+            overrides: HashMap::new(),
+        }]);
+        assert_eq!(imported, 1);
+        assert!(engine.apply_profile("CustomSim"));
+        assert!(engine.delete_profile("CustomSim"));
+        assert!(!engine.apply_profile("CustomSim"));
     }
 }

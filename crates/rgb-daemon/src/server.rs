@@ -1,14 +1,19 @@
+use crate::automation::{detect_vendor_conflicts, AutomationManager};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Path, State,
+        Path, Request, State,
     },
     http::{header, StatusCode},
-    response::{Html, IntoResponse},
-    routing::{get, post},
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Response},
+    routing::{delete, get, post},
     Json, Router,
 };
-use rgb_core::{DeviceSnapshot, DeviceState, Effect, LhmSnapshot, Profile, RgbColor, RgbEngine};
+use rgb_core::{
+    BoxedDevice, DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule,
+    Profile, RgbColor, RgbEngine,
+};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +21,9 @@ use std::sync::Arc;
 const INDEX_HTML: &str = include_str!("../web/index.html");
 const STYLE_CSS: &str = include_str!("../web/style.css");
 const APP_JS: &str = include_str!("../web/app.js");
+const OLA_JS: &[u8] = include_bytes!("../web/vendor/ola.min.js");
+const MOTION_JS: &[u8] = include_bytes!("../web/vendor/motion.min.js");
+const TWO_JS: &[u8] = include_bytes!("../web/vendor/two.min.js");
 const FAVICON_PNG: &[u8] = include_bytes!("../web/favicon.png");
 const LOGO_ICON_PNG: &[u8] = include_bytes!("../web/logo-icon.png");
 const LOGO_FULL_PNG: &[u8] = include_bytes!("../web/logo-full.png");
@@ -24,6 +32,10 @@ const LOGO_FULL_PNG: &[u8] = include_bytes!("../web/logo-full.png");
 pub struct AppState {
     pub engine: Arc<RgbEngine>,
     pub config_path: PathBuf,
+    pub discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync>,
+    pub automation: Arc<AutomationManager>,
+    pub lan_enabled: bool,
+    pub api_token: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -35,6 +47,15 @@ struct StatusResponse {
     lhm: LhmSnapshot,
     profiles: Vec<Profile>,
     devices: Vec<DeviceSnapshot>,
+    history: Vec<HistoryEntry>,
+    conflicts: Vec<String>,
+    process_auto_switch_enabled: bool,
+    global_hotkeys_enabled: bool,
+    lock_screen_blackout_enabled: bool,
+    process_rules: Vec<ProcessRule>,
+    language: Option<String>,
+    lan_enabled: bool,
+    auth_required: bool,
 }
 
 #[derive(Deserialize)]
@@ -56,23 +77,93 @@ struct AllEffectReq {
     brightness: Option<u8>,
 }
 
+#[derive(Deserialize)]
+struct AutomationReq {
+    process_auto_switch_enabled: Option<bool>,
+    global_hotkeys_enabled: Option<bool>,
+    lock_screen_blackout_enabled: Option<bool>,
+    language: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ImportProfilesReq {
+    List(Vec<Profile>),
+    Wrapped { profiles: Vec<Profile> },
+}
+
+async fn auth_middleware(State(st): State<AppState>, req: Request, next: Next) -> Response {
+    let Some(ref expected) = st.api_token else {
+        return next.run(req).await;
+    };
+
+    let bearer = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer ").or_else(|| s.strip_prefix("bearer ")))
+        .map(str::trim);
+
+    let header_tok = req
+        .headers()
+        .get("x-api-token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim);
+
+    let query_tok = req.uri().query().and_then(|q| {
+        q.split('&').find_map(|pair| {
+            let (k, v) = pair.split_once('=')?;
+            if k == "token" {
+                Some(v)
+            } else {
+                None
+            }
+        })
+    });
+
+    if bearer == Some(expected.as_str())
+        || header_tok == Some(expected.as_str())
+        || query_tok == Some(expected.as_str())
+    {
+        next.run(req).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "error": "unauthorized" })),
+        )
+            .into_response()
+    }
+}
+
 pub fn build_router(state: AppState) -> Router {
-    Router::new()
-        .route("/", get(get_index))
-        .route("/style.css", get(get_css))
-        .route("/app.js", get(get_js))
-        .route("/favicon.png", get(get_favicon))
-        .route("/logo-icon.png", get(get_logo_icon))
-        .route("/logo-full.png", get(get_logo_full))
+    let protected = Router::new()
         .route("/api/status", get(get_status))
         .route("/api/devices", get(get_devices))
+        .route("/api/devices/refresh", post(post_refresh_devices))
         .route("/api/power", post(post_power))
         .route("/api/all/color", post(post_all_color))
         .route("/api/all/effect", post(post_all_effect))
         .route("/api/devices/:id/state", post(post_device_state))
+        .route("/api/automation", post(post_automation))
         .route("/api/profiles", get(get_profiles).post(post_upsert_profile))
+        .route("/api/profiles/export", get(get_export_profiles))
+        .route("/api/profiles/import", post(post_import_profiles))
+        .route("/api/profiles/:name", delete(delete_profile))
         .route("/api/profiles/:name/apply", post(post_apply_profile))
         .route("/ws", get(ws_handler))
+        .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
+
+    Router::new()
+        .route("/", get(get_index))
+        .route("/style.css", get(get_css))
+        .route("/app.js", get(get_js))
+        .route("/vendor/ola.min.js", get(get_ola_js))
+        .route("/vendor/motion.min.js", get(get_motion_js))
+        .route("/vendor/two.min.js", get(get_two_js))
+        .route("/favicon.png", get(get_favicon))
+        .route("/logo-icon.png", get(get_logo_icon))
+        .route("/logo-full.png", get(get_logo_full))
+        .merge(protected)
         .with_state(state)
 }
 
@@ -88,6 +179,36 @@ async fn get_js() -> impl IntoResponse {
     (
         [(header::CONTENT_TYPE, "application/javascript; charset=utf-8")],
         APP_JS,
+    )
+}
+
+async fn get_ola_js() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        OLA_JS,
+    )
+}
+
+async fn get_motion_js() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        MOTION_JS,
+    )
+}
+
+async fn get_two_js() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "application/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        TWO_JS,
     )
 }
 
@@ -121,24 +242,47 @@ async fn get_logo_full() -> impl IntoResponse {
     )
 }
 
-fn build_status(engine: &RgbEngine) -> StatusResponse {
+fn build_status(st: &AppState) -> StatusResponse {
+    let engine = &st.engine;
     StatusResponse {
         app: "rgb4all",
-        version: "v0.1.5",
+        version: "v0.2.0",
         master_power: engine.master_power(),
         active_profile: engine.active_profile(),
         lhm: engine.lhm(),
         profiles: engine.profiles(),
         devices: engine.snapshots(),
+        history: engine.recent_history(5),
+        conflicts: engine.conflicts(),
+        process_auto_switch_enabled: engine.process_auto_switch_enabled(),
+        global_hotkeys_enabled: engine.global_hotkeys_enabled(),
+        lock_screen_blackout_enabled: engine.lock_screen_blackout_enabled(),
+        process_rules: engine.process_rules(),
+        language: engine.language(),
+        lan_enabled: st.lan_enabled,
+        auth_required: st.api_token.is_some(),
     }
 }
 
 async fn get_status(State(st): State<AppState>) -> Json<StatusResponse> {
-    Json(build_status(&st.engine))
+    Json(build_status(&st))
 }
 
 async fn get_devices(State(st): State<AppState>) -> Json<Vec<DeviceSnapshot>> {
     Json(st.engine.snapshots())
+}
+
+async fn post_refresh_devices(State(st): State<AppState>) -> Json<StatusResponse> {
+    let discover_fn = Arc::clone(&st.discover_fn);
+    let new_devices = tokio::task::spawn_blocking(move || (discover_fn)())
+        .await
+        .unwrap_or_default();
+    st.engine.replace_devices(new_devices);
+    let conflicts = tokio::task::spawn_blocking(detect_vendor_conflicts)
+        .await
+        .unwrap_or_default();
+    st.engine.set_conflicts(conflicts);
+    Json(build_status(&st))
 }
 
 async fn post_power(
@@ -146,7 +290,7 @@ async fn post_power(
     Json(req): Json<PowerReq>,
 ) -> Json<StatusResponse> {
     st.engine.set_master_power(req.on);
-    Json(build_status(&st.engine))
+    Json(build_status(&st))
 }
 
 async fn post_all_color(
@@ -159,7 +303,7 @@ async fn post_all_color(
         },
         req.brightness,
     );
-    Json(build_status(&st.engine))
+    Json(build_status(&st))
 }
 
 async fn post_all_effect(
@@ -167,7 +311,7 @@ async fn post_all_effect(
     Json(req): Json<AllEffectReq>,
 ) -> Json<StatusResponse> {
     st.engine.set_all(req.effect, req.brightness);
-    Json(build_status(&st.engine))
+    Json(build_status(&st))
 }
 
 async fn post_device_state(
@@ -176,14 +320,56 @@ async fn post_device_state(
     Json(body): Json<DeviceState>,
 ) -> Result<Json<StatusResponse>, StatusCode> {
     if st.engine.set_device_state(&id, body) {
-        Ok(Json(build_status(&st.engine)))
+        Ok(Json(build_status(&st)))
     } else {
         Err(StatusCode::NOT_FOUND)
     }
 }
 
+async fn post_automation(
+    State(st): State<AppState>,
+    Json(req): Json<AutomationReq>,
+) -> Json<StatusResponse> {
+    st.engine.update_automation(
+        req.process_auto_switch_enabled,
+        req.global_hotkeys_enabled,
+        req.lock_screen_blackout_enabled,
+        req.language,
+    );
+    st.automation.sync(&st.engine);
+    Json(build_status(&st))
+}
+
 async fn get_profiles(State(st): State<AppState>) -> Json<Vec<Profile>> {
     Json(st.engine.profiles())
+}
+
+async fn get_export_profiles(State(st): State<AppState>) -> impl IntoResponse {
+    let payload = serde_json::to_string_pretty(&st.engine.profiles()).unwrap_or_else(|_| "[]".into());
+    (
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"rgb4all-profiles.json\"",
+            ),
+        ],
+        payload,
+    )
+}
+
+async fn post_import_profiles(
+    State(st): State<AppState>,
+    Json(req): Json<ImportProfilesReq>,
+) -> Json<StatusResponse> {
+    let list = match req {
+        ImportProfilesReq::List(v) => v,
+        ImportProfilesReq::Wrapped { profiles } => profiles,
+    };
+    if st.engine.import_profiles(list) > 0 {
+        let _ = st.engine.save_config(&st.config_path);
+    }
+    Json(build_status(&st))
 }
 
 async fn post_upsert_profile(
@@ -195,12 +381,24 @@ async fn post_upsert_profile(
     Json(st.engine.profiles())
 }
 
+async fn delete_profile(
+    State(st): State<AppState>,
+    Path(name): Path<String>,
+) -> Result<Json<StatusResponse>, StatusCode> {
+    if st.engine.delete_profile(&name) {
+        let _ = st.engine.save_config(&st.config_path);
+        Ok(Json(build_status(&st)))
+    } else {
+        Err(StatusCode::NOT_FOUND)
+    }
+}
+
 async fn post_apply_profile(
     State(st): State<AppState>,
     Path(name): Path<String>,
 ) -> Result<Json<StatusResponse>, StatusCode> {
     if st.engine.apply_profile(&name) {
-        Ok(Json(build_status(&st.engine)))
+        Ok(Json(build_status(&st)))
     } else {
         Err(StatusCode::NOT_FOUND)
     }

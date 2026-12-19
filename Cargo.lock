@@ -349,7 +349,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "driver-amd"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -359,7 +359,7 @@ dependencies = [
 
 [[package]]
 name = "driver-colorful"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -370,7 +370,7 @@ dependencies = [
 
 [[package]]
 name = "driver-corsair"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "driver-logitech"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "driver-msi"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "driver-nzxt"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -410,7 +410,7 @@ dependencies = [
 
 [[package]]
 name = "driver-razer"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "driver-steelseries"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -1653,7 +1653,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-core"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "reqwest",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-hid"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -1675,7 +1675,7 @@ dependencies = [
 
 [[package]]
 name = "rgb4all"
-version = "0.1.5"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",

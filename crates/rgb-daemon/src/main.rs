@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod automation;
 mod server;
 mod tray;
 
@@ -21,7 +22,7 @@ fn attach_parent_console() {
 fn attach_parent_console() {}
 
 const APP_NAME: &str = "rgb4all";
-const APP_VERSION: &str = "v0.1.5";
+const APP_VERSION: &str = "v0.2.0";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 #[cfg(windows)]
@@ -104,7 +105,7 @@ fn main() -> Result<()> {
 
     if matches!(cmd, "--version" | "-V" | "version" | "--help" | "-h" | "help") {
         attach_parent_console();
-        println!("{APP_NAME} {APP_VERSION} (0.1.5)");
+        println!("{APP_NAME} {APP_VERSION} (0.2.0)");
         println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | diag [--export] | g915-diag | version]");
         return Ok(());
     }
@@ -271,7 +272,9 @@ fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {
 }
 
 fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
-    let bind_addr = cfg.server.bind.clone();
+    let bind_addr = cfg.server.effective_bind();
+    let lan_enabled = cfg.server.lan_enabled;
+    let api_token = cfg.server.active_token();
     let panel_url = format!("http://{}", bind_addr.replace("0.0.0.0", "127.0.0.1"));
     if !acquire_single_instance_or_open(&panel_url) {
         return Ok(());
@@ -287,18 +290,44 @@ fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("state.json")))
         .unwrap_or_else(|| PathBuf::from("state.json"));
+    let cfg_for_discover = cfg.clone();
+    let discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync> =
+        Arc::new(move || discover_all(&cfg_for_discover));
+
     let engine = RgbEngine::new(devices, cfg, Some(state_path));
+    let conflicts = automation::detect_vendor_conflicts();
+    if !conflicts.is_empty() {
+        tracing::warn!("Detected potentially conflicting RGB suite(s): {:?}", conflicts);
+    }
+    engine.set_conflicts(conflicts);
+
+    let auto_mgr = automation::AutomationManager::new();
+    // Starts zero threads when both process_auto_switch_enabled and global_hotkeys_enabled are false (default).
+    auto_mgr.sync(&engine);
 
     if no_tray {
         let rt = tokio::runtime::Runtime::new()?;
-        rt.block_on(run_async_server(engine, cfg_path, bind_addr))?;
+        rt.block_on(run_async_server(
+            engine,
+            cfg_path,
+            bind_addr,
+            discover_fn,
+            auto_mgr,
+            lan_enabled,
+            api_token,
+        ))?;
     } else {
         let engine_srv = Arc::clone(&engine);
         let cfg_srv = cfg_path.clone();
         let bind_srv = bind_addr.clone();
+        let disc_srv = Arc::clone(&discover_fn);
+        let auto_srv = Arc::clone(&auto_mgr);
+        let tok_srv = api_token.clone();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
-            if let Err(e) = rt.block_on(run_async_server(engine_srv, cfg_srv, bind_srv)) {
+            if let Err(e) = rt.block_on(run_async_server(
+                engine_srv, cfg_srv, bind_srv, disc_srv, auto_srv, lan_enabled, tok_srv,
+            )) {
                 tracing::error!("Server error: {}", e);
             }
         });
@@ -314,6 +343,10 @@ async fn run_async_server(
     engine: Arc<RgbEngine>,
     config_path: PathBuf,
     bind_addr: String,
+    discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync>,
+    automation: Arc<automation::AutomationManager>,
+    lan_enabled: bool,
+    api_token: Option<String>,
 ) -> Result<()> {
     let loop_engine = Arc::clone(&engine);
     tokio::spawn(async move {
@@ -323,6 +356,10 @@ async fn run_async_server(
     let app = server::build_router(server::AppState {
         engine,
         config_path,
+        discover_fn,
+        automation,
+        lan_enabled,
+        api_token,
     });
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;

@@ -15,19 +15,19 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
   <a href="#hızlı-başlangıç"><b>Hızlı başlangıç</b></a> ·
   <a href="#kaynak-tüketimi--sızıntı-leak-testi"><b>Kaynak Tüketimi (~5 MB RAM)</b></a> ·
   <a href="#desteklenen-markalar--referans-test-sistemi-v01"><b>Desteklenen donanımlar</b></a> ·
-  <a href="#yol-haritası-v02"><b>v0.2 Yol Haritası</b></a>
+  <a href="#yol-haritası-v01x--v050"><b>Yol Haritası</b></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.1.5-00b4ff" alt="Sürüm v0.1.5">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.2.0-00b4ff" alt="Sürüm v0.2.0">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
-<p align="center"><img src="hero-v0.1-tr.png" width="920" alt="rgb4all v0.1 Türkçe Web Kontrol Paneli"><br>
-<sub>Windows 11 üzerinde Logitech, NZXT, Colorful ve Corsair donanımlarını tek panelden yöneten <code>rgb4all v0.1</code>.</sub></p>
+<p align="center"><img src="hero-v0.2-tr.png" width="920" alt="rgb4all v0.2.0 Türkçe Web Kontrol Paneli"><br>
+<sub>Windows 11 üzerinde çevrimdışı <code>ola</code>, <code>motion</code> ve <code>two.js</code> önizlemesiyle Logitech, NZXT, Colorful ve Corsair donanımlarını yöneten <code>rgb4all v0.2.0</code>.</sub></p>
 
 ---
 
@@ -47,11 +47,16 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Neler Yapabilirsiniz? (`v0.1`)
+## Neler Yapabilirsiniz? (`v0.2.0`)
 
-- **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR5 RAM aydınlatmasını tek tıkla senkron veya cihaz bazlı yönetin.
+- **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR5 RAM aydınlatmasını marka filtreleri ve cihaz bazlı parlaklık kaydırıcılarıyla yönetin.
+- **Çevrimdışı glassmorphism arayüz (`ola` + `motion` + `two.js`)** — Canlı interaktif kasa/ekipman önizleme sahnesi, 60 FPS yumuşak RGB/parlaklık geçişleri ve akıcı animasyonlar (sıfır CDN).
+- **İşlem Geçmişi (Son 5)** — Bağlı Donanımlar altında tarih/saat damgalı son 5 işlem kaydı (TR / EN).
+- **İsteğe Bağlı Akıllı Otomasyon (Varsayılan: KAPALI)** — Ana sayfada **Otomatik Süreç Geçişi** (`DCS.exe`, `FlightSimulator.exe`, `FlightSimulator2024.exe`, `vlc.exe`), **Global Kısayollar** (`Ctrl+Alt+Shift+0..4`) ve **Kilit / Uyku (`Win+L`) Otomatik Karartma** kutucukları; kapalıyken 0 ek thread/CPU harcar.
+- **Yeniden Tara, Çakışma Rozeti & Profiller** — Tek tıkla donanım yenileme (`POST /api/devices/refresh`), çalışan üretici RGB yazılımı çakışma uyarısı (`G HUB`, `iCUE`, `CAM`, `iGameCenter` vb.), senaryo ekleme/silme ve JSON `Dışa/İçe Aktar`.
+- **Opsiyonel LAN / API Token** — `config.toml` içinde `lan_enabled = false` ile yalnızca `127.0.0.1` dinleme veya `api_token` ile Bearer/`X-API-Token` doğrulaması.
 - **Sıfır arayüz RAM yükü** — Görev çubuğundaki özel `rgb4all` simgesine sol tıkladığınızda `http://127.0.0.1:7878` açılır; kapattığınızda arka planda hiçbir tarayıcı/WebView motoru çalışmaz.
-- **Çift dil desteği (`TR | EN`)** — Sayfa yenilenmeden tek tıkla Türkçe / İngilizce geçişi (`/?lang=tr`, `/?lang=en`).
+- **Çift dil desteği (`TR | EN`)** — Kalıcı Türkçe / İngilizce geçişi (`/?lang=tr`, `/?lang=en`).
 - **Kablosuz pil dostu uyku yönetimi** — Kablosuz klavye ve fare uyurken RF paketi gönderip pili tüketmez; cihaz uyandığında HID++ `0x1D4B` olayını pasif yakalayıp rengi ~50 ms içinde otomatik geri yükler.
 - **Hazır efektler & sıcaklık reaktif mod** — `Sabit`, `Nefes`, `Gökkuşağı`, `Dalga`, `Kapalı` (*Karartma / Blackout*) ve LibreHardwareMonitor (`:8085`) üzerinden canlı CPU/GPU sıcaklığına göre renk değiştiren `TempReactive` modu.
 - **Home Assistant & Deskpanel entegrasyonu** — Dahili JSON REST API ve `/ws` WebSocket yayını ([ha-integration-example.yaml](../ha-integration-example.yaml) şablonu dahil).
@@ -119,11 +124,13 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ## Yol Haritası (`v0.1.x` → `v0.5.0`)
 
-- **`v0.1.2` *(Minor)*:** Görev çubuğu kısayol & Çıkış (`Exit`) düzeltmesi, 3 örnek kullanıcı senaryosu (*Tam Kırmızı*, *Tam Beyaz*, *Rainbow*), Tray/UI isim & e-posta temizliği ve sağ altta **GitHub profil ikonu (`Ohannesburger`)**, alt çubukta pasif **Update Checker** (GitHub Releases karşılaştırması — *"New update available"*), **tekil örnek kilidi (Single Instance)** ve **log rotasyonu**.
-- **`v0.1.3` *(Minor)*:** Mevcut 4 marka için universal keşif (Logitech dinamik HID++ 2.0 + `0x0005` cihaz adı okuma, NZXT Direct2024Plus + Hue2 aile handler'ları, Colorful `2F4C:1000..1003` + `0x7377` GPU) ve kişisel verisiz **`rgb4all diag --export`** JSON raporu.
-- **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`, DDR4 `0x58..0x5F` / DDR5 `0x18..0x1F`) ve **MSI Mystic Light** (`VID 1462` USB HID 64/185B) desteği.
-- **`v0.1.5` *(Minor — Güncel)*:** **Razer Chroma** (`VID 1532` 90B HID + XOR CRC) ve **SteelSeries** (`VID 1038` Apex/Rival/Arctis USB HID) desteği.
-- **`v0.2.0` *(UI & Akıllı Otomasyon)*:** Sıfırdan **Web UI** tasarımı — yerel gömülü **`ola`** (60 FPS yumuşak RGB geçişleri), **`motion`** vanilla JS (modern buton/navigasyon animasyonları) ve **`two.js`** (aktif renk profilini canlı gösteren reaktif donanım önizleme sahnesi) — ayrıca cihaz gruplama, bölgesel renk, senaryo editörü, kalıcı `TR/EN` dil tercihi ve profil `Import/Export`, **Force Device Refresh** (tek tıkla yeniden donanım tarama), **USB tak-çıkar (Hot-Plug)** algılama, **uyku / kilit ekranı (`Win+L`)** karartma & geri yükleme, oyun/simülatör **süreç algılama** (`DCS.exe`, `FlightSimulator.exe`), **global kısayollar**, üretici yazılımı çakışma uyarısı ve opsiyonel **LAN / API token**.
+- **`v0.1.0` *(İlk Sürüm)*:** Çekirdek servis, 4 marka (Logitech, NZXT, Colorful, Corsair), gömülü Web UI (`:7878`), System Tray, REST/WS API ve LHM `TempReactive`.
+- **`v0.1.1` *(Minor)*:** Atomik `state.json` kalıcılığı, dinamik `PawnIO` keşfi ve anonim HA şablonu.
+- **`v0.1.2` *(Minor)*:** G915 TKL Rainbow ve Tray Exit düzeltmesi, 3 örnek senaryo, GitHub ikonu (`Ohannesburger`), pasif **Update Checker**, **Single Instance** kilidi ve `5 MB` **log rotasyonu**.
+- **`v0.1.3` *(Minor)*:** Mevcut 4 marka için universal keşif ve kişisel verisiz **`rgb4all diag --export`** JSON raporu.
+- **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) ve **MSI Mystic Light** (`VID 1462` USB HID 64/185B) desteği.
+- **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + XOR CRC) ve **SteelSeries** (`VID 1038` Apex/Rival/Arctis USB HID) desteği.
+- **`v0.2.0` *(UI & Akıllı Otomasyon — Güncel)*:** Ortak glassmorphism **Web UI & `rgb4all.com`** — yerel gömülü **`ola`**, **`motion`** ve **`two.js`** (canlı kasa/ekipman önizleme sahnesi) — **İşlem Geçmişi (Son 5)**, **Force Device Refresh**, marka filtreleri, cihaz bazlı parlaklık, profil oluşturma/silme + JSON `Export/Import`, kalıcı `TR/EN` dil tercihi, üretici yazılımı çakışma uyarısı, **Otomatik Süreç Geçişi**, **Global Kısayollar** ve **Kilit / Uyku (`Win+L`) Karartma** (varsayılan **KAPALI**, kapalıyken 0 ek thread), opsiyonel **LAN / API token**, GitHub ikonu ve pasif SemVer Update Checker.
 - **`v0.3.0` *(Auto Setup)*:** Kurulum sihirbazı, Windows başlangıç ayarı, isteğe bağlı PawnIO ve çakışan servis tespiti, temiz kaldırıcı (uninstaller), anonim teşhis raporu dışa aktarma ve `winget` hazırlığı (SignPath Foundation imzasıyla birlikte).
 - **`v0.4.0` *(Auto Updater)*:** Yeni sürümü indirme, `SHA256SUMS.txt` ve imza doğrulama, yedekli güncelleme ve otomatik yeniden başlatma.
 - **`v0.5.0` *(Yerel Windows UI)*:** Arka plan servisiyle entegre, hafif ve yerel Windows masaüstü uygulaması.

@@ -15,19 +15,19 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#resource-footprint--zero-leak-benchmark"><b>Benchmarks (~5 MB RAM)</b></a> ·
   <a href="#supported-brands--reference-test-system-v01"><b>Supported hardware</b></a> ·
-  <a href="#roadmap-v02"><b>v0.2 Roadmap</b></a>
+  <a href="#roadmap-v01x--v050"><b>Roadmap</b></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.1.5-00b4ff" alt="Release v0.1.5">
+  <img src="https://img.shields.io/badge/release-v0.2.0-00b4ff" alt="Release v0.2.0">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-4.85%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="4.85 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
 
-<p align="center"><img src="docs/hero-v0.1-en.png" width="920" alt="rgb4all v0.1 Web Control Panel managing 6 multi-vendor RGB devices"><br>
-<sub><code>rgb4all v0.1</code> running live on Windows 11 across Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
+<p align="center"><img src="docs/hero-v0.2-en.png" width="920" alt="rgb4all v0.2.0 Web Control Panel managing 6 multi-vendor RGB devices"><br>
+<sub><code>rgb4all v0.2.0</code> running live on Windows 11 with offline <code>ola</code>, <code>motion</code>, and <code>two.js</code> preview across Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
 
 ---
 
@@ -47,11 +47,16 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 ---
 
-## What you can do (`v0.1`)
+## What you can do (`v0.2.0`)
 
-- **One panel for multiple brands** — Control keyboard, mouse, AIO cooler, motherboard/case ARGB fans, GPU, and DDR5 memory simultaneously or individually.
+- **One panel for multiple brands** — Control keyboard, mouse, AIO cooler, motherboard/case ARGB fans, GPU, and DDR5 memory simultaneously or individually, with brand filter pills and per-device brightness sliders.
+- **Offline glassmorphism UI (`ola` + `motion` + `two.js`)** — Live interactive PC rig preview canvas, 60 FPS smoothed RGB/brightness transitions, and fluid UI animations bundled locally with zero CDN calls.
+- **Process History (Last 5)** — Compact timestamped activity feed directly below Connected Hardware (bilingual EN/TR).
+- **Opt-in Smart Automation (Default: OFF)** — Main-page checkboxes for **Process Auto-Switch** (`DCS.exe`, `FlightSimulator.exe`, `FlightSimulator2024.exe`, `vlc.exe`), **Global Hotkeys** (`Ctrl+Alt+Shift+0..4`), and **Lock/Sleep (`Win+L`) Auto-Blackout**, persisted in `state.json` with zero extra threads/CPU when disabled.
+- **Force Refresh, Conflict Detection & Profiles** — One-click hardware re-scan (`POST /api/devices/refresh`), running vendor RGB conflict warning badge (`G HUB`, `iCUE`, `CAM`, `iGameCenter`, etc.), custom scenario creation/deletion, and JSON `Export`/`Import`.
+- **Optional LAN / API Token** — Set `lan_enabled = false` for loopback-only binding or `api_token` in `config.toml` to require Bearer/`X-API-Token` auth on `/api/*` and `/ws`.
 - **Zero-RAM on-demand UI** — Left-click the custom `rgb4all` tray icon to open `http://127.0.0.1:7878` in your default browser; close the tab and UI memory drops back to zero.
-- **Bilingual interface (`EN | TR`)** — Instant client-side English and Turkish toggle (`/?lang=en`, `/?lang=tr`) with zero page reload.
+- **Bilingual interface (`EN | TR`)** — Persistent English and Turkish toggle (`/?lang=en`, `/?lang=tr`) with zero page reload.
 - **Wireless battery & wake smartness** — Never spams RF packets while wireless peripherals sleep. Passively listens for HID++ `0x1D4B` wake events and restores your color within ~50 ms of touching the keyboard or mouse.
 - **Built-in effects & thermal reactivity** — `Static`, `Breathing`, `Rainbow`, `Wave`, `Off` (*Blackout*), and `TempReactive` (smooth CPU/GPU temperature gradient powered by LibreHardwareMonitor `:8085`).
 - **Home Assistant & Deskpanel ready** — Full JSON REST API and `/ws` WebSocket push out of the box (includes [ha-integration-example.yaml](ha-integration-example.yaml)).
@@ -117,9 +122,10 @@ flowchart TD
         LHM["LibreHardwareMonitor JSON (:8085)"]
     end
 
-    subgraph Core["rgb4all v0.1.5 Core (Rust)"]
+    subgraph Core["rgb4all v0.2.0 Core (Rust)"]
         Axum["Axum HTTP & WS Server (server.rs)"]
-        Engine["RgbEngine (0% Idle Notify / Animator / Keepalive)"]
+        Engine["RgbEngine (0% Idle Notify / History / Keepalive)"]
+        Auto["AutomationManager (Default OFF, 0 Threads)"]
         Cfg["config.toml & atomic state.json"]
         Diag["CLI diag --export (zero-PII JSON)"]
     end
@@ -189,25 +195,30 @@ cargo build --release
 ```
 
 ### REST & WebSocket API (`:7878`)
-- `GET /` (`?lang=en` | `?lang=tr`) — Embedded bilingual Web Control Panel
-- `GET /api/status` — Version, author signature, master power, active profile, LHM temps, device states
+- `GET /` (`?lang=en` | `?lang=tr`) — Embedded bilingual Web Control Panel (zero-CDN `/vendor/*`)
+- `GET /api/status` — Version, master power, active profile, LHM temps, devices, last 5 `history` entries, `conflicts`, automation flags, LAN/auth flags
 - `GET /api/devices` — Discovered RGB controllers & zones
+- `POST /api/devices/refresh` — Force re-scan all drivers while preserving device states & re-checking conflicts
+- `POST /api/automation` — `{"process_auto_switch_enabled": false, "global_hotkeys_enabled": false, "lock_screen_blackout_enabled": false, "language": "en"}`
 - `POST /api/power` — `{"on": true}` or `{"on": false}`
 - `POST /api/all/color` — `{"r": 238, "g": 255, "b": 0, "brightness": 100}`
 - `POST /api/all/effect` — `{"effect": {"type": "Rainbow", "speed": 1.0}, "brightness": 100}`
 - `POST /api/devices/:id/state` — Per-device effect, brightness, and enable toggle
-- `GET /api/profiles` / `POST /api/profiles/:name/apply` — Manage & trigger presets
+- `GET /api/profiles` / `POST /api/profiles` / `DELETE /api/profiles/:name` / `POST /api/profiles/:name/apply`
+- `GET /api/profiles/export` / `POST /api/profiles/import` — Backup & restore profiles as JSON
 - `GET /ws` — Real-time WebSocket state synchronization
 
 ---
 
 ## Roadmap (`v0.1.x` → `v0.5.0`)
 
-- **`v0.1.2` *(Minor)*:** System Tray shortcut & Exit fix, 3 example user scenarios (*Full Red*, *Full White*, *Rainbow*), footer/tray branding cleanup with GitHub profile icon (`Ohannesburger`), passive **Update Checker** in UI footer (*"New update available"* against GitHub Releases), **Single Instance** lock, and **log rotation** (max file size).
-- **`v0.1.3` *(Minor)*:** Universal discovery for existing 4 brands (Logitech dynamic HID++ 2.0 + `0x0005` name probe, NZXT Direct2024Plus + Hue2 family handlers, Colorful `2F4C:1000..1003` + `0x7377` GPU) and anonymized **`rgb4all diag --export`** JSON report.
-- **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`, DDR4 `0x58..0x5F` / DDR5 `0x18..0x1F`) and **MSI Mystic Light** (`VID 1462` USB HID 64/185B) drivers.
-- **`v0.1.5` *(Minor — Current)*:** **Razer Chroma** (`VID 1532` 90B HID + XOR CRC) and **SteelSeries** (`VID 1038` Apex/Rival/Arctis USB HID) drivers.
-- **`v0.2.0` *(UI & Smart Automation)*:** Ground-up **Web UI redesign** powered by offline-bundled **`ola`** (60 FPS smooth RGB transitions), **`motion`** vanilla JS (fluid buttons & navigation), and **`two.js`** (live reactive hardware preview canvas), plus device grouping, per-zone editing, custom scenario editor, persistent `EN/TR` language & profile `Import/Export`, **Force Device Refresh** button/API, **USB hot-plug** detection, **sleep / lock-screen (`Win+L`)** auto-blackout & restore, game/simulator **process auto-switch** (`DCS.exe`, `FlightSimulator.exe`), **global Windows hotkeys**, vendor conflict warning badge, and optional **LAN toggle / API token**.
+- **`v0.1.0` *(Initial)*:** Core daemon, 4 brands (Logitech, NZXT, Colorful, Corsair), embedded Web UI (`:7878`), System Tray, REST/WS API, LHM `TempReactive`.
+- **`v0.1.1` *(Minor)*:** Atomic `state.json` persistence, dynamic `PawnIO` lookup, anonymized HA template.
+- **`v0.1.2` *(Minor)*:** G915 TKL Rainbow fix, Tray Exit fix, 3 sample scenarios, GitHub icon (`Ohannesburger`), passive **Update Checker**, **Single Instance** lock, and `5 MB` **log rotation**.
+- **`v0.1.3` *(Minor)*:** Universal discovery for existing 4 brands and anonymized **`rgb4all diag --export`** JSON report.
+- **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) and **MSI Mystic Light** (`VID 1462` USB HID 64/185B) drivers.
+- **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + XOR CRC) and **SteelSeries** (`VID 1038` Apex/Rival/Arctis USB HID) drivers.
+- **`v0.2.0` *(UI & Smart Automation — Current)*:** Unified glassmorphism **Web UI & `rgb4all.com`** powered by offline-bundled **`ola`**, **`motion`**, and **`two.js`** (interactive live rig preview), **Process History (Last 5)**, **Force Device Refresh**, brand filters, per-device brightness, profile create/delete + JSON `Export`/`Import`, persistent `EN/TR` preference, vendor conflict warning badge, **Process Auto-Switch**, **Global Hotkeys**, and **Lock/Sleep (`Win+L`) Auto-Blackout** (all strictly **default OFF**, zero threads when off), optional **LAN / API token** auth, GitHub icon, and passive SemVer Update Checker.
 - **`v0.3.0` *(Auto Setup)*:** Installer wizard, Windows startup toggle, guided PawnIO & conflicting-service check, clean uninstaller, anonymized diagnostic bundle export, and `winget` readiness (alongside SignPath Foundation signing).
 - **`v0.4.0` *(Auto Updater)*:** Download latest release, verify `SHA256SUMS.txt` & signature, atomic backup/replace, and safe restart.
 - **`v0.5.0` *(Native Windows UI)*:** Dedicated lightweight native Windows desktop application paired with the daemon.

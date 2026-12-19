@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.2.0] - 2026-12-19
+
+### Offline-Bundled Web UI Redesign, History & Optional Smart Automation
+- **Offline MIT Frontend Stack (Zero-CDN):** Bundled `ola` (`1.2.2`), `motion` vanilla JS (`15.0.3`), and `two.js` (`0.8.26`) locally under `crates/rgb-daemon/web/vendor/` and `site/vendor/` with embedded Axum static routes (`/vendor/*`). Added full MIT attributions to `THIRD_PARTY_NOTICES.md`.
+- **Unified Glassmorphism Design (`web/` & `site/`):** Redesigned both the embedded daemon control panel and `rgb4all.com` landing page with the same dark glassmorphism surfaces, gradient typography, neon accents, interactive `two.js` + `ola` live hardware preview scene, and `motion` button/card/pill transitions. Expanded the site roadmap to cover the full release timeline (`v0.1.0` through `v0.5.0`).
+- **Process History (Last 5 Actions):** Added `HistoryEntry { ts, message_en, message_tr, kind }` and a 20-entry ring buffer inside `RgbEngine` returning the newest 5 timestamped actions in `/api/status` (colors/effects, profiles, power toggles, refreshes, automation changes). Shown compactly below Connected Hardware in EN/TR.
+- **Process Auto-Switch, Global Hotkeys & Lock/Sleep Blackout (Default: OFF):** Added `process_auto_switch_enabled`, `global_hotkeys_enabled`, and `lock_screen_blackout_enabled` (all strictly `false` by default in `AppConfig` and `PersistedState`), cleanly editable on the main page via checkboxes persisted through `POST /api/automation`. Zero extra threads or CPU are spawned when disabled. When enabled: low-CPU ToolHelp process watcher (`DCS.exe`, `FlightSimulator.exe`, `FlightSimulator2024.exe`, `vlc.exe`), Win32 `RegisterHotKey` chords (`Ctrl+Alt+Shift+0..4`), and `WTS_SESSION_LOCK` / `WM_POWERBROADCAST` auto-blackout & restore.
+- **Force Device Refresh & QoL:** Added `POST /api/devices/refresh` and UI button to re-enumerate hardware while preserving device states, brand filter pills, per-device brightness slider, custom profile creation/deletion + JSON `Export`/`Import` (`/api/profiles/export`, `/api/profiles/import`), persistent TR/EN language preference, vendor RGB suite conflict warning badge (`G HUB`, `iCUE`, `CAM`, `iGameCenter`, `Synapse`, `SteelSeries GG`, `MSI Center`), optional LAN restriction (`lan_enabled`) and Bearer/API token authentication (`api_token`), GitHub icon (`Ohannesburger`), and passive SemVer Update Checker.
+
 ## [v0.1.5] - 2026-12-19
 
 ### Razer Chroma & SteelSeries Drivers

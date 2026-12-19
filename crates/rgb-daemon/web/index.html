@@ -3,25 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rgb4all v0.1.5 — Unified Multi-Vendor RGB Controller</title>
+  <title>rgb4all v0.2.0 — Unified Multi-Vendor RGB Controller</title>
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
+  <div class="ambient ambient-a" aria-hidden="true"></div>
+  <div class="ambient ambient-b" aria-hidden="true"></div>
+
   <div class="app">
-    <header class="topbar">
+    <header class="topbar glass">
       <div class="brand">
         <img src="/logo-icon.png" alt="rgb4all logo" class="brand-logo" />
         <div>
           <div class="title-row">
-            <h1>rgb4all</h1>
-            <span class="ver-badge" id="ver-badge">v0.1.5</span>
+            <h1 class="gradient-text">rgb4all</h1>
+            <span class="ver-badge" id="ver-badge">v0.2.0</span>
             <span class="dot" id="ws-dot" title="Live WebSocket Sync"></span>
           </div>
           <span class="sub" id="subtitle">Unified Multi-Vendor Rust RGB Controller</span>
         </div>
       </div>
       <div class="topbar-actions">
+        <span class="conflict-pill" id="conflict-pill" hidden></span>
+        <span class="sec-pill" id="sec-pill" title="Network &amp; Auth Status">LAN</span>
         <div class="perf-pill" id="perf-pill">~5 MB RAM · 0% Idle CPU</div>
         <div class="temp-pill" id="temp-pill">GPU --°C · CPU --°C</div>
         <div class="lang-switch" role="group" aria-label="Language">
@@ -33,57 +38,154 @@
       </div>
     </header>
 
-    <section class="panel">
-      <h2 id="hdr-profiles">Profiles</h2>
-      <div class="profiles" id="profiles-grid"></div>
-    </section>
+    <div class="hero-grid">
+      <!-- Live Two.js + Ola Rig Preview -->
+      <section class="panel glass rig-panel">
+        <div class="panel-head-row">
+          <h2 id="hdr-preview">Live Hardware Preview</h2>
+          <span class="live-chip" id="preview-status">Active</span>
+        </div>
+        <div class="rig-stage" id="rig-stage" aria-label="Interactive RGB Hardware Preview"></div>
+        <div class="rig-meta">
+          <span class="rig-hint" id="rig-hint">Hover or click a component to inspect</span>
+        </div>
+      </section>
 
-    <section class="panel master-panel">
-      <h2 id="hdr-master">Master Control (All Devices)</h2>
-      <div class="controls-row">
-        <div class="control-group">
-          <label for="global-color" id="lbl-color">Color</label>
-          <div class="color-wrap">
-            <input type="color" id="global-color" value="#eeff00" />
-            <span id="global-hex">#EEFF00</span>
+      <!-- Profiles + Master + Automation -->
+      <div class="control-stack">
+        <section class="panel glass">
+          <div class="panel-head-row">
+            <h2 id="hdr-profiles">Profiles</h2>
+            <div class="panel-tools">
+              <button class="btn btn-sm" id="btn-new-profile">+ New</button>
+              <button class="btn btn-sm btn-ghost" id="btn-export-profiles">Export</button>
+              <button class="btn btn-sm btn-ghost" id="btn-import-profiles">Import</button>
+              <input type="file" id="import-file" accept=".json,application/json" hidden />
+            </div>
           </div>
-        </div>
+          <div class="profiles" id="profiles-grid"></div>
+          <form class="profile-form" id="profile-form" hidden>
+            <input type="text" id="prof-name-in" placeholder="Profile name" required maxlength="32" />
+            <input type="color" id="prof-color-in" value="#00b4ff" />
+            <input type="number" id="prof-bri-in" min="0" max="100" value="100" aria-label="Brightness" />
+            <select id="prof-eff-in">
+              <option value="Static" data-i18n="eff_Static">Static</option>
+              <option value="Breathing" data-i18n="eff_Breathing">Breathing</option>
+              <option value="Rainbow" data-i18n="eff_Rainbow">Rainbow</option>
+              <option value="Wave" data-i18n="eff_Wave">Wave</option>
+              <option value="TempReactive" data-i18n="eff_TempReactive">Temp Reactive (LHM)</option>
+              <option value="Off" data-i18n="eff_Off">Off</option>
+            </select>
+            <button type="submit" class="btn btn-sm btn-primary" id="btn-save-profile">Save</button>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-cancel-profile">Cancel</button>
+          </form>
+        </section>
 
-        <div class="control-group grow">
-          <label for="global-brightness"><span id="lbl-brightness">Brightness</span>: <strong id="brightness-val">100%</strong></label>
-          <input type="range" id="global-brightness" min="0" max="100" value="100" />
-        </div>
+        <section class="panel glass master-panel">
+          <h2 id="hdr-master">Master Control (All Devices)</h2>
+          <div class="controls-row">
+            <div class="control-group">
+              <label for="global-color" id="lbl-color">Color</label>
+              <div class="color-wrap">
+                <input type="color" id="global-color" value="#00b4ff" />
+                <span id="global-hex">#00B4FF</span>
+              </div>
+            </div>
 
-        <div class="control-group">
-          <label for="global-effect" id="lbl-effect">Effect</label>
-          <select id="global-effect">
-            <option value="Static" data-i18n="eff_Static">Static</option>
-            <option value="Breathing" data-i18n="eff_Breathing">Breathing</option>
-            <option value="Rainbow" data-i18n="eff_Rainbow">Rainbow</option>
-            <option value="Wave" data-i18n="eff_Wave">Wave</option>
-            <option value="TempReactive" data-i18n="eff_TempReactive">Temp Reactive (LHM)</option>
-            <option value="Off" data-i18n="eff_Off">Off</option>
-          </select>
-        </div>
+            <div class="control-group grow">
+              <label for="global-brightness"><span id="lbl-brightness">Brightness</span>: <strong id="brightness-val">100%</strong></label>
+              <input type="range" id="global-brightness" min="0" max="100" value="100" />
+            </div>
 
-        <button class="btn btn-primary" id="btn-apply-all">Apply to All</button>
+            <div class="control-group">
+              <label for="global-effect" id="lbl-effect">Effect</label>
+              <select id="global-effect">
+                <option value="Static" data-i18n="eff_Static">Static</option>
+                <option value="Breathing" data-i18n="eff_Breathing">Breathing</option>
+                <option value="Rainbow" data-i18n="eff_Rainbow">Rainbow</option>
+                <option value="Wave" data-i18n="eff_Wave">Wave</option>
+                <option value="TempReactive" data-i18n="eff_TempReactive">Temp Reactive (LHM)</option>
+                <option value="Off" data-i18n="eff_Off">Off</option>
+              </select>
+            </div>
+
+            <button class="btn btn-primary" id="btn-apply-all">Apply to All</button>
+          </div>
+          <div class="smooth-bar-track" aria-hidden="true">
+            <div class="smooth-bar-fill" id="smooth-bar-fill"></div>
+          </div>
+        </section>
+
+        <section class="panel glass automation-panel">
+          <div class="panel-head-row">
+            <h2 id="hdr-automation">Smart Automation (Default: OFF)</h2>
+            <span class="auto-cpu-note" id="auto-cpu-note">0 extra threads when off</span>
+          </div>
+          <div class="auto-grid">
+            <label class="toggle-card" for="chk-auto-switch">
+              <input type="checkbox" id="chk-auto-switch" />
+              <div class="toggle-body">
+                <strong id="lbl-auto-switch">Process Auto-Switch</strong>
+                <span id="desc-auto-switch">DCS.exe, FlightSimulator.exe, vlc.exe</span>
+              </div>
+              <span class="state-chip" id="chip-auto-switch">OFF</span>
+            </label>
+
+            <label class="toggle-card" for="chk-hotkeys">
+              <input type="checkbox" id="chk-hotkeys" />
+              <div class="toggle-body">
+                <strong id="lbl-hotkeys">Global Hotkeys</strong>
+                <span id="desc-hotkeys">Ctrl+Alt+Shift+0..4 (Power &amp; Profiles)</span>
+              </div>
+              <span class="state-chip" id="chip-hotkeys">OFF</span>
+            </label>
+
+            <label class="toggle-card" for="chk-lock-blackout">
+              <input type="checkbox" id="chk-lock-blackout" />
+              <div class="toggle-body">
+                <strong id="lbl-lock-blackout">Lock / Sleep Auto-Blackout</strong>
+                <span id="desc-lock-blackout">Dim on Win+L / sleep, restore on wake</span>
+              </div>
+              <span class="state-chip" id="chip-lock-blackout">OFF</span>
+            </label>
+          </div>
+        </section>
       </div>
-    </section>
+    </div>
 
-    <section class="panel">
-      <h2><span id="hdr-devices">Connected Hardware</span> (<span id="dev-count">0</span>)</h2>
+    <!-- Connected Hardware -->
+    <section class="panel glass">
+      <div class="panel-head-row dev-toolbar">
+        <h2><span id="hdr-devices">Connected Hardware</span> (<span id="dev-count">0</span>)</h2>
+        <div class="dev-actions">
+          <div class="brand-filters" id="brand-filters"></div>
+          <button class="btn btn-sm btn-ghost" id="btn-refresh-devices">
+            <span class="refresh-ico" aria-hidden="true">↻</span>
+            <span id="lbl-refresh">Force Refresh</span>
+          </button>
+        </div>
+      </div>
       <div class="devices-grid" id="devices-grid"></div>
     </section>
 
-    <footer class="signature">
+    <!-- Compact Process History (Last 5 actions) -->
+    <section class="panel glass history-panel">
+      <div class="panel-head-row">
+        <h2 id="hdr-history">Process History (Last 5)</h2>
+        <span class="history-count" id="history-count">0/5</span>
+      </div>
+      <ul class="history-list" id="history-list"></ul>
+    </section>
+
+    <footer class="signature glass">
       <div class="sig-left">
         <img src="/logo-full.png" alt="rgb4all" class="sig-logo" />
         <div class="sig-text">
           <div class="sig-title-row">
-            <strong>rgb4all <span id="footer-ver">v0.1.5</span></strong>
+            <strong>rgb4all <span id="footer-ver">v0.2.0</span></strong>
             <a id="update-pill" class="update-pill" href="https://github.com/Ohannesburger/rgb4all/releases" target="_blank" rel="noopener noreferrer" hidden>New update available</a>
           </div>
-          <div class="sig-sub" id="sig-roadmap">Open-source multi-vendor Rust RGB controller · v0.2 roadmap: expanded brand support &amp; redesigned Web UI</div>
+          <div class="sig-sub" id="sig-roadmap">Open-source multi-vendor Rust RGB controller · v0.2.0 offline Web UI</div>
         </div>
       </div>
       <div class="sig-right">
@@ -97,6 +199,19 @@
     </footer>
   </div>
 
+  <!-- Optional API Token modal when server requires authentication -->
+  <div class="token-overlay" id="token-overlay" hidden>
+    <form class="token-modal glass" id="token-form">
+      <h3 id="tok-title">API Token Required</h3>
+      <p id="tok-desc">Enter the configured rgb4all API token to unlock control.</p>
+      <input type="password" id="tok-input" placeholder="Bearer / API token" autocomplete="off" />
+      <button type="submit" class="btn btn-primary" id="tok-submit">Unlock</button>
+    </form>
+  </div>
+
+  <script src="/vendor/ola.min.js"></script>
+  <script src="/vendor/motion.min.js"></script>
+  <script src="/vendor/two.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
