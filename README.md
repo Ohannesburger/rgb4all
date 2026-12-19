@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo-icon.png" width="88" alt="rgb4all icon"></p>
+<p align="center"><img src="assets/logo-animated.gif" width="240" alt="rgb4all animated logo"></p>
 
 <h1 align="center">rgb4all</h1>
 

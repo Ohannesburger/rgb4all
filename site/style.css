@@ -108,7 +108,17 @@ main { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; paddin
 
 .hero {
   text-align: center;
-  padding: clamp(56px, 9vw, 108px) 0 40px;
+  padding: clamp(24px, 4vw, 44px) 0 40px;
+}
+.hero-logo-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.hero-logo {
+  width: min(320px, 72vw);
+  height: auto;
+  display: block;
 }
 .hero-badge {
   display: inline-block;
