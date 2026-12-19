@@ -21,8 +21,46 @@ fn attach_parent_console() {
 fn attach_parent_console() {}
 
 const APP_NAME: &str = "rgb4all";
-const APP_VERSION: &str = "v0.1";
-const APP_AUTHOR: &str = "Berkan Ozkan <berkanozkan@ymail.com>";
+const APP_VERSION: &str = "v0.1.2";
+const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+
+#[cfg(windows)]
+fn acquire_single_instance_or_open(panel_url: &str) -> bool {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let name: Vec<u16> = OsStr::new("Local\\rgb4all_single_instance_mutex")
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    unsafe {
+        let handle = CreateMutexW(null(), 0, name.as_ptr());
+        if !handle.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
+            let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+            let target: Vec<u16> = OsStr::new(panel_url).encode_wide().chain(Some(0)).collect();
+            ShellExecuteW(
+                null_mut(),
+                op.as_ptr(),
+                target.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL as i32,
+            );
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn acquire_single_instance_or_open(_panel_url: &str) -> bool {
+    true
+}
 
 fn init_logging(is_serve: bool) {
     if is_serve {
@@ -30,6 +68,13 @@ fn init_logging(is_serve: bool) {
             .ok()
             .and_then(|p| p.parent().map(|d| d.join("rgb4all.log")))
             .unwrap_or_else(|| PathBuf::from("rgb4all.log"));
+        if let Ok(meta) = std::fs::metadata(&log_path) {
+            if meta.len() > MAX_LOG_BYTES {
+                let backup = log_path.with_extension("log.old");
+                let _ = std::fs::remove_file(&backup);
+                let _ = std::fs::rename(&log_path, &backup);
+            }
+        }
         if let Ok(file) = OpenOptions::new().create(true).write(true).truncate(true).open(&log_path) {
             let _ = tracing_subscriber::fmt()
                 .with_env_filter(
@@ -59,7 +104,7 @@ fn main() -> Result<()> {
 
     if matches!(cmd, "--version" | "-V" | "version" | "--help" | "-h" | "help") {
         attach_parent_console();
-        println!("{APP_NAME} {APP_VERSION} (0.1.1) — Written by {APP_AUTHOR}");
+        println!("{APP_NAME} {APP_VERSION} (0.1.2)");
         println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | g915-diag | version]");
         return Ok(());
     }
@@ -88,7 +133,7 @@ fn main() -> Result<()> {
         other => {
             attach_parent_console();
             eprintln!(
-                "{APP_NAME} {APP_VERSION} — Written by {APP_AUTHOR}\nUnknown command: {}. Use 'scan [--probe]', 'serve [--no-tray]', or 'version'.",
+                "{APP_NAME} {APP_VERSION}\nUnknown command: {}. Use 'scan [--probe]', 'serve [--no-tray]', or 'version'.",
                 other
             );
             std::process::exit(1);
@@ -155,6 +200,10 @@ fn cmd_scan(probe: bool, cfg: &AppConfig) -> Result<()> {
 
 fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
     let bind_addr = cfg.server.bind.clone();
+    let panel_url = format!("http://{}", bind_addr.replace("0.0.0.0", "127.0.0.1"));
+    if !acquire_single_instance_or_open(&panel_url) {
+        return Ok(());
+    }
     let devices = discover_all(&cfg);
     tracing::info!("Discovered {} RGB device(s)", devices.len());
     for d in &devices {
@@ -206,10 +255,9 @@ async fn run_async_server(
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!(
-        "{} {} — Written by {} — panel listening on http://{}",
+        "{} {} — panel listening on http://{}",
         APP_NAME,
         APP_VERSION,
-        APP_AUTHOR,
         bind_addr
     );
     axum::serve(listener, app).await?;

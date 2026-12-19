@@ -42,6 +42,7 @@ pub struct LogitechDevice {
     last_wake_fail: Option<Instant>,
     last_tx: Option<Instant>,
     last_idle_poll: Instant,
+    tx_err_count: u8,
 }
 
 impl LogitechDevice {
@@ -255,11 +256,12 @@ impl LogitechDevice {
         }
     }
 
-    fn send_g915_static(&mut self, feat_8071: u8, color: RgbColor) -> Result<()> {
-        let is_rapid = self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(350));
+    fn send_g915_static(&mut self, feat_8071: u8, color: RgbColor, immediate: bool) -> Result<()> {
+        let is_rapid = !immediate
+            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
         if is_rapid
             && color != RgbColor::BLACK
-            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(75))
+            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(200))
         {
             return Ok(());
         }
@@ -268,6 +270,7 @@ impl LogitechDevice {
             return Ok(());
         }
 
+        let did_init = !self.host_initialized;
         if !self.host_initialized {
             // 1. Unlock Onboard Memory Mode (0x01) -> Host Mode (0x02) on 0x8100 so firmware accepts 0x8071 RGB
             if let Some(f8100) = self.feat_8100_idx {
@@ -290,15 +293,18 @@ impl LogitechDevice {
             self.host_initialized = true;
         }
 
-        // 5. BeginModeSet (0x4522)
-        if let Some(f4522) = self.feat_4522_idx {
-            let _ = self.hidpp_tx(f4522, 0x30, &[]);
-            let _ = self.hidpp_tx(f4522, 0x10, &[]);
+        // 5. BeginModeSet (0x4522) before applying colors (0x30/0x10)
+        if did_init || !is_rapid {
+            if let Some(f4522) = self.feat_4522_idx {
+                let _ = self.hidpp_tx(f4522, 0x30, &[]);
+                let _ = self.hidpp_tx(f4522, 0x10, &[]);
+            }
         }
 
-        // 6. SendMode for KEYBOARD (0x01) and LOGO (0x00)
+        // 6. SendMode for KEYBOARD (0x01) and LOGO (0x00).
+        // NOTE: On G915 TKL firmware, params[12] MUST be 0x01 for SendMode to take effect.
         let mode = if color == RgbColor::BLACK { 0x00u8 } else { 0x01u8 };
-        let persist = if is_rapid { 0x00u8 } else { 0x01u8 };
+        let tx_timeout = if is_rapid { 220 } else { HIDPP_TIMEOUT_MS };
         for zone in [0x01u8, 0x00u8] {
             let mut params = [0u8; 16];
             params[0] = zone;
@@ -309,23 +315,36 @@ impl LogitechDevice {
             if mode == 0x01 {
                 params[5] = 0x02;
             }
-            params[12] = persist;
-            if let Err(e) = self.hidpp_tx(feat_8071, 0x10, &params) {
-                tracing::warn!("{}: SendMode(zone={}) failed: {}", self.info.name, zone, e);
-                self.host_initialized = false;
-                self.last_ok = None;
+            params[12] = 0x01;
+            if let Err(e) = self.hidpp_tx_timeout(feat_8071, 0x10, &params, tx_timeout) {
+                self.tx_err_count = self.tx_err_count.saturating_add(1);
+                tracing::debug!(
+                    "{}: SendMode(zone={}) err #{}: {}",
+                    self.info.name,
+                    zone,
+                    self.tx_err_count,
+                    e
+                );
+                if self.tx_err_count >= 3 || !is_rapid {
+                    self.host_initialized = false;
+                    self.last_ok = None;
+                    self.tx_err_count = 0;
+                }
+                self.last_tx = Some(Instant::now());
                 return Err(e);
             }
         }
+        self.tx_err_count = 0;
         self.last_tx = Some(Instant::now());
         Ok(())
     }
 
-    fn send_mouse_static(&mut self, feat_idx: u8, color: RgbColor) -> Result<()> {
-        let is_rapid = self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(350));
+    fn send_mouse_static(&mut self, feat_idx: u8, color: RgbColor, immediate: bool) -> Result<()> {
+        let is_rapid = !immediate
+            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
         if is_rapid
             && color != RgbColor::BLACK
-            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(75))
+            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(120))
         {
             return Ok(());
         }
@@ -335,7 +354,7 @@ impl LogitechDevice {
         }
 
         let mode = if color == RgbColor::BLACK { 0x00u8 } else { 0x01u8 };
-        let persist = if is_rapid { 0x00u8 } else { 0x01u8 };
+        let tx_timeout = if is_rapid { 200 } else { HIDPP_TIMEOUT_MS };
         if self.rgb_feature_id == FEAT_RGB_EFFECTS {
             if !self.host_initialized {
                 let _ = self.hidpp_tx(feat_idx, 0x50, &[0x01, 0x03, 0x01]);
@@ -348,8 +367,8 @@ impl LogitechDevice {
                 params[2] = color.r;
                 params[3] = color.g;
                 params[4] = color.b;
-                params[12] = persist;
-                if let Err(e) = self.hidpp_tx(feat_idx, 0x10, &params) {
+                params[12] = 0x01;
+                if let Err(e) = self.hidpp_tx_timeout(feat_idx, 0x10, &params, tx_timeout) {
                     tracing::debug!("{}: 0x8071 zone {} note: {}", self.info.name, zone, e);
                     self.host_initialized = false;
                 }
@@ -394,9 +413,23 @@ impl RgbDevice for LogitechDevice {
             return Ok(());
         };
         if self.is_g915 {
-            self.send_g915_static(feat_idx, color)
+            self.send_g915_static(feat_idx, color, false)
         } else {
-            self.send_mouse_static(feat_idx, color)
+            self.send_mouse_static(feat_idx, color, false)
+        }
+    }
+
+    fn set_color_immediate(&mut self, color: RgbColor) -> Result<()> {
+        if !self.features_probed || self.rgb_feature_idx.is_none() {
+            self.init_features();
+        }
+        let Some(feat_idx) = self.rgb_feature_idx else {
+            return Ok(());
+        };
+        if self.is_g915 {
+            self.send_g915_static(feat_idx, color, true)
+        } else {
+            self.send_mouse_static(feat_idx, color, true)
         }
     }
 
@@ -532,6 +565,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     last_wake_fail: None,
                     last_tx: None,
                     last_idle_poll: Instant::now(),
+                    tx_err_count: 0,
                 };
                 dev.init_features();
                 out.push(Box::new(dev));

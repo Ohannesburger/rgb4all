@@ -30,8 +30,6 @@ pub struct AppState {
 struct StatusResponse {
     app: &'static str,
     version: &'static str,
-    author: &'static str,
-    contact: &'static str,
     master_power: bool,
     active_profile: Option<String>,
     lhm: LhmSnapshot,
@@ -126,9 +124,7 @@ async fn get_logo_full() -> impl IntoResponse {
 fn build_status(engine: &RgbEngine) -> StatusResponse {
     StatusResponse {
         app: "rgb4all",
-        version: "v0.1",
-        author: "Berkan Ozkan",
-        contact: "berkanozkan@ymail.com",
+        version: "v0.1.2",
         master_power: engine.master_power(),
         active_profile: engine.active_profile(),
         lhm: engine.lhm(),

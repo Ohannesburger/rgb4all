@@ -302,6 +302,12 @@ select, input[type="range"] {
   width: auto;
   object-fit: contain;
 }
+.sig-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .sig-text strong { color: var(--text); }
 .sig-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
 .sig-right {
@@ -310,19 +316,37 @@ select, input[type="range"] {
   gap: 8px;
   flex-wrap: wrap;
 }
-.license-pill, .contact-pill {
+.license-pill, .update-pill, .github-pill {
   font-size: 0.76rem;
   padding: 5px 11px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--card-2);
 }
-.contact-pill {
-  color: var(--accent);
-  border-color: rgba(0, 180, 255, 0.35);
+.update-pill {
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.12);
   text-decoration: none;
   font-weight: 600;
+  padding: 3px 10px;
 }
-.contact-pill:hover {
-  background: rgba(0, 180, 255, 0.14);
+.update-pill:hover {
+  background: rgba(251, 191, 36, 0.22);
+}
+.github-pill {
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  text-decoration: none;
+  transition: 0.15s;
+}
+.github-pill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(0, 180, 255, 0.12);
 }

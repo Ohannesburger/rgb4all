@@ -94,9 +94,12 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 
 ## Hızlı Başlangıç
 
-1. [**Releases**](../../releases) sayfasından `rgb4all-v0.1.0-windows-x86_64.zip` arşivini indirin ve çıkartın (özel ayar için `config.example.toml` dosyasını `config.toml` olarak kopyalayabilirsiniz).
+1. [**Releases**](../../releases) sayfasından en güncel `rgb4all-v0.1.x-windows-x86_64.zip` arşivini indirin ve çıkartın (özel ayar için `config.example.toml` dosyasını `config.toml` olarak kopyalayabilirsiniz).
 2. *(İsteğe Bağlı — yalnızca Corsair DDR5 SMBus için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, `SmbusI801.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın.
 3. `rgb4all.exe` dosyasını çalıştırın; pencere açmadan görev çubuğuna yerleşir. Görev çubuğundaki **rgb4all** simgesine sol tıklayarak `http://127.0.0.1:7878` kontrol panelini açın.
+
+> [!NOTE]
+> **Windows SmartScreen Uyarısı (İmzasız İkili Dosya):** Sürümler, SignPath Foundation açık kaynak imzalama başvurusu yenilenene kadar şimdilik imzasız yayınlanmaktadır (detaylar: [Issues](https://github.com/Ohannesburger/rgb4all/issues)). Tüm derlemeler GitHub Actions üzerinde şeffaf olarak üretilir; `SHA256SUMS.txt` ile doğrulayıp (`Get-FileHash .\rgb4all.exe -Algorithm SHA256`), uyarıda **Ek bilgi → Yine de çalıştır** seçebilir (veya `Unblock-File .\rgb4all.exe` çalıştırabilirsiniz).
 
 ---
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.1.2] - 2026-12-19
+
+### Fixes & Improvements
+- **Logitech G915 TKL Rainbow/Animation Fix:** Eliminated onboard flash (`persist=0x01`) writes and per-frame `0x4522` `BeginModeSet` RF flooding during animations; added 100 ms wireless frame pacing and resilient error counting so G915 TKL smoothly follows Rainbow and animated presets without stalling on the first frame.
+- **System Tray Exit & Dynamic Scenarios:** Fixed `Quit / Çıkış` by signaling the main Win32 message thread with `PostThreadMessageW(main_tid, WM_QUIT, 0, 0)`, removing the tray icon cleanly, and exiting immediately. Removed header author name and contact email shortcut; tray now populates all configured profiles dynamically.
+- **3 Sample User Scenarios:** Added `Tam Kırmızı` (`#FF0000`), `Tam Beyaz` (`#FFFFFF`), and `Rainbow` to `AppConfig::default()` and `config.example.toml`.
+- **Web UI Cleanup & Passive Update Checker:** Removed author name and email from the footer, added a GitHub profile icon link (`https://github.com/Ohannesburger`), and added a passive GitHub `releases/latest` Update Checker badge (`New update available` / `Yeni güncelleme mevcut`).
+- **Stability:** Added Windows Single Instance Mutex (`Local\rgb4all_single_instance_mutex`) so double-launching opens the existing panel instead of starting a conflicting instance, plus `5 MB` log rotation (`rgb4all.log.old`).
+- **Transparency & CI:** Added Windows SmartScreen / `SHA256SUMS.txt` verification notes to README files and `actions/attest-build-provenance@v2` to the GitHub Release workflow.
+
 ## [v0.1.1] - 2026-12-18
 
 ### Persistence & Portability

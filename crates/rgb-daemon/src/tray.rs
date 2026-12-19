@@ -31,9 +31,12 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
         menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
         Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
     };
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GetMessageW, PostQuitMessage, TranslateMessage, MSG,
+        DispatchMessageW, GetMessageW, PostThreadMessageW, TranslateMessage, MSG, WM_QUIT,
     };
+
+    let main_tid = unsafe { GetCurrentThreadId() };
 
     let icon = match Icon::from_rgba(TRAY_ICON_RGBA.to_vec(), 64, 64) {
         Ok(i) => i,
@@ -44,16 +47,9 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
     };
 
     let menu = Menu::new();
-    let item_header = MenuItem::new("rgb4all v0.1 — Berkan Ozkan", false, None);
+    let item_header = MenuItem::new("rgb4all v0.1.2", false, None);
     let item_open = MenuItem::new("Open Control Panel / Paneli Aç", true, None);
     let item_blackout = MenuItem::new("Blackout (All Off / Tümünü Kapat)", true, None);
-    let item_work = MenuItem::new("Profile: Work", true, None);
-    let item_gaming = MenuItem::new("Profile: Gaming", true, None);
-    let item_cinema = MenuItem::new("Profile: Cinema", true, None);
-    let item_ai = MenuItem::new("Profile: AI Load", true, None);
-    let item_night = MenuItem::new("Profile: Night", true, None);
-    let item_contact = MenuItem::new("Contact: berkanozkan@ymail.com", true, None);
-    let item_quit = MenuItem::new("Quit / Çıkış", true, None);
 
     let _ = menu.append_items(&[
         &item_header,
@@ -61,20 +57,24 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
         &item_open,
         &item_blackout,
         &PredefinedMenuItem::separator(),
-        &item_work,
-        &item_gaming,
-        &item_cinema,
-        &item_ai,
-        &item_night,
-        &PredefinedMenuItem::separator(),
-        &item_contact,
-        &item_quit,
     ]);
 
-    let _tray = match TrayIconBuilder::new()
+    // Populate all configured profiles + user scenarios dynamically
+    let mut profile_items: Vec<(tray_icon::menu::MenuId, String)> = Vec::new();
+    for p in engine.profiles() {
+        let label = format!("Profile: {}", p.name);
+        let item = MenuItem::new(&label, true, None);
+        profile_items.push((item.id().clone(), p.name));
+        let _ = menu.append(&item);
+    }
+
+    let item_quit = MenuItem::new("Quit / Çıkış", true, None);
+    let _ = menu.append_items(&[&PredefinedMenuItem::separator(), &item_quit]);
+
+    let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip("rgb4all v0.1 — Written by Berkan Ozkan (Click to open panel)")
+        .with_tooltip("rgb4all v0.1.2 (Click to open panel)")
         .with_icon(icon)
         .build()
     {
@@ -108,12 +108,6 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
 
     let id_open = item_open.id().clone();
     let id_blackout = item_blackout.id().clone();
-    let id_work = item_work.id().clone();
-    let id_gaming = item_gaming.id().clone();
-    let id_cinema = item_cinema.id().clone();
-    let id_ai = item_ai.id().clone();
-    let id_night = item_night.id().clone();
-    let id_contact = item_contact.id().clone();
     let id_quit = item_quit.id().clone();
 
     let menu_rx = MenuEvent::receiver();
@@ -123,20 +117,13 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
                 open_url_silent(&panel_url);
             } else if evt.id == id_blackout {
                 engine.set_master_power(false);
-            } else if evt.id == id_work {
-                engine.apply_profile("Work");
-            } else if evt.id == id_gaming {
-                engine.apply_profile("Gaming");
-            } else if evt.id == id_cinema {
-                engine.apply_profile("Cinema");
-            } else if evt.id == id_ai {
-                engine.apply_profile("AI Load");
-            } else if evt.id == id_night {
-                engine.apply_profile("Night");
-            } else if evt.id == id_contact {
-                open_url_silent("mailto:berkanozkan@ymail.com?subject=rgb4all%20v0.1");
+            } else if let Some((_, name)) = profile_items.iter().find(|(id, _)| *id == evt.id) {
+                engine.apply_profile(name);
             } else if evt.id == id_quit {
-                unsafe { PostQuitMessage(0) };
+                tracing::info!("Quit requested from system tray");
+                unsafe {
+                    PostThreadMessageW(main_tid, WM_QUIT, 0, 0);
+                }
                 break;
             }
         }
@@ -149,6 +136,10 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
             DispatchMessageW(&msg);
         }
     }
+
+    // Remove tray icon cleanly and terminate background server threads immediately
+    drop(tray);
+    std::process::exit(0);
 }
 
 #[cfg(not(windows))]

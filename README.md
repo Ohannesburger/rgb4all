@@ -152,9 +152,12 @@ flowchart TD
 ## Quick Start
 
 ### 1. Run from Release Archive
-1. Download `rgb4all-v0.1.0-windows-x86_64.zip` from [**Releases**](../../releases), extract it, and copy `config.example.toml` to `config.toml` if you want custom settings.
+1. Download the latest `rgb4all-v0.1.x-windows-x86_64.zip` from [**Releases**](../../releases), extract it, and copy `config.example.toml` to `config.toml` if you want custom settings.
 2. *(Optional — Corsair DDR5 SMBus only)* Install the signed [**PawnIO**](https://pawnio.eu) driver, place the official `SmbusI801.bin` module next to `rgb4all.exe` (or in `C:\Program Files\PawnIO\`), set `safe_mode = false` under `[drivers.corsair]`, and run `rgb4all.exe` as Administrator.
 3. Launch `rgb4all.exe` — it runs silently in the background and adds the **rgb4all** icon to your Windows System Tray. Left-click the tray icon to open `http://127.0.0.1:7878`.
+
+> [!NOTE]
+> **Windows SmartScreen Notice (Unsigned Binary):** Releases are currently unsigned while building community visibility to reapply for SignPath Foundation code signing (see [Issues](https://github.com/Ohannesburger/rgb4all/issues)). All releases are compiled publicly via GitHub Actions with `SHA256SUMS.txt` and build provenance attestations. Verify with `Get-FileHash .\rgb4all.exe -Algorithm SHA256`, then click **More info → Run anyway** (or run `Unblock-File .\rgb4all.exe`).
 
 ### 2. Build from Source
 ```powershell

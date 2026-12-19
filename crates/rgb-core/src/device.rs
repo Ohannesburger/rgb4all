@@ -5,6 +5,10 @@ pub trait RgbDevice: Send + Sync {
     fn id(&self) -> &str;
     fn info(&self) -> DeviceInfo;
     fn set_color(&mut self, color: RgbColor) -> Result<()>;
+    /// Apply a user-initiated static color/profile change immediately without animation frame-rate throttling.
+    fn set_color_immediate(&mut self, color: RgbColor) -> Result<()> {
+        self.set_color(color)
+    }
     fn set_zone_colors(&mut self, zone_index: usize, colors: &[RgbColor]) -> Result<()> {
         let _ = zone_index;
         if let Some(first) = colors.first().copied() {

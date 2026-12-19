@@ -377,6 +377,28 @@ fn default_profiles() -> Vec<Profile> {
             effect: Effect::Off,
             overrides: HashMap::new(),
         },
+        Profile {
+            name: "Tam Kırmızı".into(),
+            brightness: 100,
+            effect: Effect::Static {
+                color: RgbColor::new(255, 0, 0),
+            },
+            overrides: HashMap::new(),
+        },
+        Profile {
+            name: "Tam Beyaz".into(),
+            brightness: 100,
+            effect: Effect::Static {
+                color: RgbColor::new(255, 255, 255),
+            },
+            overrides: HashMap::new(),
+        },
+        Profile {
+            name: "Rainbow".into(),
+            brightness: 100,
+            effect: Effect::Rainbow { speed: 1.0 },
+            overrides: HashMap::new(),
+        },
     ]
 }
 

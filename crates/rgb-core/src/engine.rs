@@ -257,7 +257,12 @@ impl RgbEngine {
             if !m.state.effect.is_animated() {
                 let color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
                 if force || color != m.last_color {
-                    if let Err(e) = m.device.set_color(color) {
+                    let res = if force {
+                        m.device.set_color_immediate(color)
+                    } else {
+                        m.device.set_color(color)
+                    };
+                    if let Err(e) = res {
                         tracing::warn!("set_color({}) failed: {}", m.device.id(), e);
                     }
                     m.last_color = color;

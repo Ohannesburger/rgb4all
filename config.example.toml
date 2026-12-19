@@ -68,3 +68,24 @@ name = "Off"
 brightness = 0
 [profiles.effect]
 type = "Off"
+
+[[profiles]]
+name = "Tam Kırmızı"
+brightness = 100
+[profiles.effect]
+type = "Static"
+color = { r = 255, g = 0, b = 0 }
+
+[[profiles]]
+name = "Tam Beyaz"
+brightness = 100
+[profiles.effect]
+type = "Static"
+color = { r = 255, g = 255, b = 255 }
+
+[[profiles]]
+name = "Rainbow"
+brightness = 100
+[profiles.effect]
+type = "Rainbow"
+speed = 1.0

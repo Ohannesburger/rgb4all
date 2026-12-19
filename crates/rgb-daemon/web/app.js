@@ -28,8 +28,8 @@ const I18N = {
     'prof_AI Load': 'AI Load',
     prof_Night: 'Night',
     prof_Off: 'Off',
-    sigCrafted: 'Crafted & Branded by',
-    sigRoadmap: 'Personal open-source Rust project · v0.2 roadmap: expanded brand support & redesigned native UI',
+    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.2 roadmap: expanded brand support & redesigned Web UI',
+    updateAvailable: 'New update available',
   },
   tr: {
     subtitle: 'Çok Markalı Yerel Rust RGB Kontrolcüsü',
@@ -58,8 +58,8 @@ const I18N = {
     'prof_AI Load': 'AI Yükü (AI Load)',
     prof_Night: 'Gece (Night)',
     prof_Off: 'Kapalı (Off)',
-    sigCrafted: 'Geliştiren ve Markalayan:',
-    sigRoadmap: 'Kişisel ihtiyaçtan doğan açık kaynak Rust projesi · v0.2 yol haritası: daha fazla marka desteği ve baştan yazılmış arayüz',
+    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.2 yol haritası: daha fazla marka desteği ve yeni Web UI',
+    updateAvailable: 'Yeni güncelleme mevcut',
   },
 };
 
@@ -91,8 +91,10 @@ function setLang(lang) {
   $('lbl-effect').textContent = t('lblEffect');
   $('btn-apply-all').textContent = t('applyAll');
   $('hdr-devices').textContent = t('hdrDevices');
-  $('sig-crafted').textContent = t('sigCrafted');
   $('sig-roadmap').textContent = t('sigRoadmap');
+  if (latestUpdateTag) {
+    $('update-pill').textContent = `${t('updateAvailable')} (${latestUpdateTag})`;
+  }
 
   document.querySelectorAll('#global-effect option[data-i18n]').forEach((opt) => {
     opt.textContent = t(opt.getAttribute('data-i18n'));
@@ -141,6 +143,49 @@ async function api(path, method = 'GET', body = null) {
 }
 
 let stateCache = null;
+let latestUpdateTag = null;
+const CURRENT_VERSION = 'v0.1.2';
+
+function normVer(v) {
+  return String(v || '').trim().replace(/^v/i, '');
+}
+
+function isNewerVersion(remote, local) {
+  const r = normVer(remote).split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const l = normVer(local).split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(r.length, l.length);
+  for (let i = 0; i < len; i++) {
+    const rv = r[i] || 0;
+    const lv = l[i] || 0;
+    if (rv > lv) return true;
+    if (rv < lv) return false;
+  }
+  return false;
+}
+
+async function checkForUpdates() {
+  try {
+    const res = await fetch('https://api.github.com/repos/Ohannesburger/rgb4all/releases/latest', {
+      headers: { Accept: 'application/vnd.github+json' },
+    });
+    if (!res.ok) return;
+    const rel = await res.json();
+    if (!rel?.tag_name) return;
+    const localVer = stateCache?.version || CURRENT_VERSION;
+    if (isNewerVersion(rel.tag_name, localVer)) {
+      latestUpdateTag = rel.tag_name;
+      const pill = $('update-pill');
+      pill.textContent = `${t('updateAvailable')} (${rel.tag_name})`;
+      pill.href = rel.html_url || 'https://github.com/Ohannesburger/rgb4all/releases/latest';
+      pill.hidden = false;
+    } else {
+      latestUpdateTag = null;
+      $('update-pill').hidden = true;
+    }
+  } catch {
+    // Passive check: stay silent when offline or rate-limited
+  }
+}
 
 function render(data) {
   stateCache = data;
@@ -276,5 +321,5 @@ $('btn-power').onclick = () => {
 };
 
 setLang(currentLang);
-refresh();
+refresh().then(checkForUpdates);
 connectWs();
