@@ -186,6 +186,7 @@ impl RigPreviewState {
         t_sec: f32,
         dt: f32,
         lang: Lang,
+        min_stage_height: f32,
     ) -> Option<DeviceKind> {
         let master_on = status.map(|s| s.master_power).unwrap_or(true);
         let lhm = status.map(|s| s.lhm.clone()).unwrap_or_default();
@@ -248,13 +249,14 @@ impl RigPreviewState {
             dt,
         );
 
-        let avail_w = ui.available_width().max(280.0);
-        let stage_h = 285.0;
+        let avail_w = ui.available_width().max(260.0);
+        let stage_h = min_stage_height.max(285.0);
         let (stage_rect, resp) =
             ui.allocate_exact_size(Vec2::new(avail_w, stage_h), Sense::click());
 
         let cx = stage_rect.center().x;
-        let top = stage_rect.top();
+        // Center the 285px-tall artwork vertically inside stage_rect so dynamically stretched cards look balanced
+        let top = stage_rect.center().y - 142.5;
 
         // Hit zones (ordered small-to-large so Motherboard is fallback)
         let cooler_rect = Rect::from_center_size(Pos2::new(cx - 32.0, top + 104.0), Vec2::splat(56.0));

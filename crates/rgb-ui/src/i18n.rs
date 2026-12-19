@@ -285,6 +285,73 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "load_from_file") => "Load from rgb4all-profiles.json",
         (Lang::Tr, "load_from_file") => "rgb4all-profiles.json Yükle",
 
+        (Lang::En, "btn_setup") => "Setup",
+        (Lang::Tr, "btn_setup") => "Kurulum",
+
+        (Lang::En, "setup_title") => "rgb4all Setup & Uninstaller",
+        (Lang::Tr, "setup_title") => "rgb4all Kurulum & Kaldırma Merkezi",
+
+        (Lang::En, "setup_subtitle") => {
+            "Install rgb4all + native UI to Windows, register Installed Apps uninstaller, and manage startup."
+        }
+        (Lang::Tr, "setup_subtitle") => {
+            "rgb4all servisini ve masaüstü arayüzünü Windows'a kurun, Yüklü Uygulamalar kaydını ve başlangıç görevini yönetin."
+        }
+
+        (Lang::En, "setup_status_installed") => "Installed",
+        (Lang::Tr, "setup_status_installed") => "Kurulu",
+
+        (Lang::En, "setup_status_portable") => "Portable (Not Installed)",
+        (Lang::Tr, "setup_status_portable") => "Taşınabilir (Kurulu Değil)",
+
+        (Lang::En, "setup_startup_on") => "Startup: Active",
+        (Lang::Tr, "setup_startup_on") => "Başlangıç: Aktif",
+
+        (Lang::En, "setup_startup_off") => "Startup: Off",
+        (Lang::Tr, "setup_startup_off") => "Başlangıç: Kapalı",
+
+        (Lang::En, "setup_reg_ok") => "Windows Apps: Registered",
+        (Lang::Tr, "setup_reg_ok") => "Windows Uygulamalar: Kayıtlı",
+
+        (Lang::En, "setup_reg_no") => "Windows Apps: Unregistered",
+        (Lang::Tr, "setup_reg_no") => "Windows Uygulamalar: Kayıtsız",
+
+        (Lang::En, "setup_dir_lbl") => "Install Directory:",
+        (Lang::Tr, "setup_dir_lbl") => "Kurulum Dizini:",
+
+        (Lang::En, "setup_user_dir") => "User (%LOCALAPPDATA%)",
+        (Lang::Tr, "setup_user_dir") => "Kullanıcı (%LOCALAPPDATA%)",
+
+        (Lang::En, "setup_sys_dir") => "System (%ProgramFiles%)",
+        (Lang::Tr, "setup_sys_dir") => "Sistem (%ProgramFiles%)",
+
+        (Lang::En, "setup_opt_startup") => "Run rgb4all background service on Windows logon",
+        (Lang::Tr, "setup_opt_startup") => "Windows açılışında rgb4all arka plan servisini otomatik başlat",
+
+        (Lang::En, "setup_opt_startmenu") => "Create Start Menu shortcuts (rgb4all & Uninstall)",
+        (Lang::Tr, "setup_opt_startmenu") => "Başlat Menüsü kısayollarını oluştur (rgb4all & Kaldır)",
+
+        (Lang::En, "setup_opt_desktop") => "Create Desktop shortcut",
+        (Lang::Tr, "setup_opt_desktop") => "Masaüstü kısayolu oluştur",
+
+        (Lang::En, "setup_opt_conflicts") => "Stop conflicting RGB suites (G HUB, iCUE, CAM, Synapse...)",
+        (Lang::Tr, "setup_opt_conflicts") => "Çakışan üretici RGB yazılımlarını durdur (G HUB, iCUE, CAM, Synapse...)",
+
+        (Lang::En, "setup_opt_keep_cfg") => "Keep config.toml & state.json when uninstalling",
+        (Lang::Tr, "setup_opt_keep_cfg") => "Kaldırırken config.toml ve state.json ayarlarını koru",
+
+        (Lang::En, "setup_btn_install") => "Install / Update Now",
+        (Lang::Tr, "setup_btn_install") => "Şimdi Kur / Güncelle",
+
+        (Lang::En, "setup_btn_uninstall") => "Uninstall rgb4all",
+        (Lang::Tr, "setup_btn_uninstall") => "rgb4all'u Kaldır",
+
+        (Lang::En, "setup_btn_fix_conflicts") => "Stop Vendor Conflicts",
+        (Lang::Tr, "setup_btn_fix_conflicts") => "Çakışmaları Durdur",
+
+        (Lang::En, "setup_btn_close") => "Close",
+        (Lang::Tr, "setup_btn_close") => "Kapat",
+
         _ => "?",
     }
 }

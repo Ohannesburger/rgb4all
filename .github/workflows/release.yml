@@ -32,6 +32,7 @@ jobs:
           $stage = "rgb4all-$tag-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item target/release/rgb4all.exe "$stage/rgb4all.exe"
+          if (Test-Path target/release/rgb4all-ui.exe) { Copy-Item target/release/rgb4all-ui.exe "$stage/rgb4all-ui.exe" }
           Copy-Item config.example.toml "$stage/config.example.toml"
           Copy-Item README.md "$stage/README.md"
           if (Test-Path docs/README.tr.md) { Copy-Item docs/README.tr.md "$stage/README.tr.md" }
@@ -46,10 +47,13 @@ jobs:
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
           $exeHash = (Get-FileHash "$stage/rgb4all.exe" -Algorithm SHA256).Hash.ToLower()
           $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          @(
-            "$exeHash  rgb4all.exe"
-            "$zipHash  $zip"
-          ) | Set-Content -Encoding utf8 SHA256SUMS.txt
+          $lines = @("$exeHash  rgb4all.exe")
+          if (Test-Path "$stage/rgb4all-ui.exe") {
+            $uiHash = (Get-FileHash "$stage/rgb4all-ui.exe" -Algorithm SHA256).Hash.ToLower()
+            $lines += "$uiHash  rgb4all-ui.exe"
+          }
+          $lines += "$zipHash  $zip"
+          $lines | Set-Content -Encoding utf8 SHA256SUMS.txt
 
       - name: Attest Build Provenance
         if: startsWith(github.ref, 'refs/tags/v')

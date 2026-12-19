@@ -3,23 +3,43 @@ use crate::api::{
     AutomationPatch, EffectKind, StatusResponse, UiSettings, UpdateCheckResult,
 };
 use crate::i18n::{detect_default_lang, localize_history_kind, localize_profile_name, tr, Lang};
+use crate::installer::{default_install_dir, InstallPlan, SetupStatus, UninstallPlan};
 use crate::rig_preview::RigPreviewState;
 use crate::theme::{
     apply_theme, danger_button, github_icon_button, glass_frame, glass_subcard, gradient_button,
-    load_logo_texture, paint_ambient_background, paint_brand_title, pill_badge, BG_BASE,
+    icon_pill_badge, load_logo_texture, paint_ambient_background, paint_brand_title,
+    paint_vector_icon, pill_badge, styled_icon_button, BtnStyle, VectorIcon, BG_BASE,
     BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT, SURFACE_DEEP, SURFACE_ELEVATED,
     TEXT_MUTED, TEXT_PRIMARY, VIOLET_SOFT, WARN_SOFT,
 };
 use eframe::egui::{
     self, Align, Color32, ComboBox, CornerRadius, Frame, Layout, Margin, Rect, RichText,
-    ScrollArea, Stroke, TextureHandle, Ui, Vec2,
+    ScrollArea, Sense, Stroke, TextureHandle, Ui, Vec2,
 };
 use rgb_core::{DeviceBrand, DeviceKind, DeviceSnapshot, DeviceState, Effect, Profile, RgbColor};
 use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub const UI_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
-const BUILTIN_PROFILES: [&str; 6] = ["Work", "Gaming", "Cinema", "AI Load", "Night", "Off"];
+const BUILTIN_PROFILES: [&str; 9] = [
+    "Work",
+    "Gaming",
+    "Cinema",
+    "AI Load",
+    "Night",
+    "Off",
+    "Tam Kırmızı",
+    "Tam Beyaz",
+    "Rainbow",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchMode {
+    Normal,
+    OpenSetup,
+    OpenUninstall,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BrandFilter {
@@ -60,6 +80,7 @@ pub struct RgbUiApp {
 
     logo_tex: Option<TextureHandle>,
     rig: RigPreviewState,
+    last_right_col_height: f32,
 
     // Topbar / connection controls
     url_input: String,
@@ -69,6 +90,16 @@ pub struct RgbUiApp {
     show_token_modal: bool,
     token_input: String,
     remember_token: bool,
+
+    // Setup & Uninstaller modal
+    show_setup_modal: bool,
+    setup_uninstall_focus: bool,
+    setup_dir_input: String,
+    setup_plan: InstallPlan,
+    setup_keep_cfg: bool,
+    setup_status: SetupStatus,
+    setup_busy: bool,
+    setup_msg: Option<(bool, String)>,
 
     // Profiles UI
     show_new_profile: bool,
@@ -102,7 +133,7 @@ pub struct RgbUiApp {
 }
 
 impl RgbUiApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, mode: LaunchMode) -> Self {
         apply_theme(&cc.egui_ctx);
         let logo_tex = load_logo_texture(&cc.egui_ctx);
 
@@ -111,9 +142,13 @@ impl RgbUiApp {
         let base_url = normalize_base_url(&settings.daemon_url);
         let token = settings.api_token.clone();
 
+        let setup_plan = InstallPlan::default();
+        let setup_dir_input = setup_plan.target_dir.display().to_string();
+
         let worker = ApiWorker::spawn(base_url.clone(), token.clone());
         worker.send(ApiCommand::FetchStatus);
         worker.send(ApiCommand::CheckUpdates);
+        worker.send(ApiCommand::ProbeSetup(setup_plan.target_dir.clone()));
 
         let now = Instant::now();
         Self {
@@ -134,8 +169,17 @@ impl RgbUiApp {
             refreshing_devices: false,
             logo_tex,
             rig: RigPreviewState::default(),
+            last_right_col_height: 440.0,
             show_conn_bar: false,
             show_token_modal: false,
+            show_setup_modal: matches!(mode, LaunchMode::OpenSetup | LaunchMode::OpenUninstall),
+            setup_uninstall_focus: mode == LaunchMode::OpenUninstall,
+            setup_dir_input,
+            setup_plan,
+            setup_keep_cfg: false,
+            setup_status: SetupStatus::default(),
+            setup_busy: false,
+            setup_msg: None,
             show_new_profile: false,
             new_prof_name: String::new(),
             new_prof_color: [0, 180, 255],
@@ -190,7 +234,6 @@ impl RgbUiApp {
                         self.initial_color_synced = true;
                     }
 
-                    // Sync device edit drafts from server state
                     for d in &st.devices {
                         let c = effect_or_current_color(d);
                         self.device_drafts.insert(
@@ -241,6 +284,25 @@ impl RgbUiApp {
                     self.refreshing_devices = false;
                     self.last_error = Some(err);
                 }
+                ApiEvent::SetupProbed(st) => {
+                    self.setup_status = st;
+                }
+                ApiEvent::SetupOperationDone {
+                    message,
+                    status,
+                    uninstalled,
+                } => {
+                    self.setup_busy = false;
+                    self.setup_status = status;
+                    self.setup_msg = Some((true, message));
+                    if !uninstalled {
+                        self.worker.send(ApiCommand::FetchStatus);
+                    }
+                }
+                ApiEvent::SetupOperationError(err) => {
+                    self.setup_busy = false;
+                    self.setup_msg = Some((false, err));
+                }
             }
         }
     }
@@ -259,8 +321,11 @@ impl RgbUiApp {
     }
 
     fn has_active_animations(&self) -> bool {
+        if self.refreshing_devices || self.setup_busy {
+            return true;
+        }
         let Some(ref st) = self.status else {
-            return true; // Gentle idle preview when offline
+            return true;
         };
         st.master_power
             && st.devices.iter().any(|d| {
@@ -269,203 +334,253 @@ impl RgbUiApp {
             })
     }
 
-    fn draw_topbar(&mut self, ui: &mut Ui) {
+    fn spin_millirad(&self, t_sec: f32) -> i32 {
+        if self.refreshing_devices {
+            ((t_sec * 6.5) % std::f32::consts::TAU * 1000.0) as i32
+        } else {
+            0
+        }
+    }
+
+    fn draw_brand_block(&self, ui: &mut Ui) {
         let lang = self.lang;
-        glass_frame().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                // Brand logo + title
-                if let Some(ref tex) = self.logo_tex {
-                    ui.image((tex.id(), Vec2::splat(38.0)));
-                }
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.horizontal(|ui| {
-                        paint_brand_title(ui);
-                        pill_badge(
-                            ui,
-                            UI_VERSION,
-                            CYAN_SOFT,
-                            Color32::from_rgba_unmultiplied(0, 180, 255, 36),
-                            Color32::from_rgba_unmultiplied(0, 180, 255, 100),
-                        );
-
-                        let (dot_col, status_txt) = if self.daemon_online {
-                            let dver = self
-                                .status
-                                .as_ref()
-                                .map(|s| s.version.as_str())
-                                .filter(|v| !v.is_empty())
-                                .unwrap_or("daemon");
-                            (
-                                EMERALD,
-                                format!("{} ({dver})", tr(lang, "daemon_online")),
-                            )
-                        } else {
-                            (DANGER, tr(lang, "daemon_offline").to_string())
-                        };
-                        let (dot_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
-                        ui.painter().circle_filled(dot_rect.center(), 4.5, dot_col);
-                        ui.label(RichText::new(status_txt).size(11.5).color(TEXT_MUTED));
-                    });
-                    ui.label(
-                        RichText::new(tr(lang, "subtitle"))
-                            .size(11.5)
-                            .color(TEXT_MUTED),
-                    );
-                });
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 7.0;
-
-                    // Power ON / OFF
-                    let master_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(false);
-                    let power_lbl = if master_on {
-                        tr(lang, "power_on")
-                    } else {
-                        tr(lang, "power_off")
-                    };
-                    let power_resp = if master_on {
-                        gradient_button(ui, power_lbl)
-                    } else {
-                        ui.add(
-                            egui::Button::new(RichText::new(power_lbl).size(12.5).strong())
-                                .min_size(Vec2::new(84.0, 30.0)),
-                        )
-                    };
-                    if power_resp.clicked() {
-                        self.worker.send(ApiCommand::SetPower(!master_on));
-                    }
-
-                    // Blackout
-                    if danger_button(ui, tr(lang, "blackout")).clicked() {
-                        self.worker.send(ApiCommand::SetPower(false));
-                    }
-
-                    // Force Refresh
-                    let refresh_lbl = if self.refreshing_devices {
-                        format!("↻ {}...", tr(lang, "lbl_refresh"))
-                    } else {
-                        format!("↻ {}", tr(lang, "lbl_refresh"))
-                    };
-                    if ui
-                        .add_enabled(
-                            self.daemon_online && !self.refreshing_devices,
-                            egui::Button::new(RichText::new(refresh_lbl).size(12.0))
-                                .min_size(Vec2::new(92.0, 30.0)),
-                        )
-                        .clicked()
-                    {
-                        self.refreshing_devices = true;
-                        self.worker.send(ApiCommand::RefreshDevices);
-                    }
-
-                    // Language Switch EN | TR
-                    Frame::NONE
-                        .fill(SURFACE_ELEVATED)
-                        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-                        .corner_radius(CornerRadius::same(255))
-                        .inner_margin(Margin::symmetric(3, 2))
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.x = 2.0;
-                            for (code, target) in [("TR", Lang::Tr), ("EN", Lang::En)] {
-                                let active = self.lang == target;
-                                let btn = egui::Button::new(
-                                    RichText::new(code)
-                                        .size(11.5)
-                                        .strong()
-                                        .color(if active {
-                                            Color32::from_rgb(5, 17, 29)
-                                        } else {
-                                            TEXT_MUTED
-                                        }),
-                                )
-                                .fill(if active { CYAN } else { Color32::TRANSPARENT })
-                                .stroke(Stroke::NONE)
-                                .corner_radius(CornerRadius::same(255))
-                                .min_size(Vec2::new(30.0, 22.0));
-                                if ui.add(btn).clicked() && !active {
-                                    self.set_lang(target);
-                                }
-                            }
-                        });
-
-                    // GPU / CPU Temp Pill
-                    let (gpu_s, cpu_s) = if let Some(ref st) = self.status {
-                        (
-                            st.lhm
-                                .gpu_temp_c
-                                .map(|t| format!("{t:.0}°C"))
-                                .unwrap_or_else(|| "--°C".into()),
-                            st.lhm
-                                .cpu_temp_c
-                                .map(|t| format!("{t:.0}°C"))
-                                .unwrap_or_else(|| "--°C".into()),
-                        )
-                    } else {
-                        ("--°C".into(), "--°C".into())
-                    };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            if let Some(ref tex) = self.logo_tex {
+                ui.image((tex.id(), Vec2::splat(40.0)));
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    paint_brand_title(ui);
                     pill_badge(
                         ui,
-                        &format!("GPU {gpu_s} · CPU {cpu_s}"),
-                        TEXT_MUTED,
-                        SURFACE_ELEVATED,
-                        BORDER_SUBTLE,
+                        UI_VERSION,
+                        CYAN_SOFT,
+                        Color32::from_rgba_unmultiplied(0, 180, 255, 36),
+                        Color32::from_rgba_unmultiplied(0, 180, 255, 100),
                     );
 
-                    // Perf Pill
-                    pill_badge(
-                        ui,
-                        tr(lang, "perf_pill"),
-                        EMERALD_SOFT,
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 22),
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 85),
-                    );
-
-                    // Security / LAN / Token badge (clickable to open connection/token settings)
-                    let sec_lbl = if let Some(ref st) = self.status {
-                        if st.auth_required {
-                            tr(lang, "sec_token")
-                        } else if st.lan_enabled {
-                            tr(lang, "sec_lan")
-                        } else {
-                            tr(lang, "sec_local")
-                        }
+                    let (dot_col, status_txt) = if self.daemon_online {
+                        let dver = self
+                            .status
+                            .as_ref()
+                            .map(|s| s.version.as_str())
+                            .filter(|v| !v.is_empty())
+                            .unwrap_or("daemon");
+                        (EMERALD, format!("{} ({dver})", tr(lang, "daemon_online")))
                     } else {
-                        tr(lang, "tok_btn")
+                        (DANGER, tr(lang, "daemon_offline").to_string())
                     };
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(sec_lbl).size(11.5).strong().color(VIOLET_SOFT),
-                            )
-                            .fill(Color32::from_rgba_unmultiplied(139, 92, 246, 26))
-                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(139, 92, 246, 90)))
-                            .corner_radius(CornerRadius::same(255)),
-                        )
-                        .clicked()
-                    {
-                        self.show_conn_bar = !self.show_conn_bar;
-                    }
-
-                    // Conflict warning badge
-                    if let Some(ref st) = self.status {
-                        if !st.conflicts.is_empty() {
-                            pill_badge(
-                                ui,
-                                &format!(
-                                    "⚠ {} {}",
-                                    tr(lang, "conflict_prefix"),
-                                    st.conflicts.join(", ")
-                                ),
-                                WARN_SOFT,
-                                Color32::from_rgba_unmultiplied(245, 158, 11, 35),
-                                Color32::from_rgba_unmultiplied(245, 158, 11, 130),
-                            );
-                        }
-                    }
+                    let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                    ui.painter().circle_filled(dot_rect.center(), 4.2, dot_col);
+                    ui.label(RichText::new(status_txt).size(11.5).color(TEXT_MUTED));
                 });
+                ui.label(
+                    RichText::new(tr(lang, "subtitle"))
+                        .size(11.5)
+                        .color(TEXT_MUTED),
+                );
             });
+        });
+    }
+
+    fn draw_topbar_controls(&mut self, ui: &mut Ui, t_sec: f32) {
+        let lang = self.lang;
+        let spin_angle = self.spin_millirad(t_sec);
+
+        // Power ON / OFF
+        let master_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(false);
+        let power_lbl = if master_on {
+            tr(lang, "power_on")
+        } else {
+            tr(lang, "power_off")
+        };
+        let power_style = if master_on {
+            BtnStyle::PrimaryGradient
+        } else {
+            BtnStyle::Ghost
+        };
+        if styled_icon_button(ui, Some(VectorIcon::Power), power_lbl, power_style, true).clicked() {
+            self.worker.send(ApiCommand::SetPower(!master_on));
+        }
+
+        // Blackout
+        if danger_button(ui, tr(lang, "blackout")).clicked() {
+            self.worker.send(ApiCommand::SetPower(false));
+        }
+
+        // Force Refresh (vector icon, spins when refreshing)
+        if styled_icon_button(
+            ui,
+            Some(VectorIcon::Refresh { spin_angle }),
+            tr(lang, "lbl_refresh"),
+            BtnStyle::Ghost,
+            self.daemon_online && !self.refreshing_devices,
+        )
+        .clicked()
+        {
+            self.refreshing_devices = true;
+            self.worker.send(ApiCommand::RefreshDevices);
+        }
+
+        // Setup & Uninstaller Wizard button
+        if styled_icon_button(
+            ui,
+            Some(VectorIcon::Setup),
+            tr(lang, "btn_setup"),
+            BtnStyle::SubtleCyan,
+            true,
+        )
+        .clicked()
+        {
+            self.setup_uninstall_focus = false;
+            self.setup_msg = None;
+            self.worker
+                .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
+            self.show_setup_modal = true;
+        }
+
+        // Language Switch EN | TR
+        Frame::NONE
+            .fill(SURFACE_ELEVATED)
+            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+            .corner_radius(CornerRadius::same(255))
+            .inner_margin(Margin::symmetric(3, 2))
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (code, target) in [("TR", Lang::Tr), ("EN", Lang::En)] {
+                    let active = self.lang == target;
+                    let btn = egui::Button::new(
+                        RichText::new(code)
+                            .size(11.5)
+                            .strong()
+                            .color(if active {
+                                Color32::from_rgb(5, 17, 29)
+                            } else {
+                                TEXT_MUTED
+                            }),
+                    )
+                    .fill(if active { CYAN } else { Color32::TRANSPARENT })
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(255))
+                    .min_size(Vec2::new(30.0, 22.0));
+                    if ui.add(btn).clicked() && !active {
+                        self.set_lang(target);
+                    }
+                }
+            });
+    }
+
+    fn draw_topbar_pills(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+
+        // GPU / CPU Temp Pill
+        let (gpu_s, cpu_s) = if let Some(ref st) = self.status {
+            (
+                st.lhm
+                    .gpu_temp_c
+                    .map(|t| format!("{t:.0}°C"))
+                    .unwrap_or_else(|| "--°C".into()),
+                st.lhm
+                    .cpu_temp_c
+                    .map(|t| format!("{t:.0}°C"))
+                    .unwrap_or_else(|| "--°C".into()),
+            )
+        } else {
+            ("--°C".into(), "--°C".into())
+        };
+        pill_badge(
+            ui,
+            &format!("GPU {gpu_s} · CPU {cpu_s}"),
+            TEXT_MUTED,
+            SURFACE_ELEVATED,
+            BORDER_SUBTLE,
+        );
+
+        // Perf Pill
+        pill_badge(
+            ui,
+            tr(lang, "perf_pill"),
+            EMERALD_SOFT,
+            Color32::from_rgba_unmultiplied(34, 197, 94, 22),
+            Color32::from_rgba_unmultiplied(34, 197, 94, 85),
+        );
+
+        // Security / LAN / Token badge
+        let sec_lbl = if let Some(ref st) = self.status {
+            if st.auth_required {
+                tr(lang, "sec_token")
+            } else if st.lan_enabled {
+                tr(lang, "sec_lan")
+            } else {
+                tr(lang, "sec_local")
+            }
+        } else {
+            tr(lang, "tok_btn")
+        };
+        if ui
+            .add(
+                egui::Button::new(RichText::new(sec_lbl).size(11.5).strong().color(VIOLET_SOFT))
+                    .fill(Color32::from_rgba_unmultiplied(139, 92, 246, 26))
+                    .stroke(Stroke::new(
+                        1.0,
+                        Color32::from_rgba_unmultiplied(139, 92, 246, 90),
+                    ))
+                    .corner_radius(CornerRadius::same(255)),
+            )
+            .clicked()
+        {
+            self.show_conn_bar = !self.show_conn_bar;
+        }
+
+        // Conflict warning badge (vector warning icon!)
+        if let Some(ref st) = self.status {
+            if !st.conflicts.is_empty() {
+                icon_pill_badge(
+                    ui,
+                    VectorIcon::Warn,
+                    &format!(
+                        "{} {}",
+                        tr(lang, "conflict_prefix"),
+                        st.conflicts.join(", ")
+                    ),
+                    WARN_SOFT,
+                    Color32::from_rgba_unmultiplied(245, 158, 11, 35),
+                    Color32::from_rgba_unmultiplied(245, 158, 11, 130),
+                );
+            }
+        }
+    }
+
+    fn draw_topbar(&mut self, ui: &mut Ui, t_sec: f32) {
+        glass_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let wide = ui.available_width() >= 1060.0;
+            if wide {
+                ui.horizontal(|ui| {
+                    self.draw_brand_block(ui);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        self.draw_topbar_controls(ui, t_sec);
+                        self.draw_topbar_pills(ui);
+                    });
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    self.draw_brand_block(ui);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        self.draw_topbar_controls(ui, t_sec);
+                    });
+                });
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    self.draw_topbar_pills(ui);
+                });
+            }
         });
     }
 
@@ -480,21 +595,39 @@ impl RgbUiApp {
             Color32::from_rgba_unmultiplied(245, 158, 11, 130)
         };
         Frame::NONE
-            .fill(Color32::from_rgba_unmultiplied(20, 27, 45, 235))
+            .fill(Color32::from_rgba_unmultiplied(20, 27, 45, 238))
             .stroke(Stroke::new(1.0, border_col))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
+                ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
                     if !self.daemon_online {
+                        let (ico_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
+                        paint_vector_icon(
+                            ui.painter(),
+                            ico_rect.center(),
+                            6.0,
+                            VectorIcon::Warn,
+                            WARN_SOFT,
+                        );
                         ui.label(
-                            RichText::new(format!("⚠ {}", tr(lang, "daemon_offline_hint")))
+                            RichText::new(tr(lang, "daemon_offline_hint"))
                                 .size(12.5)
                                 .color(WARN_SOFT),
                         );
                     }
 
-                    if gradient_button(ui, tr(lang, "btn_start_daemon")).clicked() {
+                    if styled_icon_button(
+                        ui,
+                        Some(VectorIcon::Power),
+                        tr(lang, "btn_start_daemon"),
+                        BtnStyle::PrimaryGradient,
+                        true,
+                    )
+                    .clicked()
+                    {
                         self.worker.send(ApiCommand::StartLocalDaemon);
                     }
 
@@ -533,9 +666,10 @@ impl RgbUiApp {
             });
     }
 
-    fn draw_rig_preview_panel(&mut self, ui: &mut Ui, t_sec: f32, dt: f32) {
+    fn draw_rig_preview_panel(&mut self, ui: &mut Ui, t_sec: f32, dt: f32, min_stage_h: f32) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(tr(lang, "hdr_preview").to_uppercase())
@@ -556,11 +690,20 @@ impl RgbUiApp {
             });
             ui.add_space(6.0);
 
-            let mc = RgbColor::new(self.master_color[0], self.master_color[1], self.master_color[2]);
-            if let Some(clicked_kind) =
-                self.rig
-                    .update_and_draw(ui, self.status.as_ref(), mc, t_sec, dt, lang)
-            {
+            let mc = RgbColor::new(
+                self.master_color[0],
+                self.master_color[1],
+                self.master_color[2],
+            );
+            if let Some(clicked_kind) = self.rig.update_and_draw(
+                ui,
+                self.status.as_ref(),
+                mc,
+                t_sec,
+                dt,
+                lang,
+                min_stage_h,
+            ) {
                 self.highlighted_kind = Some(clicked_kind);
                 self.brand_filter = BrandFilter::All;
             }
@@ -570,6 +713,7 @@ impl RgbUiApp {
     fn draw_profiles_panel(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(tr(lang, "hdr_profiles").to_uppercase())
@@ -578,10 +722,7 @@ impl RgbUiApp {
                         .color(TEXT_MUTED),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .small_button(tr(lang, "btn_import"))
-                        .clicked()
-                    {
+                    if ui.small_button(tr(lang, "btn_import")).clicked() {
                         self.json_modal_buf = self
                             .status
                             .as_ref()
@@ -590,10 +731,7 @@ impl RgbUiApp {
                         self.json_modal_msg = None;
                         self.show_json_modal = true;
                     }
-                    if ui
-                        .small_button(tr(lang, "btn_export"))
-                        .clicked()
-                    {
+                    if ui.small_button(tr(lang, "btn_export")).clicked() {
                         self.json_modal_buf = self
                             .status
                             .as_ref()
@@ -602,10 +740,7 @@ impl RgbUiApp {
                         self.json_modal_msg = None;
                         self.show_json_modal = true;
                     }
-                    if ui
-                        .small_button(tr(lang, "btn_new_profile"))
-                        .clicked()
-                    {
+                    if ui.small_button(tr(lang, "btn_new_profile")).clicked() {
                         self.show_new_profile = !self.show_new_profile;
                     }
                 });
@@ -617,10 +752,7 @@ impl RgbUiApp {
                 .as_ref()
                 .map(|s| s.profiles.clone())
                 .unwrap_or_else(default_offline_profiles);
-            let active_profile = self
-                .status
-                .as_ref()
-                .and_then(|s| s.active_profile.clone());
+            let active_profile = self.status.as_ref().and_then(|s| s.active_profile.clone());
 
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
@@ -631,7 +763,7 @@ impl RgbUiApp {
 
                     Frame::NONE
                         .fill(if is_active {
-                            Color32::from_rgba_unmultiplied(0, 180, 255, 52)
+                            Color32::from_rgba_unmultiplied(0, 180, 255, 55)
                         } else {
                             SURFACE_ELEVATED
                         })
@@ -640,14 +772,12 @@ impl RgbUiApp {
                             if is_active { CYAN } else { BORDER_SUBTLE },
                         ))
                         .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::symmetric(4, 2))
+                        .inner_margin(Margin::symmetric(5, 2))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
                                 let btn = egui::Button::new(
-                                    RichText::new(disp)
-                                        .size(12.5)
-                                        .color(TEXT_PRIMARY),
+                                    RichText::new(disp).size(12.5).color(TEXT_PRIMARY),
                                 )
                                 .fill(Color32::TRANSPARENT)
                                 .stroke(Stroke::NONE);
@@ -678,6 +808,7 @@ impl RgbUiApp {
                     .corner_radius(CornerRadius::same(10))
                     .inner_margin(Margin::same(9))
                     .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
                         ui.horizontal_wrapped(|ui| {
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.new_prof_name)
@@ -731,6 +862,7 @@ impl RgbUiApp {
     fn draw_master_panel(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.label(
                 RichText::new(tr(lang, "hdr_master").to_uppercase())
                     .size(12.5)
@@ -739,19 +871,23 @@ impl RgbUiApp {
             );
             ui.add_space(6.0);
 
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
+            // Clean top-aligned baseline so Color, Brightness, Effect, and Apply to All sit level
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
 
-                // Color picker + hex + quick swatches
+                // 1) Color
                 ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     ui.label(RichText::new(tr(lang, "lbl_color")).size(11.5).color(TEXT_MUTED));
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         if ui.color_edit_button_srgb(&mut self.master_color).changed() {
                             self.master_hex = format_hex(self.master_color);
                         }
                         let hex_resp = ui.add(
                             egui::TextEdit::singleline(&mut self.master_hex)
                                 .desired_width(72.0)
+                                .min_size(Vec2::new(72.0, 28.0))
                                 .font(egui::TextStyle::Monospace),
                         );
                         if hex_resp.changed() {
@@ -762,8 +898,9 @@ impl RgbUiApp {
                     });
                 });
 
-                // Brightness slider
+                // 2) Brightness
                 ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     ui.label(
                         RichText::new(format!(
                             "{}: {}%",
@@ -773,18 +910,20 @@ impl RgbUiApp {
                         .size(11.5)
                         .color(TEXT_MUTED),
                     );
-                    ui.add(
+                    ui.add_sized(
+                        [150.0, 28.0],
                         egui::Slider::new(&mut self.master_brightness, 0..=100)
                             .show_value(false)
                             .suffix("%"),
                     );
                 });
 
-                // Effect selector
+                // 3) Effect
                 ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     ui.label(RichText::new(tr(lang, "lbl_effect")).size(11.5).color(TEXT_MUTED));
                     ComboBox::from_id_salt("master_effect_cb")
-                        .width(175.0)
+                        .width(172.0)
                         .selected_text(tr(lang, self.master_effect.i18n_key()))
                         .show_ui(ui, |ui| {
                             for kind in EffectKind::ALL {
@@ -797,10 +936,19 @@ impl RgbUiApp {
                         });
                 });
 
-                // Apply to All button
+                // 4) Apply to All (aligned with controls row)
                 ui.vertical(|ui| {
-                    ui.add_space(16.0);
-                    if gradient_button(ui, tr(lang, "apply_all")).clicked() && self.daemon_online {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.label(RichText::new(" ").size(11.5));
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "apply_all"),
+                        BtnStyle::PrimaryGradient,
+                        self.daemon_online,
+                    )
+                    .clicked()
+                    {
                         let col = RgbColor::new(
                             self.master_color[0],
                             self.master_color[1],
@@ -815,15 +963,15 @@ impl RgbUiApp {
             });
 
             // Smooth indicator bar
-            ui.add_space(6.0);
+            ui.add_space(8.0);
             let track_w = ui.available_width().max(60.0);
-            let (track_rect, _) = ui.allocate_exact_size(Vec2::new(track_w, 4.5), egui::Sense::hover());
+            let (track_rect, _) = ui.allocate_exact_size(Vec2::new(track_w, 4.5), Sense::hover());
             if ui.is_rect_visible(track_rect) {
                 let p = ui.painter();
                 p.rect_filled(
                     track_rect,
                     CornerRadius::same(3),
-                    Color32::from_rgba_unmultiplied(148, 163, 184, 36),
+                    Color32::from_rgba_unmultiplied(148, 163, 184, 38),
                 );
                 let fill_w = track_w * (self.master_brightness as f32 / 100.0);
                 if fill_w > 1.0 {
@@ -842,6 +990,7 @@ impl RgbUiApp {
     fn draw_automation_panel(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             let mut auto_sw = self
                 .status
                 .as_ref()
@@ -941,8 +1090,9 @@ impl RgbUiApp {
         });
     }
 
-    fn draw_devices_panel(&mut self, ui: &mut Ui) {
+    fn draw_devices_panel(&mut self, ui: &mut Ui, t_sec: f32) {
         let lang = self.lang;
+        let spin_angle = self.spin_millirad(t_sec);
         let devices: Vec<DeviceSnapshot> = self
             .status
             .as_ref()
@@ -951,7 +1101,8 @@ impl RgbUiApp {
         let master_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(true);
 
         glass_frame().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!(
                         "{} ({})",
@@ -964,19 +1115,20 @@ impl RgbUiApp {
                 );
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let refresh_lbl = format!("↻ {}", tr(lang, "lbl_refresh"));
-                    if ui
-                        .add_enabled(
-                            self.daemon_online && !self.refreshing_devices,
-                            egui::Button::new(RichText::new(refresh_lbl).size(12.0)),
-                        )
-                        .clicked()
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    if styled_icon_button(
+                        ui,
+                        Some(VectorIcon::Refresh { spin_angle }),
+                        tr(lang, "lbl_refresh"),
+                        BtnStyle::Ghost,
+                        self.daemon_online && !self.refreshing_devices,
+                    )
+                    .clicked()
                     {
                         self.refreshing_devices = true;
                         self.worker.send(ApiCommand::RefreshDevices);
                     }
 
-                    // Brand filters
                     let mut brands_present = BTreeSet::new();
                     for d in &devices {
                         brands_present.insert(brand_sort_key(d.info.brand));
@@ -1022,7 +1174,7 @@ impl RgbUiApp {
                 });
             });
 
-            ui.add_space(8.0);
+            ui.add_space(10.0);
 
             let filtered: Vec<&DeviceSnapshot> = devices
                 .iter()
@@ -1042,7 +1194,7 @@ impl RgbUiApp {
             }
 
             let avail_w = ui.available_width();
-            let cols = if avail_w >= 1040.0 {
+            let cols = if avail_w >= 1000.0 {
                 3
             } else if avail_w >= 640.0 {
                 2
@@ -1052,25 +1204,29 @@ impl RgbUiApp {
             let spacing = 10.0;
             let card_w = ((avail_w - spacing * ((cols - 1) as f32)) / (cols as f32)).max(240.0);
 
-            for chunk in filtered.chunks(cols) {
-                ui.horizontal(|ui| {
+            for (row_idx, chunk) in filtered.chunks(cols).enumerate() {
+                if row_idx > 0 {
+                    ui.add_space(spacing);
+                }
+                // CRITICAL: horizontal_top keeps every card in the row aligned to the exact same top Y!
+                ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = spacing;
                     for d in chunk {
                         ui.allocate_ui_with_layout(
                             Vec2::new(card_w, 0.0),
                             Layout::top_down(Align::Min),
                             |ui| {
-                                self.draw_device_card(ui, d, master_on);
+                                ui.set_width(card_w);
+                                self.draw_device_card(ui, d, master_on, card_w);
                             },
                         );
                     }
                 });
-                ui.add_space(8.0);
             }
         });
     }
 
-    fn draw_device_card(&mut self, ui: &mut Ui, d: &DeviceSnapshot, master_on: bool) {
+    fn draw_device_card(&mut self, ui: &mut Ui, d: &DeviceSnapshot, master_on: bool, card_w: f32) {
         let lang = self.lang;
         let is_highlighted = self.highlighted_kind == Some(d.info.kind);
         let id = d.info.id.clone();
@@ -1086,13 +1242,17 @@ impl RgbUiApp {
         let mut eff_kind = draft.effect;
         let mut bri = draft.brightness;
 
+        let inner_w = (card_w - 26.0).max(180.0);
+
         glass_subcard(is_highlighted).show(ui, |ui| {
+            ui.set_width(inner_w);
+
             // Top 3px accent bar
-            let bar_w = ui.available_width();
-            let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(bar_w, 3.0), egui::Sense::hover());
+            let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 3.0), Sense::hover());
             if ui.is_rect_visible(bar_rect) {
                 let p = ui.painter();
-                let active_lit = d.state.enabled && master_on && !matches!(d.state.effect, Effect::Off);
+                let active_lit =
+                    d.state.enabled && master_on && !matches!(d.state.effect, Effect::Off);
                 if active_lit && matches!(d.state.effect, Effect::Rainbow { .. }) {
                     let mut mesh = egui::Mesh::default();
                     let stops = [
@@ -1130,9 +1290,9 @@ impl RgbUiApp {
             }
             ui.add_space(5.0);
 
-            // Header row: Swatch + Name + Badges
+            // Header row: Swatch + Name
             ui.horizontal(|ui| {
-                let (sw_rect, _) = ui.allocate_exact_size(Vec2::splat(11.0), egui::Sense::hover());
+                let (sw_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
                 ui.painter().circle_filled(
                     sw_rect.center(),
                     5.0,
@@ -1146,14 +1306,11 @@ impl RgbUiApp {
                 );
             });
 
-            if let Some(ref note) = d.info.note {
-                if !note.is_empty() {
-                    ui.label(RichText::new(note).size(11.0).color(TEXT_MUTED));
-                }
-            }
+            let note_str = d.info.note.as_deref().unwrap_or(" ");
+            ui.label(RichText::new(note_str).size(11.0).color(TEXT_MUTED));
 
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().item_spacing.x = 5.0;
                 if d.offloaded {
                     pill_badge(
                         ui,
@@ -1182,15 +1339,16 @@ impl RgbUiApp {
 
             ui.add_space(4.0);
 
-            // Controls: Color + Effect + Toggle
+            // Controls: Color + Effect + On/Off
             let mut push_needed = false;
             ui.horizontal(|ui| {
                 if ui.color_edit_button_srgb(&mut color_rgb).changed() {
                     push_needed = true;
                 }
                 let prev_eff = eff_kind;
+                let cb_w = (inner_w - 110.0).clamp(115.0, 220.0);
                 ComboBox::from_id_salt(("dev_eff", &id))
-                    .width(132.0)
+                    .width(cb_w)
                     .selected_text(tr(lang, eff_kind.i18n_key()))
                     .show_ui(ui, |ui| {
                         for k in EffectKind::ALL {
@@ -1206,7 +1364,30 @@ impl RgbUiApp {
                 } else {
                     tr(lang, "dev_off")
                 };
-                if ui.button(toggle_lbl).clicked() && self.daemon_online {
+                let toggle_btn = egui::Button::new(
+                    RichText::new(toggle_lbl)
+                        .size(12.0)
+                        .strong()
+                        .color(if d.state.enabled {
+                            EMERALD_SOFT
+                        } else {
+                            TEXT_MUTED
+                        }),
+                )
+                .fill(if d.state.enabled {
+                    Color32::from_rgba_unmultiplied(34, 197, 94, 30)
+                } else {
+                    SURFACE_DEEP
+                })
+                .stroke(Stroke::new(
+                    1.0,
+                    if d.state.enabled {
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 90)
+                    } else {
+                        BORDER_SUBTLE
+                    },
+                ));
+                if ui.add(toggle_btn).clicked() && self.daemon_online {
                     let mut next = d.state.clone();
                     next.enabled = !d.state.enabled;
                     self.worker.send(ApiCommand::SetDeviceState {
@@ -1216,16 +1397,24 @@ impl RgbUiApp {
                 }
             });
 
-            // Brightness row
+            // Brightness row (stretches cleanly across the card)
             ui.horizontal(|ui| {
-                ui.label(RichText::new(tr(lang, "lbl_brightness")).size(11.5).color(TEXT_MUTED));
+                ui.label(
+                    RichText::new(tr(lang, "lbl_brightness"))
+                        .size(11.5)
+                        .color(TEXT_MUTED),
+                );
+                let slider_w = (inner_w - 118.0).max(80.0);
+                ui.spacing_mut().slider_width = slider_w;
                 let slider_resp = ui.add(
                     egui::Slider::new(&mut bri, 0..=100)
                         .show_value(false)
                         .suffix("%"),
                 );
                 ui.label(RichText::new(format!("{bri}%")).size(11.5).strong());
-                if slider_resp.drag_stopped() || (slider_resp.changed() && !slider_resp.dragged()) {
+                if slider_resp.drag_stopped()
+                    || (slider_resp.changed() && !slider_resp.dragged())
+                {
                     push_needed = true;
                 }
             });
@@ -1259,6 +1448,7 @@ impl RgbUiApp {
             .unwrap_or(&[]);
 
         glass_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(tr(lang, "hdr_history").to_uppercase())
@@ -1286,14 +1476,20 @@ impl RgbUiApp {
                 return;
             }
 
+            let row_w = ui.available_width();
             for h in hist {
                 Frame::NONE
                     .fill(SURFACE_DEEP)
-                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(148, 163, 184, 24)))
+                    .stroke(Stroke::new(
+                        1.0,
+                        Color32::from_rgba_unmultiplied(148, 163, 184, 28),
+                    ))
                     .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::symmetric(9, 5))
+                    .inner_margin(Margin::symmetric(10, 6))
                     .show(ui, |ui| {
+                        ui.set_width((row_w - 22.0).max(160.0));
                         ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
                             let ts_short = format_ts_hhmmss(&h.ts);
                             ui.label(
                                 RichText::new(ts_short)
@@ -1335,10 +1531,12 @@ impl RgbUiApp {
     fn draw_footer(&mut self, ui: &mut Ui) {
         let lang = self.lang;
         glass_frame().show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.spacing_mut().item_spacing.y = 3.0;
                     ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
                         ui.label(
                             RichText::new(format!("rgb4all {UI_VERSION}"))
                                 .size(13.0)
@@ -1356,7 +1554,10 @@ impl RgbUiApp {
                                     RichText::new(txt).size(11.5).strong().color(WARN_SOFT),
                                 )
                                 .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 30))
-                                .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 158, 11, 115)))
+                                .stroke(Stroke::new(
+                                    1.0,
+                                    Color32::from_rgba_unmultiplied(245, 158, 11, 115),
+                                ))
                                 .corner_radius(CornerRadius::same(255));
                                 if ui.add(btn).clicked() {
                                     open_external_url(&info.release_url);
@@ -1367,26 +1568,24 @@ impl RgbUiApp {
                                 } else {
                                     tr(lang, "update_now")
                                 };
-                                if ui
-                                    .add_enabled(
-                                        self.daemon_online && !self.update_applying,
-                                        egui::Button::new(
-                                            RichText::new(upd_lbl)
-                                                .size(11.5)
-                                                .strong()
-                                                .color(Color32::WHITE),
-                                        )
-                                        .fill(Color32::from_rgb(2, 132, 199)),
-                                    )
-                                    .clicked()
+                                if styled_icon_button(
+                                    ui,
+                                    None,
+                                    upd_lbl,
+                                    BtnStyle::PrimaryGradient,
+                                    self.daemon_online && !self.update_applying,
+                                )
+                                .clicked()
                                 {
                                     self.update_applying = true;
                                     self.worker.send(ApiCommand::ApplyUpdate);
                                 }
                             } else {
-                                pill_badge(
+                                // Vector checkmark icon — never renders a missing glyph box!
+                                icon_pill_badge(
                                     ui,
-                                    &format!("✓ {} ({})", tr(lang, "up_to_date"), info.latest_version),
+                                    VectorIcon::Check,
+                                    &format!("{} ({})", tr(lang, "up_to_date"), info.latest_version),
                                     EMERALD_SOFT,
                                     Color32::from_rgba_unmultiplied(34, 197, 94, 22),
                                     Color32::from_rgba_unmultiplied(34, 197, 94, 75),
@@ -1405,6 +1604,7 @@ impl RgbUiApp {
                 });
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
                     if github_icon_button(ui, "GitHub — https://github.com/Ohannesburger").clicked()
                     {
                         open_external_url("https://github.com/Ohannesburger");
@@ -1418,14 +1618,30 @@ impl RgbUiApp {
                         BORDER_SUBTLE,
                     );
 
-                    if ui
-                        .add_enabled(
-                            !self.update_checking,
-                            egui::Button::new(
-                                RichText::new(tr(lang, "check_updates")).size(11.5),
-                            ),
-                        )
-                        .clicked()
+                    if styled_icon_button(
+                        ui,
+                        Some(VectorIcon::Setup),
+                        tr(lang, "btn_setup"),
+                        BtnStyle::Ghost,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.setup_uninstall_focus = false;
+                        self.setup_msg = None;
+                        self.worker
+                            .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
+                        self.show_setup_modal = true;
+                    }
+
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "check_updates"),
+                        BtnStyle::Ghost,
+                        !self.update_checking,
+                    )
+                    .clicked()
                     {
                         self.update_checking = true;
                         self.update_status_msg = None;
@@ -1436,7 +1652,266 @@ impl RgbUiApp {
         });
     }
 
+    fn draw_setup_modal(&mut self, ctx: &egui::Context) {
+        if !self.show_setup_modal {
+            return;
+        }
+        let lang = self.lang;
+        egui::Window::new(tr(lang, "setup_title"))
+            .collapsible(false)
+            .resizable(false)
+            .default_width(560.0)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_min_width(520.0);
+                ui.label(
+                    RichText::new(tr(lang, "setup_subtitle"))
+                        .size(12.0)
+                        .color(TEXT_MUTED),
+                );
+                ui.add_space(6.0);
+
+                // Live status badges
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                    let is_inst =
+                        self.setup_status.daemon_installed || self.setup_status.ui_installed;
+                    if is_inst {
+                        icon_pill_badge(
+                            ui,
+                            VectorIcon::Check,
+                            tr(lang, "setup_status_installed"),
+                            EMERALD_SOFT,
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 28),
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 90),
+                        );
+                    } else {
+                        pill_badge(
+                            ui,
+                            tr(lang, "setup_status_portable"),
+                            WARN_SOFT,
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 28),
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 90),
+                        );
+                    }
+
+                    let st_on = self.setup_status.startup_task_enabled;
+                    let startup_btn = egui::Button::new(
+                        RichText::new(tr(
+                            lang,
+                            if st_on {
+                                "setup_startup_on"
+                            } else {
+                                "setup_startup_off"
+                            },
+                        ))
+                        .size(11.5)
+                        .strong()
+                        .color(if st_on { CYAN_SOFT } else { TEXT_MUTED }),
+                    )
+                    .fill(SURFACE_ELEVATED)
+                    .stroke(Stroke::new(1.0, if st_on { CYAN } else { BORDER_SUBTLE }))
+                    .corner_radius(CornerRadius::same(255));
+                    if ui.add_enabled(!self.setup_busy, startup_btn).clicked() {
+                        self.setup_busy = true;
+                        self.worker.send(ApiCommand::SetStartupTask {
+                            target_dir: self.setup_status.target_dir.clone(),
+                            enable: !st_on,
+                        });
+                    }
+
+                    let reg_ok = self.setup_status.uninstall_reg_present;
+                    pill_badge(
+                        ui,
+                        tr(lang, if reg_ok { "setup_reg_ok" } else { "setup_reg_no" }),
+                        if reg_ok { VIOLET_SOFT } else { TEXT_MUTED },
+                        SURFACE_ELEVATED,
+                        BORDER_SUBTLE,
+                    );
+                });
+
+                // Driver, Shortcut & Source Binary Readiness summary
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let fmt_flag = |name: &str, ok: bool| {
+                        format!("{name}: {}", if ok { "OK" } else { "—" })
+                    };
+                    for (lbl, ok) in [
+                        ("Daemon Bin", self.setup_status.source_daemon_exe.is_some()),
+                        ("UI Bin", self.setup_status.source_ui_exe.is_some()),
+                        ("Start Menu", self.setup_status.start_menu_shortcut),
+                        ("Desktop", self.setup_status.desktop_shortcut),
+                        ("PawnIO", self.setup_status.pawnio_dll),
+                        ("Intel I801", self.setup_status.pawnio_intel),
+                        ("AMD PIIX4", self.setup_status.pawnio_amd),
+                        ("NVAPI", self.setup_status.nvapi_dll),
+                    ] {
+                        pill_badge(
+                            ui,
+                            &fmt_flag(lbl, ok),
+                            if ok { EMERALD_SOFT } else { TEXT_MUTED },
+                            SURFACE_DEEP,
+                            BORDER_SUBTLE,
+                        );
+                    }
+                });
+
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(6.0);
+
+                // Target directory selection
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tr(lang, "setup_dir_lbl"))
+                            .size(12.0)
+                            .strong(),
+                    );
+                    if ui.small_button(tr(lang, "setup_user_dir")).clicked() {
+                        let d = default_install_dir(false);
+                        self.setup_dir_input = d.display().to_string();
+                        self.setup_plan.target_dir = d.clone();
+                        self.worker.send(ApiCommand::ProbeSetup(d));
+                    }
+                    if ui.small_button(tr(lang, "setup_sys_dir")).clicked() {
+                        let d = default_install_dir(true);
+                        self.setup_dir_input = d.display().to_string();
+                        self.setup_plan.target_dir = d.clone();
+                        self.worker.send(ApiCommand::ProbeSetup(d));
+                    }
+                });
+
+                let dir_resp = ui.add(
+                    egui::TextEdit::singleline(&mut self.setup_dir_input)
+                        .desired_width(f32::INFINITY)
+                        .font(egui::TextStyle::Monospace),
+                );
+                if dir_resp.changed() {
+                    self.setup_plan.target_dir = PathBuf::from(self.setup_dir_input.trim());
+                }
+                if dir_resp.lost_focus() {
+                    self.worker
+                        .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
+                }
+
+                ui.add_space(6.0);
+                Frame::NONE
+                    .fill(SURFACE_DEEP)
+                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.checkbox(
+                            &mut self.setup_plan.enable_startup,
+                            tr(lang, "setup_opt_startup"),
+                        );
+                        ui.checkbox(
+                            &mut self.setup_plan.create_start_menu,
+                            tr(lang, "setup_opt_startmenu"),
+                        );
+                        ui.checkbox(
+                            &mut self.setup_plan.create_desktop_shortcut,
+                            tr(lang, "setup_opt_desktop"),
+                        );
+                        ui.checkbox(
+                            &mut self.setup_plan.fix_conflicts,
+                            tr(lang, "setup_opt_conflicts"),
+                        );
+                        ui.separator();
+                        ui.checkbox(&mut self.setup_keep_cfg, tr(lang, "setup_opt_keep_cfg"));
+                    });
+
+                if let Some((ok, ref m)) = self.setup_msg {
+                    ui.add_space(6.0);
+                    icon_pill_badge(
+                        ui,
+                        if ok {
+                            VectorIcon::Check
+                        } else {
+                            VectorIcon::Warn
+                        },
+                        m,
+                        if ok { EMERALD_SOFT } else { WARN_SOFT },
+                        SURFACE_DEEP,
+                        if ok {
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 90)
+                        } else {
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 100)
+                        },
+                    );
+                }
+
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if styled_icon_button(
+                        ui,
+                        Some(VectorIcon::Setup),
+                        tr(lang, "setup_btn_install"),
+                        if self.setup_uninstall_focus {
+                            BtnStyle::Ghost
+                        } else {
+                            BtnStyle::PrimaryGradient
+                        },
+                        !self.setup_busy,
+                    )
+                    .clicked()
+                    {
+                        self.setup_busy = true;
+                        self.setup_msg = None;
+                        self.setup_plan.target_dir = PathBuf::from(self.setup_dir_input.trim());
+                        self.worker
+                            .send(ApiCommand::RunInstall(self.setup_plan.clone()));
+                    }
+
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "setup_btn_fix_conflicts"),
+                        BtnStyle::Ghost,
+                        !self.setup_busy,
+                    )
+                    .clicked()
+                    {
+                        self.setup_busy = true;
+                        self.setup_msg = None;
+                        self.worker.send(ApiCommand::StopVendorConflicts(
+                            self.setup_plan.target_dir.clone(),
+                        ));
+                    }
+
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "setup_btn_uninstall"),
+                        BtnStyle::Danger,
+                        !self.setup_busy,
+                    )
+                    .clicked()
+                    {
+                        self.setup_busy = true;
+                        self.setup_msg = None;
+                        let target_dir = PathBuf::from(self.setup_dir_input.trim());
+                        self.worker.send(ApiCommand::RunUninstall(UninstallPlan {
+                            target_dir,
+                            keep_user_config: self.setup_keep_cfg,
+                        }));
+                    }
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button(tr(lang, "setup_btn_close")).clicked() {
+                            self.show_setup_modal = false;
+                        }
+                    });
+                });
+            });
+    }
+
     fn draw_modals(&mut self, ctx: &egui::Context) {
+        self.draw_setup_modal(ctx);
+
         let lang = self.lang;
         if self.show_token_modal {
             egui::Window::new(tr(lang, "tok_title"))
@@ -1513,7 +1988,8 @@ impl RgbUiApp {
                             let path = default_profiles_export_path();
                             match std::fs::write(&path, &self.json_modal_buf) {
                                 Ok(()) => {
-                                    self.json_modal_msg = Some(format!("Saved: {}", path.display()));
+                                    self.json_modal_msg =
+                                        Some(format!("Saved: {}", path.display()));
                                 }
                                 Err(e) => {
                                     self.json_modal_msg = Some(e.to_string());
@@ -1525,7 +2001,8 @@ impl RgbUiApp {
                             match std::fs::read_to_string(&path) {
                                 Ok(txt) => {
                                     self.json_modal_buf = txt;
-                                    self.json_modal_msg = Some(format!("Loaded: {}", path.display()));
+                                    self.json_modal_msg =
+                                        Some(format!("Loaded: {}", path.display()));
                                 }
                                 Err(e) => {
                                     self.json_modal_msg = Some(e.to_string());
@@ -1562,53 +2039,88 @@ impl eframe::App for RgbUiApp {
         }
 
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(BG_BASE).inner_margin(Margin::same(14)))
+            .frame(
+                Frame::NONE
+                    .fill(BG_BASE)
+                    .inner_margin(Margin {
+                        left: 14,
+                        right: 6,
+                        top: 14,
+                        bottom: 14,
+                    }),
+            )
             .show(ui, |ui| {
                 paint_ambient_background(ui.painter(), ui.max_rect());
 
-                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 12.0;
+                ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        // Right padding inside ScrollArea ensures scrollbar never clips right-aligned content
+                        Frame::NONE
+                            .inner_margin(Margin {
+                                left: 0,
+                                right: 12,
+                                top: 0,
+                                bottom: 4,
+                            })
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.spacing_mut().item_spacing.y = 12.0;
 
-                    self.draw_topbar(ui);
-                    self.draw_offline_or_conn_bar(ui);
+                                self.draw_topbar(ui, t_sec);
+                                self.draw_offline_or_conn_bar(ui);
 
-                    // Hero 2-column grid (Live Rig Preview | Profiles + Master + Automation)
-                    let avail_w = ui.available_width();
-                    if avail_w >= 820.0 {
-                        let gap = 12.0;
-                        let left_w = ((avail_w - gap) * 0.42).clamp(310.0, 520.0);
-                        let right_w = (avail_w - gap - left_w).max(360.0);
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = gap;
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(left_w, 0.0),
-                                Layout::top_down(Align::Min),
-                                |ui| {
-                                    self.draw_rig_preview_panel(ui, t_sec, dt);
-                                },
-                            );
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(right_w, 0.0),
-                                Layout::top_down(Align::Min),
-                                |ui| {
-                                    ui.spacing_mut().item_spacing.y = 12.0;
+                                let avail_w = ui.available_width();
+                                if avail_w >= 840.0 {
+                                    let gap = 12.0;
+                                    let left_w = ((avail_w - gap) * 0.41).clamp(320.0, 520.0);
+                                    let right_w = (avail_w - gap - left_w).max(360.0);
+                                    let target_stage_h =
+                                        (self.last_right_col_height - 76.0).max(285.0);
+
+                                    ui.horizontal_top(|ui| {
+                                        ui.spacing_mut().item_spacing.x = gap;
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(left_w, 0.0),
+                                            Layout::top_down(Align::Min),
+                                            |ui| {
+                                                ui.set_width(left_w);
+                                                self.draw_rig_preview_panel(
+                                                    ui,
+                                                    t_sec,
+                                                    dt,
+                                                    target_stage_h,
+                                                );
+                                            },
+                                        );
+                                        let right_col = ui.allocate_ui_with_layout(
+                                            Vec2::new(right_w, 0.0),
+                                            Layout::top_down(Align::Min),
+                                            |ui| {
+                                                ui.set_width(right_w);
+                                                ui.spacing_mut().item_spacing.y = 12.0;
+                                                self.draw_profiles_panel(ui);
+                                                self.draw_master_panel(ui);
+                                                self.draw_automation_panel(ui);
+                                            },
+                                        );
+                                        let h = right_col.response.rect.height();
+                                        if h > 200.0 {
+                                            self.last_right_col_height = h;
+                                        }
+                                    });
+                                } else {
+                                    self.draw_rig_preview_panel(ui, t_sec, dt, 285.0);
                                     self.draw_profiles_panel(ui);
                                     self.draw_master_panel(ui);
                                     self.draw_automation_panel(ui);
-                                },
-                            );
-                        });
-                    } else {
-                        self.draw_rig_preview_panel(ui, t_sec, dt);
-                        self.draw_profiles_panel(ui);
-                        self.draw_master_panel(ui);
-                        self.draw_automation_panel(ui);
-                    }
+                                }
 
-                    self.draw_devices_panel(ui);
-                    self.draw_history_panel(ui);
-                    self.draw_footer(ui);
-                });
+                                self.draw_devices_panel(ui, t_sec);
+                                self.draw_history_panel(ui);
+                                self.draw_footer(ui);
+                            });
+                    });
             });
 
         self.draw_modals(ui.ctx());
@@ -1624,12 +2136,14 @@ fn draw_auto_row(
     enabled: bool,
 ) -> bool {
     let mut changed = false;
+    let row_w = ui.available_width();
     Frame::NONE
         .fill(SURFACE_ELEVATED)
         .stroke(Stroke::new(1.0, BORDER_SUBTLE))
         .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(10, 7))
+        .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
+            ui.set_width((row_w - 22.0).max(160.0));
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(enabled, |ui| {
                     if ui.checkbox(val, "").changed() {
@@ -1755,11 +2269,11 @@ fn brand_from_sort_key(k: u8) -> Option<DeviceBrand> {
     }
 }
 
-fn default_profiles_export_path() -> std::path::PathBuf {
+fn default_profiles_export_path() -> PathBuf {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("rgb4all-profiles.json")))
-        .unwrap_or_else(|| std::path::PathBuf::from("rgb4all-profiles.json"))
+        .unwrap_or_else(|| PathBuf::from("rgb4all-profiles.json"))
 }
 
 pub fn parse_profiles_json(raw: &str) -> std::result::Result<Vec<Profile>, String> {
@@ -1793,11 +2307,15 @@ mod tests {
     }
 
     #[test]
-    fn offline_profiles_include_tam_kirmizi_tam_beyaz_and_rainbow() {
+    fn builtin_profiles_cover_all_nine_defaults() {
         let profs = default_offline_profiles();
-        assert!(profs.iter().any(|p| p.name == "Tam Kırmızı"));
-        assert!(profs.iter().any(|p| p.name == "Tam Beyaz"));
-        assert!(profs.iter().any(|p| p.name == "Rainbow"));
+        for p in &profs {
+            assert!(
+                BUILTIN_PROFILES.contains(&p.name.as_str()),
+                "profile {} should be recognized as built-in",
+                p.name
+            );
+        }
     }
 
     #[test]

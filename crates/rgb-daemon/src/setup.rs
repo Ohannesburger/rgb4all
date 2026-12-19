@@ -76,6 +76,7 @@ pub struct SetupOptions {
     pub startup_off: bool,
     pub fix_conflicts: bool,
     pub wizard: bool,
+    pub gui: bool,
     pub system_wide: bool,
     pub custom_dir: Option<PathBuf>,
 }
@@ -92,6 +93,7 @@ impl SetupOptions {
                 "--startup-off" => opts.startup_off = true,
                 "--fix-conflicts" => opts.fix_conflicts = true,
                 "--wizard" => opts.wizard = true,
+                "--gui" => opts.gui = true,
                 "--system" | "--program-files" => opts.system_wide = true,
                 "--dir" => {
                     if let Some(next) = args.get(i + 1) {
@@ -108,6 +110,7 @@ impl SetupOptions {
             && !opts.startup_on
             && !opts.startup_off
             && !opts.fix_conflicts
+            && !opts.gui
         {
             opts.wizard = true;
         }
@@ -123,6 +126,11 @@ impl SetupOptions {
 
 pub fn run_setup_cli(args: &[String]) -> Result<()> {
     let opts = SetupOptions::parse(args);
+    if opts.gui {
+        if try_launch_gui_setup(opts.uninstall) {
+            return Ok(());
+        }
+    }
     if opts.wizard {
         return run_wizard(&opts);
     }
@@ -260,6 +268,13 @@ pub fn install_to(target_dir: &Path) -> Result<()> {
             std::fs::copy(&cur, &dst_exe)?;
         }
 
+        // Also copy companion native desktop UI (rgb4all-ui.exe) when present beside rgb4all.exe
+        let ui_src = src_dir.join("rgb4all-ui.exe");
+        let dst_ui = target_dir.join("rgb4all-ui.exe");
+        if ui_src.is_file() && ui_src != dst_ui {
+            let _ = std::fs::copy(&ui_src, &dst_ui);
+        }
+
         // Copy config.example.toml and preserve existing config.toml
         let cfg_ex_src = src_dir.join("config.example.toml");
         if cfg_ex_src.is_file() {
@@ -285,6 +300,7 @@ pub fn install_to(target_dir: &Path) -> Result<()> {
         }
 
         let _ = create_start_menu_shortcut(&dst_exe);
+        let _ = register_windows_uninstaller(target_dir, &dst_exe, dst_ui.is_file());
         println!("Installed rgb4all to: {}", dst_exe.display());
 
         let pawn = check_pawnio_status();
@@ -305,6 +321,7 @@ pub fn uninstall_from(target_dir: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         remove_start_menu_shortcut();
+        remove_windows_uninstaller();
         stop_running_rgb4all();
         std::thread::sleep(std::time::Duration::from_millis(350));
 
@@ -484,14 +501,78 @@ fn create_start_menu_shortcut(exe_path: &Path) -> Result<()> {
 #[cfg(windows)]
 fn remove_start_menu_shortcut() {
     if let Ok(appdata) = std::env::var("APPDATA") {
-        let lnk = PathBuf::from(appdata)
+        let base = PathBuf::from(appdata)
             .join("Microsoft")
             .join("Windows")
             .join("Start Menu")
-            .join("Programs")
-            .join("rgb4all.lnk");
-        let _ = std::fs::remove_file(lnk);
+            .join("Programs");
+        let _ = std::fs::remove_file(base.join("rgb4all.lnk"));
+        let _ = std::fs::remove_dir_all(base.join("rgb4all"));
     }
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        let _ = std::fs::remove_file(PathBuf::from(home).join("Desktop").join("rgb4all.lnk"));
+    }
+}
+
+#[cfg(windows)]
+const UNINSTALL_REG_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\rgb4all";
+
+#[cfg(windows)]
+fn register_windows_uninstaller(target_dir: &Path, dst_exe: &Path, has_ui: bool) -> Result<()> {
+    let dir_s = target_dir.display().to_string();
+    let ui_exe = target_dir.join("rgb4all-ui.exe");
+    let icon_exe = if has_ui { &ui_exe } else { dst_exe };
+    let icon_s = format!("{},0", icon_exe.display());
+    let uninst = if has_ui {
+        format!("\"{}\" --uninstall", ui_exe.display())
+    } else {
+        format!("\"{}\" setup --uninstall --dir \"{}\"", dst_exe.display(), dir_s)
+    };
+    let quiet = if has_ui {
+        format!("\"{}\" --uninstall-silent", ui_exe.display())
+    } else {
+        uninst.clone()
+    };
+
+    for (k, v) in [
+        ("DisplayName", "rgb4all — Multi-Vendor RGB Controller"),
+        ("DisplayVersion", env!("CARGO_PKG_VERSION")),
+        ("Publisher", "Berkan Ozkan"),
+        ("DisplayIcon", &icon_s),
+        ("InstallLocation", &dir_s),
+        ("UninstallString", &uninst),
+        ("QuietUninstallString", &quiet),
+    ] {
+        let _ = std::process::Command::new("reg")
+            .args(["add", UNINSTALL_REG_KEY, "/v", k, "/t", "REG_SZ", "/d", v, "/f"])
+            .output();
+    }
+    for (k, d) in [("NoModify", "1"), ("NoRepair", "1")] {
+        let _ = std::process::Command::new("reg")
+            .args(["add", UNINSTALL_REG_KEY, "/v", k, "/t", "REG_DWORD", "/d", d, "/f"])
+            .output();
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn remove_windows_uninstaller() {
+    let _ = std::process::Command::new("reg")
+        .args(["delete", UNINSTALL_REG_KEY, "/f"])
+        .output();
+}
+
+fn try_launch_gui_setup(uninstall: bool) -> bool {
+    let ui_name = if cfg!(windows) { "rgb4all-ui.exe" } else { "rgb4all-ui" };
+    let candidate = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join(ui_name)))
+        .filter(|p| p.is_file());
+    let Some(bin) = candidate else {
+        return false;
+    };
+    let flag = if uninstall { "--uninstall" } else { "--setup" };
+    std::process::Command::new(bin).arg(flag).spawn().is_ok()
 }
 
 fn launch_detached(exe_path: &Path) -> Result<()> {

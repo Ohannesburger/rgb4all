@@ -1,5 +1,5 @@
 use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Margin, Rect,
+    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, Frame, Margin, Pos2, Rect,
     Response, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
 
@@ -11,12 +11,13 @@ const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
 }
 
 pub const BG_BASE: Color32 = Color32::from_rgb(7, 11, 20); // #070b14
-pub const SURFACE_CARD: Color32 = rgba(17, 24, 39, 228); // #111827 glass
-pub const SURFACE_ELEVATED: Color32 = rgba(24, 34, 56, 235);
-pub const SURFACE_DEEP: Color32 = rgba(9, 14, 26, 220);
+pub const SURFACE_CARD: Color32 = rgba(17, 24, 39, 232); // #111827 glass
+pub const SURFACE_ELEVATED: Color32 = rgba(24, 34, 56, 238);
+pub const SURFACE_DEEP: Color32 = rgba(9, 14, 26, 235);
+pub const SURFACE_INPUT: Color32 = Color32::from_rgb(10, 15, 28);
 
-pub const BORDER_SUBTLE: Color32 = rgba(148, 163, 184, 44);
-pub const BORDER_HI: Color32 = rgba(56, 189, 248, 115);
+pub const BORDER_SUBTLE: Color32 = rgba(148, 163, 184, 48);
+pub const BORDER_HI: Color32 = rgba(56, 189, 248, 125);
 
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(241, 245, 249); // #f1f5f9
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(148, 163, 184); // #94a3b8
@@ -27,61 +28,83 @@ pub const VIOLET_SOFT: Color32 = Color32::from_rgb(196, 181, 253);
 pub const EMERALD: Color32 = Color32::from_rgb(34, 197, 94); // #22c55e
 pub const EMERALD_SOFT: Color32 = Color32::from_rgb(134, 239, 172);
 pub const DANGER: Color32 = Color32::from_rgb(239, 68, 68);
-pub const DANGER_BG: Color32 = rgba(153, 27, 27, 185);
+pub const DANGER_BG: Color32 = rgba(153, 27, 27, 195);
 pub const WARN_SOFT: Color32 = Color32::from_rgb(252, 211, 77);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VectorIcon {
+    Refresh { spin_angle: i32 }, // milliradians so Eq/Copy is trivial
+    Power,
+    Moon,
+    Check,
+    Warn,
+    Setup,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BtnStyle {
+    Ghost,
+    PrimaryGradient,
+    Danger,
+    SubtleCyan,
+}
+
 pub fn apply_theme(ctx: &egui::Context) {
-    install_turkish_capable_fonts(ctx);
+    install_turkish_and_symbol_fonts(ctx);
     ctx.set_theme(egui::Theme::Dark);
 
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
     style.spacing.item_spacing = Vec2::new(8.0, 8.0);
     style.spacing.button_padding = Vec2::new(11.0, 6.0);
     style.spacing.interact_size.y = 28.0;
-    style.spacing.slider_width = 145.0;
+    style.spacing.slider_width = 150.0;
+    style.spacing.slider_rail_height = 6.0;
 
     let mut v = egui::Visuals::dark();
     v.dark_mode = true;
     v.panel_fill = BG_BASE;
     v.window_fill = Color32::from_rgb(13, 20, 34);
-    v.extreme_bg_color = Color32::from_rgb(9, 14, 26);
+    v.extreme_bg_color = SURFACE_INPUT;
     v.faint_bg_color = SURFACE_ELEVATED;
     v.override_text_color = Some(TEXT_PRIMARY);
-    v.window_stroke = Stroke::new(1.0, BORDER_SUBTLE);
+    v.window_stroke = Stroke::new(1.0, BORDER_HI);
     v.window_corner_radius = CornerRadius::same(14);
     v.menu_corner_radius = CornerRadius::same(10);
+    v.slider_trailing_fill = true;
 
-    v.widgets.noninteractive.bg_fill = SURFACE_ELEVATED;
+    v.widgets.noninteractive.bg_fill = SURFACE_INPUT;
+    v.widgets.noninteractive.weak_bg_fill = SURFACE_ELEVATED;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_MUTED);
-    v.widgets.noninteractive.corner_radius = CornerRadius::same(9);
+    v.widgets.noninteractive.corner_radius = CornerRadius::same(8);
 
-    v.widgets.inactive.bg_fill = SURFACE_ELEVATED;
+    // Distinct dark bg_fill for slider rails/checkboxes/inputs; elevated weak_bg_fill for buttons
+    v.widgets.inactive.bg_fill = SURFACE_INPUT;
     v.widgets.inactive.weak_bg_fill = SURFACE_ELEVATED;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
-    v.widgets.inactive.corner_radius = CornerRadius::same(9);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, rgba(148, 163, 184, 70));
+    v.widgets.inactive.fg_stroke = Stroke::new(1.2, TEXT_PRIMARY);
+    v.widgets.inactive.corner_radius = CornerRadius::same(8);
 
-    v.widgets.hovered.bg_fill = Color32::from_rgb(31, 44, 71);
+    v.widgets.hovered.bg_fill = Color32::from_rgb(20, 32, 56);
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(31, 44, 71);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, BORDER_HI);
-    v.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT_PRIMARY);
-    v.widgets.hovered.corner_radius = CornerRadius::same(9);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.2, BORDER_HI);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.3, Color32::WHITE);
+    v.widgets.hovered.corner_radius = CornerRadius::same(8);
 
     v.widgets.active.bg_fill = Color32::from_rgb(14, 65, 108);
     v.widgets.active.weak_bg_fill = Color32::from_rgb(14, 65, 108);
-    v.widgets.active.bg_stroke = Stroke::new(1.2, CYAN);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
-    v.widgets.active.corner_radius = CornerRadius::same(9);
+    v.widgets.active.bg_stroke = Stroke::new(1.4, CYAN);
+    v.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
+    v.widgets.active.corner_radius = CornerRadius::same(8);
 
-    v.selection.bg_fill = Color32::from_rgba_unmultiplied(0, 180, 255, 70);
-    v.selection.stroke = Stroke::new(1.0, CYAN);
+    v.selection.bg_fill = Color32::from_rgba_unmultiplied(0, 180, 255, 110);
+    v.selection.stroke = Stroke::new(1.2, CYAN);
 
     style.visuals = v;
     ctx.set_style_of(egui::Theme::Dark, style);
 }
 
-fn install_turkish_capable_fonts(ctx: &egui::Context) {
+fn install_turkish_and_symbol_fonts(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
 
     let prop_candidates = [
@@ -97,6 +120,24 @@ fn install_turkish_capable_fonts(ctx: &egui::Context) {
                 .insert("os_sans".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
             if let Some(fam) = fonts.families.get_mut(&FontFamily::Proportional) {
                 fam.insert(0, "os_sans".into());
+            }
+            break;
+        }
+    }
+
+    // Fallback symbol font on Windows so glyphs like arrows/checks/warnings also exist in text
+    let sym_candidates = [
+        r"C:\Windows\Fonts\seguisym.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ];
+    for path in sym_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert("os_sym".into(), std::sync::Arc::new(FontData::from_owned(bytes)));
+            if let Some(fam) = fonts.families.get_mut(&FontFamily::Proportional) {
+                let pos = fam.len().min(1);
+                fam.insert(pos, "os_sym".into());
             }
             break;
         }
@@ -133,7 +174,7 @@ pub fn glass_subcard(highlighted: bool) -> Frame {
     Frame::NONE
         .fill(SURFACE_ELEVATED)
         .stroke(Stroke::new(
-            if highlighted { 1.5 } else { 1.0 },
+            if highlighted { 1.6 } else { 1.0 },
             if highlighted { CYAN } else { BORDER_SUBTLE },
         ))
         .corner_radius(CornerRadius::same(12))
@@ -141,7 +182,6 @@ pub fn glass_subcard(highlighted: bool) -> Frame {
 }
 
 pub fn paint_ambient_background(painter: &egui::Painter, rect: Rect) {
-    // Soft radial ambient glows matching web/style.css (.ambient-a & .ambient-b)
     let tl = rect.left_top() + Vec2::new(90.0, 40.0);
     for (r, a) in [(260.0, 9), (180.0, 14), (110.0, 18)] {
         painter.circle_filled(tl, r, Color32::from_rgba_unmultiplied(0, 180, 255, a));
@@ -152,92 +192,320 @@ pub fn paint_ambient_background(painter: &egui::Painter, rect: Rect) {
     }
 }
 
+pub fn paint_vector_icon(painter: &egui::Painter, center: Pos2, r: f32, icon: VectorIcon, col: Color32) {
+    match icon {
+        VectorIcon::Refresh { spin_angle } => {
+            let base = (spin_angle as f32) / 1000.0;
+            let start = base - 2.35;
+            let sweep = 4.65; // ~266 degrees
+            let steps = 16usize;
+            let mut pts = Vec::with_capacity(steps + 1);
+            for i in 0..=steps {
+                let a = start + sweep * (i as f32 / steps as f32);
+                pts.push(Pos2::new(center.x + r * a.cos(), center.y + r * a.sin()));
+            }
+            painter.add(egui::Shape::line(pts, Stroke::new(1.55, col)));
+
+            // Arrowhead at end of arc
+            let end_a = start + sweep;
+            let tip = Pos2::new(center.x + r * end_a.cos(), center.y + r * end_a.sin());
+            let tangent = end_a + std::f32::consts::FRAC_PI_2;
+            let back = tangent + std::f32::consts::PI;
+            let head_len = (r * 0.68).max(3.2);
+            let p1 = Pos2::new(
+                tip.x + head_len * (back + 0.55).cos(),
+                tip.y + head_len * (back + 0.55).sin(),
+            );
+            let p2 = Pos2::new(
+                tip.x + head_len * (back - 0.55).cos(),
+                tip.y + head_len * (back - 0.55).sin(),
+            );
+            painter.add(egui::Shape::convex_polygon(vec![tip, p1, p2], col, Stroke::NONE));
+        }
+        VectorIcon::Power => {
+            // Broken circle open at top + vertical power bar
+            let start = -1.02;
+            let end = std::f32::consts::PI + 1.02;
+            let steps = 16usize;
+            let mut pts = Vec::with_capacity(steps + 1);
+            for i in 0..=steps {
+                let a = start + (end - start) * (i as f32 / steps as f32);
+                pts.push(Pos2::new(center.x + r * a.cos(), center.y + r * a.sin()));
+            }
+            painter.add(egui::Shape::line(pts, Stroke::new(1.6, col)));
+            painter.line_segment(
+                [
+                    Pos2::new(center.x, center.y - r - 0.8),
+                    Pos2::new(center.x, center.y - 0.4),
+                ],
+                Stroke::new(1.7, col),
+            );
+        }
+        VectorIcon::Moon => {
+            // Crisp crescent moon via outer + inner arc polygon
+            let mut pts = Vec::with_capacity(24);
+            for i in 0..=12 {
+                let a = 0.65 + 4.35 * (i as f32 / 12.0);
+                pts.push(Pos2::new(center.x + r * a.cos(), center.y + r * a.sin()));
+            }
+            let c2 = Pos2::new(center.x + r * 0.42, center.y - r * 0.24);
+            let r2 = r * 0.82;
+            for i in (0..=10).rev() {
+                let a = 0.95 + 3.75 * (i as f32 / 10.0);
+                pts.push(Pos2::new(c2.x + r2 * a.cos(), c2.y + r2 * a.sin()));
+            }
+            painter.add(egui::Shape::line(
+                {
+                    let mut closed = pts;
+                    if let Some(first) = closed.first().copied() {
+                        closed.push(first);
+                    }
+                    closed
+                },
+                Stroke::new(1.4, col),
+            ));
+        }
+        VectorIcon::Check => {
+            let p1 = Pos2::new(center.x - r * 0.78, center.y + r * 0.05);
+            let p2 = Pos2::new(center.x - r * 0.18, center.y + r * 0.68);
+            let p3 = Pos2::new(center.x + r * 0.85, center.y - r * 0.62);
+            painter.add(egui::Shape::line(vec![p1, p2, p3], Stroke::new(1.85, col)));
+        }
+        VectorIcon::Warn => {
+            let top = Pos2::new(center.x, center.y - r * 0.92);
+            let br = Pos2::new(center.x + r * 0.95, center.y + r * 0.82);
+            let bl = Pos2::new(center.x - r * 0.95, center.y + r * 0.82);
+            painter.add(egui::Shape::line(
+                vec![top, br, bl, top],
+                Stroke::new(1.45, col),
+            ));
+            painter.line_segment(
+                [
+                    Pos2::new(center.x, center.y - r * 0.28),
+                    Pos2::new(center.x, center.y + r * 0.25),
+                ],
+                Stroke::new(1.5, col),
+            );
+            painter.circle_filled(Pos2::new(center.x, center.y + r * 0.56), 1.0, col);
+        }
+        VectorIcon::Setup => {
+            // Installer tray + downward arrow
+            let tray_y = center.y + r * 0.75;
+            let tray_pts = vec![
+                Pos2::new(center.x - r * 0.85, center.y + r * 0.20),
+                Pos2::new(center.x - r * 0.85, tray_y),
+                Pos2::new(center.x + r * 0.85, tray_y),
+                Pos2::new(center.x + r * 0.85, center.y + r * 0.20),
+            ];
+            painter.add(egui::Shape::line(tray_pts, Stroke::new(1.45, col)));
+            painter.line_segment(
+                [
+                    Pos2::new(center.x, center.y - r * 0.88),
+                    Pos2::new(center.x, center.y + r * 0.32),
+                ],
+                Stroke::new(1.55, col),
+            );
+            painter.add(egui::Shape::line(
+                vec![
+                    Pos2::new(center.x - r * 0.45, center.y - r * 0.12),
+                    Pos2::new(center.x, center.y + r * 0.36),
+                    Pos2::new(center.x + r * 0.45, center.y - r * 0.12),
+                ],
+                Stroke::new(1.55, col),
+            ));
+        }
+    }
+}
+
 pub fn pill_badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, border: Color32) {
     Frame::NONE
         .fill(bg)
         .stroke(Stroke::new(1.0, border))
         .corner_radius(CornerRadius::same(255))
-        .inner_margin(Margin::symmetric(9, 3))
+        .inner_margin(Margin::symmetric(9, 4))
         .show(ui, |ui| {
             ui.label(egui::RichText::new(text).size(11.5).strong().color(fg));
         });
 }
 
-/// Primary gradient pill/button (`#0284c7` -> `#6366f1`) matching `.btn-primary`.
-pub fn gradient_button(ui: &mut Ui, label: &str) -> Response {
-    let font_id = egui::FontId::proportional(13.0);
+pub fn icon_pill_badge(
+    ui: &mut Ui,
+    icon: VectorIcon,
+    text: &str,
+    fg: Color32,
+    bg: Color32,
+    border: Color32,
+) {
+    Frame::NONE
+        .fill(bg)
+        .stroke(Stroke::new(1.0, border))
+        .corner_radius(CornerRadius::same(255))
+        .inner_margin(Margin::symmetric(9, 4))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                let (ico_rect, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
+                paint_vector_icon(ui.painter(), ico_rect.center(), 4.8, icon, fg);
+                ui.label(egui::RichText::new(text).size(11.5).strong().color(fg));
+            });
+        });
+}
+
+pub fn styled_icon_button(
+    ui: &mut Ui,
+    icon: Option<VectorIcon>,
+    label: &str,
+    style: BtnStyle,
+    enabled: bool,
+) -> Response {
+    let fg = if !enabled {
+        Color32::from_rgba_unmultiplied(148, 163, 184, 110)
+    } else {
+        match style {
+            BtnStyle::PrimaryGradient => Color32::WHITE,
+            BtnStyle::Danger => Color32::from_rgb(254, 202, 202),
+            BtnStyle::SubtleCyan => CYAN_SOFT,
+            BtnStyle::Ghost => TEXT_PRIMARY,
+        }
+    };
+
+    let font_id = egui::FontId::proportional(12.5);
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_string(), font_id.clone(), Color32::WHITE);
-    let desired = Vec2::new((galley.size().x + 24.0).max(74.0), 30.0);
-    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+        .layout_no_wrap(label.to_string(), font_id.clone(), fg);
+    let icon_space = if icon.is_some() { 18.0 } else { 0.0 };
+    let desired = Vec2::new((galley.size().x + 22.0 + icon_space).max(70.0), 30.0);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(desired, sense);
 
     if ui.is_rect_visible(rect) {
+        let hovered = enabled && resp.hovered();
         let p = ui.painter();
-        let hovered = resp.hovered();
-        let left_col = if hovered {
-            Color32::from_rgb(14, 165, 233)
-        } else {
-            Color32::from_rgb(2, 132, 199)
-        };
-        let right_col = if hovered {
-            Color32::from_rgb(139, 92, 246)
-        } else {
-            Color32::from_rgb(99, 102, 241)
-        };
-        // Smooth two-stop horizontal gradient mesh
-        let mut mesh = egui::Mesh::default();
-        let r = rect.shrink(1.0);
-        let idx = mesh.vertices.len() as u32;
-        mesh.colored_vertex(r.left_top(), left_col);
-        mesh.colored_vertex(r.right_top(), right_col);
-        mesh.colored_vertex(r.right_bottom(), right_col);
-        mesh.colored_vertex(r.left_bottom(), left_col);
-        mesh.add_triangle(idx, idx + 1, idx + 2);
-        mesh.add_triangle(idx, idx + 2, idx + 3);
-        p.rect_filled(rect, CornerRadius::same(9), left_col);
-        p.add(egui::Shape::mesh(mesh));
-        p.rect_stroke(
-            rect,
-            CornerRadius::same(9),
-            Stroke::new(
-                1.0,
-                if hovered {
-                    CYAN_SOFT
+        match style {
+            BtnStyle::PrimaryGradient => {
+                let left_col = if !enabled {
+                    Color32::from_rgb(28, 48, 72)
+                } else if hovered {
+                    Color32::from_rgb(14, 165, 233)
                 } else {
-                    Color32::from_rgba_unmultiplied(125, 211, 252, 95)
-                },
-            ),
-            StrokeKind::Inside,
-        );
-        p.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            font_id,
-            Color32::WHITE,
-        );
+                    Color32::from_rgb(2, 132, 199)
+                };
+                let right_col = if !enabled {
+                    Color32::from_rgb(42, 44, 78)
+                } else if hovered {
+                    Color32::from_rgb(139, 92, 246)
+                } else {
+                    Color32::from_rgb(99, 102, 241)
+                };
+                let mut mesh = egui::Mesh::default();
+                let r = rect.shrink(1.0);
+                let idx = mesh.vertices.len() as u32;
+                mesh.colored_vertex(r.left_top(), left_col);
+                mesh.colored_vertex(r.right_top(), right_col);
+                mesh.colored_vertex(r.right_bottom(), right_col);
+                mesh.colored_vertex(r.left_bottom(), left_col);
+                mesh.add_triangle(idx, idx + 1, idx + 2);
+                mesh.add_triangle(idx, idx + 2, idx + 3);
+                p.rect_filled(rect, CornerRadius::same(9), left_col);
+                p.add(egui::Shape::mesh(mesh));
+                p.rect_stroke(
+                    rect,
+                    CornerRadius::same(9),
+                    Stroke::new(
+                        1.0,
+                        if hovered {
+                            CYAN_SOFT
+                        } else {
+                            Color32::from_rgba_unmultiplied(125, 211, 252, 95)
+                        },
+                    ),
+                    StrokeKind::Inside,
+                );
+            }
+            BtnStyle::Danger => {
+                let bg = if hovered {
+                    DANGER
+                } else {
+                    DANGER_BG
+                };
+                p.rect(
+                    rect,
+                    CornerRadius::same(9),
+                    bg,
+                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(239, 68, 68, 145)),
+                    StrokeKind::Inside,
+                );
+            }
+            BtnStyle::SubtleCyan => {
+                let bg = if hovered {
+                    Color32::from_rgba_unmultiplied(0, 180, 255, 48)
+                } else {
+                    Color32::from_rgba_unmultiplied(0, 180, 255, 26)
+                };
+                p.rect(
+                    rect,
+                    CornerRadius::same(9),
+                    bg,
+                    Stroke::new(1.0, if hovered { CYAN } else { BORDER_HI }),
+                    StrokeKind::Inside,
+                );
+            }
+            BtnStyle::Ghost => {
+                let bg = if hovered {
+                    Color32::from_rgb(31, 44, 71)
+                } else {
+                    SURFACE_ELEVATED
+                };
+                p.rect(
+                    rect,
+                    CornerRadius::same(9),
+                    bg,
+                    Stroke::new(1.0, if hovered { BORDER_HI } else { BORDER_SUBTLE }),
+                    StrokeKind::Inside,
+                );
+            }
+        }
+
+        if let Some(ico) = icon {
+            let total_w = 13.0 + 6.0 + galley.size().x;
+            let start_x = rect.center().x - total_w * 0.5;
+            let ico_center = Pos2::new(start_x + 6.5, rect.center().y);
+            paint_vector_icon(p, ico_center, 5.2, ico, fg);
+            p.text(
+                Pos2::new(start_x + 19.0, rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                label,
+                font_id,
+                fg,
+            );
+        } else {
+            p.text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                label,
+                font_id,
+                fg,
+            );
+        }
     }
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
+}
+
+pub fn gradient_button(ui: &mut Ui, label: &str) -> Response {
+    styled_icon_button(ui, None, label, BtnStyle::PrimaryGradient, true)
 }
 
 pub fn danger_button(ui: &mut Ui, label: &str) -> Response {
-    let btn = egui::Button::new(
-        egui::RichText::new(label)
-            .size(12.5)
-            .strong()
-            .color(Color32::from_rgb(254, 202, 202)),
-    )
-    .fill(DANGER_BG)
-    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(239, 68, 68, 125)))
-    .corner_radius(CornerRadius::same(9))
-    .min_size(Vec2::new(70.0, 30.0));
-    ui.add(btn).on_hover_cursor(egui::CursorIcon::PointingHand)
+    styled_icon_button(ui, Some(VectorIcon::Moon), label, BtnStyle::Danger, true)
 }
 
-/// Draw a clean vector GitHub badge button in the footer.
 pub fn github_icon_button(ui: &mut Ui, tooltip: &str) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
     if ui.is_rect_visible(rect) {
         let hovered = resp.hovered();
         let bg = if hovered {
@@ -250,46 +518,41 @@ pub fn github_icon_button(ui: &mut Ui, tooltip: &str) -> Response {
         let p = ui.painter();
         p.rect(
             rect,
-            CornerRadius::same(16),
+            CornerRadius::same(15),
             bg,
             Stroke::new(1.0, border),
             StrokeKind::Inside,
         );
 
-        // Stylized geometric GitHub octocat emblem
         let c = rect.center();
-        p.circle_filled(c + Vec2::new(0.0, 1.0), 7.5, fg);
-        // Ears
+        p.circle_filled(c + Vec2::new(0.0, 0.8), 7.0, fg);
         p.add(egui::Shape::convex_polygon(
             vec![
-                c + Vec2::new(-6.8, -3.5),
-                c + Vec2::new(-5.8, -8.0),
-                c + Vec2::new(-2.0, -5.5),
+                c + Vec2::new(-6.4, -3.2),
+                c + Vec2::new(-5.4, -7.5),
+                c + Vec2::new(-1.8, -5.0),
             ],
             fg,
             Stroke::NONE,
         ));
         p.add(egui::Shape::convex_polygon(
             vec![
-                c + Vec2::new(6.8, -3.5),
-                c + Vec2::new(5.8, -8.0),
-                c + Vec2::new(2.0, -5.5),
+                c + Vec2::new(6.4, -3.2),
+                c + Vec2::new(5.4, -7.5),
+                c + Vec2::new(1.8, -5.0),
             ],
             fg,
             Stroke::NONE,
         ));
-        // Face cutout
         p.rect_filled(
-            Rect::from_center_size(c + Vec2::new(0.0, 1.5), Vec2::new(9.2, 6.2)),
+            Rect::from_center_size(c + Vec2::new(0.0, 1.3), Vec2::new(8.6, 5.8)),
             CornerRadius::same(3),
             bg,
         );
-        // Eyes
-        p.circle_filled(c + Vec2::new(-2.3, 1.5), 1.1, fg);
-        p.circle_filled(c + Vec2::new(2.3, 1.5), 1.1, fg);
-        // Neck stem
+        p.circle_filled(c + Vec2::new(-2.1, 1.3), 1.0, fg);
+        p.circle_filled(c + Vec2::new(2.1, 1.3), 1.0, fg);
         p.rect_filled(
-            Rect::from_center_size(c + Vec2::new(0.0, 7.2), Vec2::new(4.2, 4.0)),
+            Rect::from_center_size(c + Vec2::new(0.0, 6.6), Vec2::new(3.8, 3.6)),
             CornerRadius::same(1),
             fg,
         );
@@ -298,7 +561,6 @@ pub fn github_icon_button(ui: &mut Ui, tooltip: &str) -> Response {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// Draw `rgb4all` gradient-styled title text cleanly.
 pub fn paint_brand_title(ui: &mut Ui) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -324,6 +586,16 @@ pub fn paint_brand_title(ui: &mut Ui) {
 }
 
 pub fn load_app_icon_data() -> Option<egui::IconData> {
+    const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-icon.png");
+    if let Ok(img) = image::load_from_memory(LOGO_PNG) {
+        let rgba = img.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        return Some(egui::IconData {
+            rgba: rgba.into_raw(),
+            width,
+            height,
+        });
+    }
     const TRAY_RGBA: &[u8] = include_bytes!("../../rgb-daemon/assets/tray_64.rgba");
     if TRAY_RGBA.len() == 64 * 64 * 4 {
         Some(egui::IconData {
@@ -337,10 +609,17 @@ pub fn load_app_icon_data() -> Option<egui::IconData> {
 }
 
 pub fn load_logo_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    const TRAY_RGBA: &[u8] = include_bytes!("../../rgb-daemon/assets/tray_64.rgba");
-    if TRAY_RGBA.len() != 64 * 64 * 4 {
-        return None;
+    const LOGO_PNG: &[u8] = include_bytes!("../../../assets/logo-icon.png");
+    if let Ok(img) = image::load_from_memory(LOGO_PNG) {
+        let rgba = img.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        let cimg = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+        return Some(ctx.load_texture("rgb4all-logo-hd", cimg, egui::TextureOptions::LINEAR));
     }
-    let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], TRAY_RGBA);
-    Some(ctx.load_texture("rgb4all-logo", img, egui::TextureOptions::LINEAR))
+    const TRAY_RGBA: &[u8] = include_bytes!("../../rgb-daemon/assets/tray_64.rgba");
+    if TRAY_RGBA.len() == 64 * 64 * 4 {
+        let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], TRAY_RGBA);
+        return Some(ctx.load_texture("rgb4all-logo", img, egui::TextureOptions::LINEAR));
+    }
+    None
 }

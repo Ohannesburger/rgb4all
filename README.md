@@ -201,6 +201,7 @@ cargo build --release
 .\target\release\rgb4all.exe serve --no-tray      # Headless daemon mode
 .\target\release\rgb4all.exe --version            # Print version & author signature
 .\target\release\rgb4all-ui.exe                   # Launch v0.5.0-dev native Rust desktop UI (feat/v0.5-native-ui)
+.\target\release\rgb4all-ui.exe --setup           # Open native GUI Setup & Uninstaller (--uninstall for Windows Apps removal)
 ```
 
 ### REST & WebSocket API (`:7878`)

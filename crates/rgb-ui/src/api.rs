@@ -1,4 +1,8 @@
 use crate::i18n::Lang;
+use crate::installer::{
+    perform_install, perform_uninstall, probe_setup_status, set_startup_task,
+    stop_conflicting_vendor_apps, InstallPlan, SetupStatus, UninstallPlan,
+};
 use anyhow::{bail, Context, Result};
 use rgb_core::{
     DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule, Profile, RgbColor,
@@ -227,6 +231,11 @@ pub enum ApiCommand {
     CheckUpdates,
     ApplyUpdate,
     StartLocalDaemon,
+    ProbeSetup(PathBuf),
+    RunInstall(InstallPlan),
+    RunUninstall(UninstallPlan),
+    SetStartupTask { target_dir: PathBuf, enable: bool },
+    StopVendorConflicts(PathBuf),
 }
 
 #[derive(Debug, Clone)]
@@ -239,6 +248,13 @@ pub enum ApiEvent {
     UpdateError(String),
     DaemonStarted,
     ActionError(String),
+    SetupProbed(SetupStatus),
+    SetupOperationDone {
+        message: String,
+        status: SetupStatus,
+        uninstalled: bool,
+    },
+    SetupOperationError(String),
 }
 
 pub struct ApiWorker {
@@ -363,6 +379,65 @@ impl ApiWorker {
                                 let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
                             }
                         },
+                        ApiCommand::ProbeSetup(dir) => {
+                            let st = probe_setup_status(&dir);
+                            let _ = evt_tx.send(ApiEvent::SetupProbed(st));
+                        }
+                        ApiCommand::RunInstall(plan) => match perform_install(&plan) {
+                            Ok(msg) => {
+                                let st = probe_setup_status(&plan.target_dir);
+                                let _ = evt_tx.send(ApiEvent::SetupOperationDone {
+                                    message: msg,
+                                    status: st,
+                                    uninstalled: false,
+                                });
+                            }
+                            Err(e) => {
+                                let _ = evt_tx.send(ApiEvent::SetupOperationError(e.to_string()));
+                            }
+                        },
+                        ApiCommand::RunUninstall(plan) => match perform_uninstall(&plan) {
+                            Ok(msg) => {
+                                let st = probe_setup_status(&plan.target_dir);
+                                let _ = evt_tx.send(ApiEvent::SetupOperationDone {
+                                    message: msg,
+                                    status: st,
+                                    uninstalled: true,
+                                });
+                            }
+                            Err(e) => {
+                                let _ = evt_tx.send(ApiEvent::SetupOperationError(e.to_string()));
+                            }
+                        },
+                        ApiCommand::SetStartupTask { target_dir, enable } => {
+                            match set_startup_task(&target_dir, enable) {
+                                Ok(()) => {
+                                    let st = probe_setup_status(&target_dir);
+                                    let _ = evt_tx.send(ApiEvent::SetupOperationDone {
+                                        message: if enable {
+                                            "Windows startup task enabled".into()
+                                        } else {
+                                            "Windows startup task disabled".into()
+                                        },
+                                        status: st,
+                                        uninstalled: false,
+                                    });
+                                }
+                                Err(e) => {
+                                    let _ =
+                                        evt_tx.send(ApiEvent::SetupOperationError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::StopVendorConflicts(dir) => {
+                            stop_conflicting_vendor_apps();
+                            let st = probe_setup_status(&dir);
+                            let _ = evt_tx.send(ApiEvent::SetupOperationDone {
+                                message: "Stopped conflicting vendor RGB processes/services".into(),
+                                status: st,
+                                uninstalled: false,
+                            });
+                        }
                     }
                 }
             })
