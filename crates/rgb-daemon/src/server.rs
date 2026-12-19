@@ -124,7 +124,7 @@ async fn get_logo_full() -> impl IntoResponse {
 fn build_status(engine: &RgbEngine) -> StatusResponse {
     StatusResponse {
         app: "rgb4all",
-        version: "v0.1.4",
+        version: "v0.1.5",
         master_power: engine.master_power(),
         active_profile: engine.active_profile(),
         lhm: engine.lhm(),

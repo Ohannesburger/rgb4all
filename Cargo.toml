@@ -9,11 +9,13 @@ members = [
     "crates/driver-corsair",
     "crates/driver-amd",
     "crates/driver-msi",
+    "crates/driver-razer",
+    "crates/driver-steelseries",
     "crates/rgb-daemon",
 ]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 authors = ["Berkan Ozkan <berkanozkan@ymail.com>"]
 license = "GPL-2.0-or-later"

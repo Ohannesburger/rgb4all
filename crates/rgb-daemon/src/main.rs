@@ -21,7 +21,7 @@ fn attach_parent_console() {
 fn attach_parent_console() {}
 
 const APP_NAME: &str = "rgb4all";
-const APP_VERSION: &str = "v0.1.4";
+const APP_VERSION: &str = "v0.1.5";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 #[cfg(windows)]
@@ -104,7 +104,7 @@ fn main() -> Result<()> {
 
     if matches!(cmd, "--version" | "-V" | "version" | "--help" | "-h" | "help") {
         attach_parent_console();
-        println!("{APP_NAME} {APP_VERSION} (0.1.4)");
+        println!("{APP_NAME} {APP_VERSION} (0.1.5)");
         println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | diag [--export] | g915-diag | version]");
         return Ok(());
     }
@@ -165,6 +165,12 @@ fn discover_all(cfg: &AppConfig) -> Vec<BoxedDevice> {
     if cfg.drivers.msi.enabled {
         all.extend(driver_msi::discover(&hid_devices));
     }
+    if cfg.drivers.razer.enabled {
+        all.extend(driver_razer::discover(&hid_devices));
+    }
+    if cfg.drivers.steelseries.enabled {
+        all.extend(driver_steelseries::discover(&hid_devices));
+    }
     all
 }
 
@@ -172,7 +178,7 @@ fn cmd_scan(probe: bool, cfg: &AppConfig) -> Result<()> {
     let devs = rgb_hid::enumerate_hid_devices();
     println!("=== HID DEVICES ({}) ===", devs.len());
     for d in &devs {
-        if matches!(d.vid, 0x046D | 0x1E71 | 0x2F4C | 0x1B1C | 0x1462) {
+        if matches!(d.vid, 0x046D | 0x1E71 | 0x2F4C | 0x1B1C | 0x1462 | 0x1532 | 0x1038) {
             println!(
                 "VID={:04X} PID={:04X} UsagePage=0x{:04X} Usage=0x{:04X} In={} Out={} Feat={} Prod={:?} Mfg={:?}",
                 d.vid,

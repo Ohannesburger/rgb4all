@@ -122,6 +122,8 @@ pub enum DeviceBrand {
     Corsair,
     Amd,
     Msi,
+    Razer,
+    SteelSeries,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,6 +326,30 @@ impl Default for MsiDriverConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RazerDriverConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl Default for RazerDriverConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SteelSeriesDriverConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl Default for SteelSeriesDriverConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -342,6 +368,10 @@ pub struct DriversConfig {
     pub amd: AmdDriverConfig,
     #[serde(default)]
     pub msi: MsiDriverConfig,
+    #[serde(default)]
+    pub razer: RazerDriverConfig,
+    #[serde(default)]
+    pub steelseries: SteelSeriesDriverConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

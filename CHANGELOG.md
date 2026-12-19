@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.1.5] - 2026-12-19
+
+### Razer Chroma & SteelSeries Drivers
+- **Razer Chroma Driver (`driver-razer`):** Added USB HID (`VID 0x1532`) 90-byte report builder (Extended Matrix `0x0F/0x02` and Standard LED `0x03/0x03`, `NOSTORE = 0x00`), XOR checksum over bytes `2..88`, Windows 91-byte Feature Report helper, and unit tests.
+- **SteelSeries Driver (`driver-steelseries`):** Added USB HID (`VID 0x1038`) Apex (`0x21`), Rival/Aerox (`0x05`), and Arctis (`0x06`) basic color protocol builders, PID/name classifier, and unit tests.
+- **Core Integration & Website:** Added `DeviceBrand::Razer` and `DeviceBrand::SteelSeries`, `RazerDriverConfig` and `SteelSeriesDriverConfig` in `DriversConfig` and `config.example.toml`, wired both into `discover_all` and `cmd_scan`, and updated `site/index.html` and `site/app.js` badges/links to `v0.1.5`.
+
 ## [v0.1.4] - 2026-12-19
 
 ### AMD AM4/AM5 SMBus & MSI Mystic Light Drivers

@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.1.4-00b4ff" alt="Release v0.1.4">
+  <img src="https://img.shields.io/badge/release-v0.1.5-00b4ff" alt="Release v0.1.5">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-4.85%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="4.85 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -101,6 +101,8 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 | **Corsair** | **Vengeance RGB DDR5** | Intel I801 SMBus via signed `PawnIO` | SMBus `0x18..0x1F` / `0x58..0x5F` | Regs `0x43`/`0x44` verification, CRC-8 32B block write (`0x31`) + `0x90/0xA0` word fallback |
 | **AMD** | **AM4 / AM5 SMBus DRAM** *(Protocol Ready)* | AMD PIIX4 SMBus via signed `PawnIO` (`SmbusPIIX4.bin`) | SMBus `0x58..0x5F` (DDR4) / `0x18..0x1F` (DDR5) | Dynamic module search, CRC-8 32B block write + `0x90/0xA0` fallback (`safe_mode = true` default) |
 | **MSI** | **Mystic Light Motherboards** *(Protocol Ready)* | USB HID (`Report ID 0x52`, 64B / 185B) | `1462:*` | Multi-zone steady/off control without flash writes (`save_data = 0x00`) |
+| **Razer** | **Chroma Peripherals** *(Protocol Ready)* | USB HID (90B / 91B Win Feature Report + XOR CRC) | `1532:*` | Extended Matrix (`0x0F/0x02`) & Standard LED (`0x03/0x03`) without flash writes |
+| **SteelSeries** | **Apex / Rival / Aerox / Arctis** *(Protocol Ready)* | USB HID (64B Output / Feature Report) | `1038:*` | Basic static/off color control for keyboards, mice, and headsets |
 
 ---
 
@@ -115,7 +117,7 @@ flowchart TD
         LHM["LibreHardwareMonitor JSON (:8085)"]
     end
 
-    subgraph Core["rgb4all v0.1.4 Core (Rust)"]
+    subgraph Core["rgb4all v0.1.5 Core (Rust)"]
         Axum["Axum HTTP & WS Server (server.rs)"]
         Engine["RgbEngine (0% Idle Notify / Animator / Keepalive)"]
         Cfg["config.toml & atomic state.json"]
@@ -129,6 +131,8 @@ flowchart TD
         Cors["driver-corsair (DDR4/DDR5 SMBus CRC-8)"]
         Amd["driver-amd (PIIX4 AM4/AM5 SMBus)"]
         Msi["driver-msi (1462:* 64/185B HID)"]
+        Razer["driver-razer (1532:* 90B CRC HID)"]
+        Steel["driver-steelseries (1038:* 64B HID)"]
         Hid["rgb-hid (Win32 Overlapped HID)"]
     end
 
@@ -145,8 +149,8 @@ flowchart TD
     Cfg <--> Engine
     LHM -.->|"CPU / GPU °C"| Engine
 
-    Engine --> Logi & Nzxt & Color & Cors & Amd & Msi
-    Logi & Nzxt & Color & Msi --> Hid --> WinHid
+    Engine --> Logi & Nzxt & Color & Cors & Amd & Msi & Razer & Steel
+    Logi & Nzxt & Color & Msi & Razer & Steel --> Hid --> WinHid
     Color --> NvDll
     Cors & Amd --> PawnDll
 ```
@@ -201,8 +205,8 @@ cargo build --release
 
 - **`v0.1.2` *(Minor)*:** System Tray shortcut & Exit fix, 3 example user scenarios (*Full Red*, *Full White*, *Rainbow*), footer/tray branding cleanup with GitHub profile icon (`Ohannesburger`), passive **Update Checker** in UI footer (*"New update available"* against GitHub Releases), **Single Instance** lock, and **log rotation** (max file size).
 - **`v0.1.3` *(Minor)*:** Universal discovery for existing 4 brands (Logitech dynamic HID++ 2.0 + `0x0005` name probe, NZXT Direct2024Plus + Hue2 family handlers, Colorful `2F4C:1000..1003` + `0x7377` GPU) and anonymized **`rgb4all diag --export`** JSON report.
-- **`v0.1.4` *(Minor — Current)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`, DDR4 `0x58..0x5F` / DDR5 `0x18..0x1F`) and **MSI Mystic Light** (`VID 1462` USB HID 64/185B) drivers.
-- **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + CRC) and **SteelSeries** (`VID 1038` USB HID) drivers.
+- **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`, DDR4 `0x58..0x5F` / DDR5 `0x18..0x1F`) and **MSI Mystic Light** (`VID 1462` USB HID 64/185B) drivers.
+- **`v0.1.5` *(Minor — Current)*:** **Razer Chroma** (`VID 1532` 90B HID + XOR CRC) and **SteelSeries** (`VID 1038` Apex/Rival/Arctis USB HID) drivers.
 - **`v0.2.0` *(UI & Smart Automation)*:** Ground-up **Web UI redesign** powered by offline-bundled **`ola`** (60 FPS smooth RGB transitions), **`motion`** vanilla JS (fluid buttons & navigation), and **`two.js`** (live reactive hardware preview canvas), plus device grouping, per-zone editing, custom scenario editor, persistent `EN/TR` language & profile `Import/Export`, **Force Device Refresh** button/API, **USB hot-plug** detection, **sleep / lock-screen (`Win+L`)** auto-blackout & restore, game/simulator **process auto-switch** (`DCS.exe`, `FlightSimulator.exe`), **global Windows hotkeys**, vendor conflict warning badge, and optional **LAN toggle / API token**.
 - **`v0.3.0` *(Auto Setup)*:** Installer wizard, Windows startup toggle, guided PawnIO & conflicting-service check, clean uninstaller, anonymized diagnostic bundle export, and `winget` readiness (alongside SignPath Foundation signing).
 - **`v0.4.0` *(Auto Updater)*:** Download latest release, verify `SHA256SUMS.txt` & signature, atomic backup/replace, and safe restart.
@@ -215,7 +219,7 @@ cargo build --release
 
 `rgb4all` is a solo open-source project and I don't own every RGB device on the market — **your hardware reports directly help expand support for everyone.**
 
-1. **Scan your devices (zero personal data):** Run `.\rgb4all.exe scan --probe` in PowerShell *(an anonymized `diag --export` JSON report is coming in `v0.1.5`)*.
+1. **Scan your devices (zero personal data):** Run `.\rgb4all.exe scan --probe` or `.\rgb4all.exe diag --export` in PowerShell to generate a zero-PII `rgb4all-diag.json` report.
 2. **Open a GitHub Issue:** Go to [**Issues → New Issue**](https://github.com/Ohannesburger/rgb4all/issues/new) and share your exact **brand/model**, the `scan --probe` output (VID/PID & UsagePage), and whether it is wired or wireless.
 3. **Test or submit a PR:** If you're a Rust developer, feel free to open a Pull Request — even simple "works / doesn't work" test confirmations on new models are hugely helpful!
 

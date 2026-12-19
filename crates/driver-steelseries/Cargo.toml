@@ -1,0 +1,10 @@
+[package]
+name = "driver-steelseries"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rgb-core = { path = "../rgb-core" }
+rgb-hid = { path = "../rgb-hid" }
+tracing.workspace = true

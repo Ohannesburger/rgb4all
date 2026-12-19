@@ -27,6 +27,12 @@ safe_mode = true
 [drivers.msi]
 enabled = true
 
+[drivers.razer]
+enabled = true
+
+[drivers.steelseries]
+enabled = true
+
 [default_effect]
 type = "Static"
 color = { r = 0, g = 180, b = 255 }

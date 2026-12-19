@@ -6,12 +6,12 @@ fn main() {
             let mut res = winresource::WindowsResource::new();
             res.set_icon("assets/rgb4all.ico");
             res.set("ProductName", "rgb4all");
-            res.set("FileDescription", "rgb4all v0.1.4 - Unified Multi-Vendor RGB Controller");
+            res.set("FileDescription", "rgb4all v0.1.5 - Unified Multi-Vendor RGB Controller");
             res.set("CompanyName", "Berkan Ozkan");
             res.set("LegalCopyright", "Copyright (C) 2026 Berkan Ozkan (berkanozkan@ymail.com)");
             res.set("OriginalFilename", "rgb4all.exe");
-            res.set("ProductVersion", "0.1.4");
-            res.set("FileVersion", "0.1.4");
+            res.set("ProductVersion", "0.1.5");
+            res.set("FileVersion", "0.1.5");
             if let Err(e) = res.compile() {
                 println!("cargo:warning=winresource icon embed warning: {e}");
             }

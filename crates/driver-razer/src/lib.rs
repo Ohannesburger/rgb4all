@@ -1,0 +1,330 @@
+use anyhow::Result;
+use rgb_core::{DeviceBrand, DeviceInfo, DeviceKind, RgbColor, RgbDevice, ZoneInfo};
+use rgb_hid::{HidDevice, HidDeviceInfo};
+use std::collections::HashSet;
+
+pub const RAZER_VID: u16 = 0x1532;
+pub const RAZER_REPORT_LEN: usize = 90;
+pub const RAZER_WIN_REPORT_LEN: usize = 91;
+
+const RAZER_CMD_CLASS_STANDARD: u8 = 0x03;
+const RAZER_CMD_ID_STANDARD_RGB: u8 = 0x03;
+const RAZER_CMD_CLASS_EXTENDED_MATRIX: u8 = 0x0F;
+const RAZER_CMD_ID_EXTENDED_EFFECT: u8 = 0x02;
+
+const RAZER_VARSTORE_NONE: u8 = 0x00;
+const RAZER_LED_ZERO: u8 = 0x00;
+const RAZER_EFFECT_NONE: u8 = 0x00;
+const RAZER_EFFECT_STATIC: u8 = 0x01;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RazerProtocol {
+    ExtendedMatrix,
+    StandardLed,
+}
+
+/// Computes the Razer Chroma 90-byte report XOR checksum over bytes `2..88`.
+pub fn compute_crc(report: &[u8; RAZER_REPORT_LEN]) -> u8 {
+    let mut crc = 0u8;
+    for &b in &report[2..88] {
+        crc ^= b;
+    }
+    crc
+}
+
+pub fn finalize_report(report: &mut [u8; RAZER_REPORT_LEN]) {
+    report[88] = compute_crc(report);
+    report[89] = 0x00;
+}
+
+/// Builds a 90-byte Razer Chroma Extended Matrix effect report (class `0x0F`, id `0x02`).
+/// Uses `NOSTORE` (`0x00`) to avoid wearing onboard flash.
+pub fn build_extended_static_report(tx_id: u8, color: RgbColor, enabled: bool) -> [u8; RAZER_REPORT_LEN] {
+    let mut buf = [0u8; RAZER_REPORT_LEN];
+    buf[0] = 0x00; // status: new command
+    buf[1] = tx_id;
+    buf[2] = 0x00; // remaining packets high
+    buf[3] = 0x00; // remaining packets low
+    buf[4] = 0x00; // protocol type
+    buf[5] = 0x09; // data_size
+    buf[6] = RAZER_CMD_CLASS_EXTENDED_MATRIX;
+    buf[7] = RAZER_CMD_ID_EXTENDED_EFFECT;
+
+    buf[8] = RAZER_VARSTORE_NONE;
+    buf[9] = RAZER_LED_ZERO;
+    if enabled {
+        buf[10] = RAZER_EFFECT_STATIC;
+        buf[11] = 0x00;
+        buf[12] = 0x00;
+        buf[13] = 0x01; // 1 color triplet
+        buf[14] = color.r;
+        buf[15] = color.g;
+        buf[16] = color.b;
+    } else {
+        buf[10] = RAZER_EFFECT_NONE;
+    }
+
+    finalize_report(&mut buf);
+    buf
+}
+
+/// Builds a 90-byte Razer Standard LED RGB report (class `0x03`, id `0x03`) for legacy devices.
+pub fn build_standard_static_report(tx_id: u8, led_id: u8, color: RgbColor, enabled: bool) -> [u8; RAZER_REPORT_LEN] {
+    let mut buf = [0u8; RAZER_REPORT_LEN];
+    buf[0] = 0x00;
+    buf[1] = tx_id;
+    buf[5] = 0x05; // data_size
+    buf[6] = RAZER_CMD_CLASS_STANDARD;
+    buf[7] = RAZER_CMD_ID_STANDARD_RGB;
+
+    buf[8] = RAZER_VARSTORE_NONE;
+    buf[9] = led_id;
+    if enabled {
+        buf[10] = color.r;
+        buf[11] = color.g;
+        buf[12] = color.b;
+    }
+
+    finalize_report(&mut buf);
+    buf
+}
+
+/// Prepends Windows HID Report ID `0x00` for 91-byte `HidD_SetFeature` buffers.
+pub fn to_windows_feature_report(report: &[u8; RAZER_REPORT_LEN]) -> [u8; RAZER_WIN_REPORT_LEN] {
+    let mut win_buf = [0u8; RAZER_WIN_REPORT_LEN];
+    win_buf[0] = 0x00;
+    win_buf[1..].copy_from_slice(report);
+    win_buf
+}
+
+pub fn is_razer_candidate(info: &HidDeviceInfo) -> bool {
+    if info.vid != RAZER_VID {
+        return false;
+    }
+    let feat = info.feature_report_len as usize;
+    let out = info.output_report_len as usize;
+    feat == RAZER_REPORT_LEN
+        || feat == RAZER_WIN_REPORT_LEN
+        || (feat >= RAZER_REPORT_LEN && feat <= 96)
+        || (out >= RAZER_REPORT_LEN && info.usage_page >= 0xFF00)
+}
+
+fn default_tx_id_for_pid(pid: u16) -> u8 {
+    // Newer Razer peripherals commonly use 0x1F; legacy Chroma devices use 0xFF.
+    if pid >= 0x0240 {
+        0x1F
+    } else {
+        0xFF
+    }
+}
+
+fn guess_kind(product: Option<&str>) -> DeviceKind {
+    let p = product.unwrap_or("").to_ascii_lowercase();
+    if p.contains("mouse")
+        || p.contains("deathadder")
+        || p.contains("viper")
+        || p.contains("basilisk")
+        || p.contains("naga")
+        || p.contains("orochi")
+        || p.contains("cobra")
+    {
+        DeviceKind::Mouse
+    } else if p.contains("keyboard")
+        || p.contains("blackwidow")
+        || p.contains("huntsman")
+        || p.contains("ornata")
+        || p.contains("cynosa")
+        || p.contains("deathstalker")
+    {
+        DeviceKind::Keyboard
+    } else {
+        DeviceKind::Other
+    }
+}
+
+pub struct RazerChromaDevice {
+    id: String,
+    info: DeviceInfo,
+    hid: HidDevice,
+    tx_id: u8,
+    protocol: RazerProtocol,
+}
+
+impl RazerChromaDevice {
+    fn send_report(&self, report: &[u8; RAZER_REPORT_LEN]) -> Result<()> {
+        if self.hid.info.feature_report_len as usize >= RAZER_WIN_REPORT_LEN {
+            let win_buf = to_windows_feature_report(report);
+            if self.hid.send_feature_report(&win_buf).is_ok() {
+                return Ok(());
+            }
+        }
+        if self.hid.send_feature_report(report).is_ok() {
+            return Ok(());
+        }
+        let win_buf = to_windows_feature_report(report);
+        let _ = self.hid.write_padded(&win_buf)?;
+        Ok(())
+    }
+
+    fn apply(&self, color: RgbColor, enabled: bool) -> Result<()> {
+        let report = match self.protocol {
+            RazerProtocol::ExtendedMatrix => build_extended_static_report(self.tx_id, color, enabled),
+            RazerProtocol::StandardLed => build_standard_static_report(self.tx_id, RAZER_LED_ZERO, color, enabled),
+        };
+        self.send_report(&report)
+    }
+}
+
+impl RgbDevice for RazerChromaDevice {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn info(&self) -> DeviceInfo {
+        self.info.clone()
+    }
+
+    fn set_color(&mut self, color: RgbColor) -> Result<()> {
+        self.apply(color, color != RgbColor::BLACK)
+    }
+
+    fn set_off(&mut self) -> Result<()> {
+        self.apply(RgbColor::BLACK, false)
+    }
+}
+
+pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
+    let mut out: Vec<rgb_core::BoxedDevice> = Vec::new();
+    let mut seen_pids = HashSet::new();
+
+    for info in hid_devices {
+        if !is_razer_candidate(info) || !seen_pids.insert(info.pid) {
+            continue;
+        }
+        let id = format!("razer-chroma-{:04x}", info.pid);
+        let name = info
+            .product_string
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| format!("Razer Chroma ({:04X})", info.pid));
+        let kind = guess_kind(info.product_string.as_deref());
+        let tx_id = default_tx_id_for_pid(info.pid);
+        let protocol = RazerProtocol::ExtendedMatrix;
+
+        match HidDevice::open(info.clone()) {
+            Ok(hid) => {
+                out.push(Box::new(RazerChromaDevice {
+                    id: id.clone(),
+                    info: DeviceInfo {
+                        id,
+                        name,
+                        brand: DeviceBrand::Razer,
+                        kind,
+                        zones: vec![ZoneInfo {
+                            id: "all".into(),
+                            name: "Chroma Lighting".into(),
+                            led_count: 1,
+                        }],
+                        connected: true,
+                        note: Some(format!(
+                            "USB HID {:04X}:{:04X} Chroma 90B (tx=0x{:02X}, feat={}B)",
+                            info.vid, info.pid, tx_id, info.feature_report_len
+                        )),
+                    },
+                    hid,
+                    tx_id,
+                    protocol,
+                }));
+            }
+            Err(e) => {
+                tracing::warn!("Could not open Razer device {:04X}:{:04X}: {}", info.vid, info.pid, e);
+            }
+        }
+    }
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mock_hid(vid: u16, pid: u16, feat: u16, out: u16, prod: &str) -> HidDeviceInfo {
+        HidDeviceInfo {
+            path: "mock".into(),
+            vid,
+            pid,
+            usage_page: 0xFF00,
+            usage: 0x0001,
+            input_report_len: 0,
+            output_report_len: out,
+            feature_report_len: feat,
+            product_string: Some(prod.into()),
+            manufacturer_string: Some("Razer".into()),
+        }
+    }
+
+    #[test]
+    fn compute_crc_xors_bytes_2_to_87_only() {
+        let mut pkt = [0u8; RAZER_REPORT_LEN];
+        pkt[0] = 0xAA; // ignored
+        pkt[1] = 0xFF; // ignored
+        pkt[2] = 0x12;
+        pkt[7] = 0x02;
+        pkt[87] = 0x55;
+        pkt[88] = 0x99; // ignored
+        pkt[89] = 0x77; // ignored
+        assert_eq!(compute_crc(&pkt), 0x12 ^ 0x02 ^ 0x55);
+    }
+
+    #[test]
+    fn extended_static_report_has_valid_header_rgb_and_crc() {
+        let pkt = build_extended_static_report(0x1F, RgbColor::new(0x10, 0x80, 0xFE), true);
+        assert_eq!(pkt.len(), 90);
+        assert_eq!(pkt[0], 0x00);
+        assert_eq!(pkt[1], 0x1F);
+        assert_eq!(pkt[5], 0x09);
+        assert_eq!(pkt[6], RAZER_CMD_CLASS_EXTENDED_MATRIX);
+        assert_eq!(pkt[7], RAZER_CMD_ID_EXTENDED_EFFECT);
+        assert_eq!(pkt[8], RAZER_VARSTORE_NONE);
+        assert_eq!(pkt[10], RAZER_EFFECT_STATIC);
+        assert_eq!(pkt[13], 0x01);
+        assert_eq!(&pkt[14..17], &[0x10, 0x80, 0xFE]);
+        assert_eq!(pkt[88], compute_crc(&pkt));
+        assert_eq!(pkt[89], 0x00);
+    }
+
+    #[test]
+    fn standard_static_and_off_reports_have_valid_crc() {
+        let std_pkt = build_standard_static_report(0xFF, 0x04, RgbColor::new(1, 2, 3), true);
+        assert_eq!(std_pkt[6], RAZER_CMD_CLASS_STANDARD);
+        assert_eq!(std_pkt[7], RAZER_CMD_ID_STANDARD_RGB);
+        assert_eq!(&std_pkt[10..13], &[1, 2, 3]);
+        assert_eq!(std_pkt[88], compute_crc(&std_pkt));
+
+        let off_pkt = build_extended_static_report(0x1F, RgbColor::new(255, 255, 255), false);
+        assert_eq!(off_pkt[10], RAZER_EFFECT_NONE);
+        assert_eq!(&off_pkt[14..17], &[0, 0, 0]);
+        assert_eq!(off_pkt[88], compute_crc(&off_pkt));
+    }
+
+    #[test]
+    fn windows_feature_report_prepends_zero_report_id() {
+        let pkt = build_extended_static_report(0x1F, RgbColor::new(200, 10, 20), true);
+        let win = to_windows_feature_report(&pkt);
+        assert_eq!(win.len(), 91);
+        assert_eq!(win[0], 0x00);
+        assert_eq!(&win[1..], &pkt);
+    }
+
+    #[test]
+    fn razer_candidate_filter_and_discover() {
+        assert!(is_razer_candidate(&mock_hid(RAZER_VID, 0x008A, 91, 0, "Razer Viper")));
+        assert!(is_razer_candidate(&mock_hid(RAZER_VID, 0x024E, 90, 0, "Razer BlackWidow")));
+        assert!(!is_razer_candidate(&mock_hid(RAZER_VID, 0x008A, 8, 8, "Razer Mouse")));
+        assert!(!is_razer_candidate(&mock_hid(0x046D, 0xC539, 91, 0, "Logitech G903")));
+        assert_eq!(guess_kind(Some("Razer Viper V3")), DeviceKind::Mouse);
+        assert_eq!(guess_kind(Some("Razer Huntsman Mini")), DeviceKind::Keyboard);
+        assert!(discover(&[mock_hid(0x046D, 0xC539, 91, 0, "Other")]).is_empty());
+    }
+}
