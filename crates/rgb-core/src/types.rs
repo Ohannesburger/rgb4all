@@ -120,6 +120,8 @@ pub enum DeviceBrand {
     Nzxt,
     Colorful,
     Corsair,
+    Amd,
+    Msi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -293,6 +295,35 @@ impl Default for CorsairDriverConfig {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AmdDriverConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub safe_mode: bool,
+}
+
+impl Default for AmdDriverConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            safe_mode: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MsiDriverConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl Default for MsiDriverConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 fn default_true() -> bool {
     true
 }
@@ -307,6 +338,10 @@ pub struct DriversConfig {
     pub colorful: ColorfulDriverConfig,
     #[serde(default)]
     pub corsair: CorsairDriverConfig,
+    #[serde(default)]
+    pub amd: AmdDriverConfig,
+    #[serde(default)]
+    pub msi: MsiDriverConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -19,6 +19,14 @@ enabled = true
 # Set to false ONLY after installing signed PawnIO + SmbusI801.bin on an Intel DDR5 system
 safe_mode = true
 
+[drivers.amd]
+enabled = true
+# Set to false ONLY after installing signed PawnIO + SmbusPIIX4.bin on an AMD AM4/AM5 system
+safe_mode = true
+
+[drivers.msi]
+enabled = true
+
 [default_effect]
 type = "Static"
 color = { r = 0, g = 180, b = 255 }

@@ -47,7 +47,7 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
     };
 
     let menu = Menu::new();
-    let item_header = MenuItem::new("rgb4all v0.1.3", false, None);
+    let item_header = MenuItem::new("rgb4all v0.1.4", false, None);
     let item_open = MenuItem::new("Open Control Panel / Paneli Aç", true, None);
     let item_blackout = MenuItem::new("Blackout (All Off / Tümünü Kapat)", true, None);
 
@@ -74,7 +74,7 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
-        .with_tooltip("rgb4all v0.1.3 (Click to open panel)")
+        .with_tooltip("rgb4all v0.1.4 (Click to open panel)")
         .with_icon(icon)
         .build()
     {

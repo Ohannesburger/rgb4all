@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.1.4] - 2026-12-19
+
+### AMD AM4/AM5 SMBus & MSI Mystic Light Drivers
+- **AMD PIIX4 SMBus Driver (`driver-amd`):** Added PawnIO `SmbusPIIX4.bin` dynamic module search (skips opening PawnIO when absent), DDR4 (`0x58..=0x5F`) and DDR5 (`0x18..=0x1F`) SMBus scanning, CRC-8 32-byte packet builder (`0x31`), `0x90`/`0xA0` word-write fallback, `safe_mode = true` default, and unit tests.
+- **MSI Mystic Light Driver (`driver-msi`):** Added USB HID (`VID 0x1462`) 64-byte and 185-byte report protocol builders (Report ID `0x52`, non-persistent `save_data = 0x00`), feature-report write with padded output fallback, and unit tests.
+- **Core Integration:** Added `DeviceBrand::Amd` and `DeviceBrand::Msi`, `AmdDriverConfig` and `MsiDriverConfig` in `DriversConfig` and `config.example.toml`, and wired both drivers into `discover_all` and `cmd_scan`.
+
 ## [v0.1.3] - 2026-12-19
 
 ### Universal Existing Brand Support & Anonymized Diagnostics

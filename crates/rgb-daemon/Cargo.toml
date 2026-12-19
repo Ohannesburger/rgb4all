@@ -13,9 +13,11 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
+driver-amd = { path = "../driver-amd" }
 driver-colorful = { path = "../driver-colorful" }
 driver-corsair = { path = "../driver-corsair" }
 driver-logitech = { path = "../driver-logitech" }
+driver-msi = { path = "../driver-msi" }
 driver-nzxt = { path = "../driver-nzxt" }
 rgb-core = { path = "../rgb-core" }
 rgb-hid = { path = "../rgb-hid" }

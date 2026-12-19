@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.1.0-00b4ff" alt="Sürüm v0.1.0">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.1.4-00b4ff" alt="Sürüm v0.1.4">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -99,6 +99,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 | **Colorful** | **BATTLE-AX Z790M-PLUS D5** *(Anakart & Kasa ARGB)* | USB HID (`UP=0xFF01`, `0x88` Pencereli + `0xFF` Commit) | `2F4C:1000` | 140 LED doğrudan ARGB akışı ve 150 ms MCU watchdog keepalive koruması |
 | **Colorful** | **iGame GeForce RTX 4080** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11 bayt CRC'li V1 paketi; yalnızca Colorful PCI Subsys `0x7377` doğrulamalı |
 | **Corsair** | **Vengeance RGB DDR5** | İmzalı `PawnIO` üzerinden Intel I801 SMBus | SMBus `0x18..0x1F` / `0x58..0x5F` | `0x43`/`0x44` kimlik doğrulaması, CRC-8 korumalı 32B blok yazma (`0x31`) + `0x90/0xA0` word fallback |
+| **AMD** | **AM4 / AM5 SMBus DRAM** *(Protokol Hazır)* | İmzalı `PawnIO` (`SmbusPIIX4.bin`) üzerinden AMD PIIX4 SMBus | SMBus `0x58..0x5F` (DDR4) / `0x18..0x1F` (DDR5) | Dinamik modül arama, CRC-8 32B blok yazma + `0x90/0xA0` fallback (varsayılan `safe_mode = true`) |
+| **MSI** | **Mystic Light Anakartlar** *(Protokol Hazır)* | USB HID (`Report ID 0x52`, 64B / 185B) | `1462:*` | Flash yazımı olmadan çok bölgeli sabit/kapalı kontrol (`save_data = 0x00`) |
 
 ---
 
@@ -116,8 +118,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 ## Yol Haritası (`v0.1.x` → `v0.5.0`)
 
 - **`v0.1.2` *(Minor)*:** Görev çubuğu kısayol & Çıkış (`Exit`) düzeltmesi, 3 örnek kullanıcı senaryosu (*Tam Kırmızı*, *Tam Beyaz*, *Rainbow*), Tray/UI isim & e-posta temizliği ve sağ altta **GitHub profil ikonu (`Ohannesburger`)**, alt çubukta pasif **Update Checker** (GitHub Releases karşılaştırması — *"New update available"*), **tekil örnek kilidi (Single Instance)** ve **log rotasyonu**.
-- **`v0.1.3` *(Minor — Güncel)*:** Mevcut 4 marka için universal keşif (Logitech dinamik HID++ 2.0 + `0x0005` cihaz adı okuma, NZXT Direct2024Plus + Hue2 aile handler'ları, Colorful `2F4C:1000..1003` + `0x7377` GPU) ve kişisel verisiz **`rgb4all diag --export`** JSON raporu.
-- **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) ve **MSI Mystic Light** (`VID 1462` USB HID) desteği.
+- **`v0.1.3` *(Minor)*:** Mevcut 4 marka için universal keşif (Logitech dinamik HID++ 2.0 + `0x0005` cihaz adı okuma, NZXT Direct2024Plus + Hue2 aile handler'ları, Colorful `2F4C:1000..1003` + `0x7377` GPU) ve kişisel verisiz **`rgb4all diag --export`** JSON raporu.
+- **`v0.1.4` *(Minor — Güncel)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`, DDR4 `0x58..0x5F` / DDR5 `0x18..0x1F`) ve **MSI Mystic Light** (`VID 1462` USB HID 64/185B) desteği.
 - **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + CRC) ve **SteelSeries** (`VID 1038` USB HID) desteği.
 - **`v0.2.0` *(UI & Akıllı Otomasyon)*:** Sıfırdan **Web UI** tasarımı — yerel gömülü **`ola`** (60 FPS yumuşak RGB geçişleri), **`motion`** vanilla JS (modern buton/navigasyon animasyonları) ve **`two.js`** (aktif renk profilini canlı gösteren reaktif donanım önizleme sahnesi) — ayrıca cihaz gruplama, bölgesel renk, senaryo editörü, kalıcı `TR/EN` dil tercihi ve profil `Import/Export`, **Force Device Refresh** (tek tıkla yeniden donanım tarama), **USB tak-çıkar (Hot-Plug)** algılama, **uyku / kilit ekranı (`Win+L`)** karartma & geri yükleme, oyun/simülatör **süreç algılama** (`DCS.exe`, `FlightSimulator.exe`), **global kısayollar**, üretici yazılımı çakışma uyarısı ve opsiyonel **LAN / API token**.
 - **`v0.3.0` *(Auto Setup)*:** Kurulum sihirbazı, Windows başlangıç ayarı, isteğe bağlı PawnIO ve çakışan servis tespiti, temiz kaldırıcı (uninstaller), anonim teşhis raporu dışa aktarma ve `winget` hazırlığı (SignPath Foundation imzasıyla birlikte).
