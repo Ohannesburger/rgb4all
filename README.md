@@ -14,20 +14,20 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> ·
   <a href="#resource-footprint--zero-leak-benchmark"><b>Benchmarks (~5 MB RAM)</b></a> ·
-  <a href="#supported-brands--reference-test-system-v040"><b>Supported hardware</b></a> ·
+  <a href="#supported-brands--reference-test-system-v050"><b>Supported hardware</b></a> ·
   <a href="#roadmap-v01x--v050"><b>Roadmap</b></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.4.0-00b4ff" alt="Release v0.4.0">
+  <img src="https://img.shields.io/badge/release-v0.5.0-00b4ff" alt="Release v0.5.0">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-4.85%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="4.85 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
 
-<p align="center"><img src="docs/hero-v0.2-en.png" width="920" alt="rgb4all v0.4.0 Web Control Panel managing multi-vendor RGB devices"><br>
-<sub><code>rgb4all v0.4.0</code> running live on Windows 11 with offline <code>ola</code>, <code>motion</code>, and <code>two.js</code> preview across Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
+<p align="center"><img src="docs/hero-v0.2-en.png" width="920" alt="rgb4all v0.5.0 Web Control Panel managing multi-vendor RGB devices"><br>
+<sub><code>rgb4all v0.5.0</code> running live on Windows 11 with both the zero-RAM Web UI (<code>:7878</code>) and optional native Rust desktop UI (<code>rgb4all-ui.exe</code>) across Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
 
 ---
 
@@ -47,7 +47,9 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 ---
 
-## What you can do (`v0.4.0`)
+## What you can do (`v0.5.0`)
+
+- **Native Windows Desktop UI (`rgb4all-ui.exe`) + Web UI (`:7878`)** — Choose your preferred tray interface (`Use Windows UI` / `Use Web UI` synced between both UIs). Left-clicking the tray icon opens your chosen interface; right-clicking offers both. Includes a native GUI Setup & Uninstaller (`--setup` / `--uninstall`).
 
 - **One panel for multiple brands** — Control keyboard, mouse, AIO cooler, motherboard/case ARGB fans, GPU, and DDR4/DDR5 memory simultaneously or individually, with brand filter pills and per-device brightness sliders.
 - **Hardware Offload (0% RF / CPU)** — Uploads `Breathing` (`0x02`) and `Rainbow` (`0x03`) directly to supported Logitech HID++ `0x8071` chips (`hardware_offload = true` default) so the daemon sends zero animation frames over RF/CPU.
@@ -70,24 +72,24 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously:
 
-| Metric | 4 Vendor RGB Suites *(Combined)* | `rgb4all v0.4.0` *(Native Rust)* |
+| Metric | 4 Vendor RGB Suites *(Combined)* | `rgb4all v0.5.0` *(Native Rust)* |
 | :--- | :--- | :--- |
 | **Background Processes / Services** | 15+ processes & kernel services | **1 silent `.exe`** (`windows_subsystem`) |
 | **Disk / Binary Size** | ~3.5+ GB installed | **~4 MB** single standalone binary |
 | **Settled Idle RAM (Working Set)** | ~1.5 – 2.5 GB | **`4.85 MB`** *(Private: `6.45 MB`)* |
 | **Warmed Peak RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
-| **Optional Native Desktop UI (`rgb4all-ui.exe`, `v0.5.0-dev`)** | Always resident (hundreds of MB) | **`~55–60 MB`** *only while UI window is open* (**`0 MB`** when closed) |
+| **Optional Native Desktop UI (`rgb4all-ui.exe`, `v0.5.0`)** | Always resident (hundreds of MB) | **`~55–60 MB`** *only while UI window is open* (**`0 MB`** when closed) |
 | **Idle CPU Usage (Static / Off)** | 1.5% – 6.0% continuous | **`0.0%`** (`tokio::Notify` zero-spin sleep) |
 | **75-Cycle Stress & Handle Leak Test** | — | **`238 → 238` handles (`Δ = 0`, zero leak)** |
 
-<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further. In `v0.5.0-dev`, the 24/7 background daemon (`rgb4all.exe`) continues to run at ~5–7 MB RAM; launching the optional `eframe`/`glow` native desktop window (`rgb4all-ui.exe`) allocates ~55–60 MB of OpenGL/font-atlas memory while open and releases all of it (`0 MB`) as soon as the window is closed.*</sub>
+<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further. In `v0.5.0`, the 24/7 background daemon (`rgb4all.exe`, `~3.98 MB`) continues to run at ~5–7 MB RAM; launching the optional `eframe`/`glow` native desktop window (`rgb4all-ui.exe`, `~6.04 MB`) allocates ~55–60 MB of OpenGL/font-atlas memory while open and releases all of it (`0 MB`) as soon as the window is closed.*</sub>
 
 ---
 
-## Supported Brands & Reference Test System (`v0.4.0`)
+## Supported Brands & Reference Test System (`v0.5.0`)
 
 > [!IMPORTANT]
-> **`v0.4.0` Hardware Scope (Intel + AMD Active Together):** `rgb4all v0.4.0` supports **8 major RGB brands** — **Logitech, NZXT, Colorful (NVIDIA NVAPI + Motherboard ARGB), Corsair, AMD, MSI, Razer, and SteelSeries**. **Both Intel I801 (`SmbusI801.bin`) and AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM drivers are active simultaneously** via signed `PawnIO` (not Intel-only or AMD-only!).
+> **`v0.5.0` Hardware Scope (Intel + AMD Active Together):** `rgb4all v0.5.0` supports **8 major RGB brands** — **Logitech, NZXT, Colorful (NVIDIA NVAPI + Motherboard ARGB), Corsair, AMD, MSI, Razer, and SteelSeries**. **Both Intel I801 (`SmbusI801.bin`) and AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM drivers are active simultaneously** via signed `PawnIO` (not Intel-only or AMD-only!). Run `rgb4all.exe` **as Administrator** so `PawnIO.sys` can open Corsair DDR5 / AMD SMBus DRAM.
 
 ### Tested Reference Workstation
 - **CPU:** Intel Core i9-14900KF
@@ -201,7 +203,7 @@ cargo build --release
 .\target\release\rgb4all.exe serve                # Silent background daemon + Tray + Web UI (:7878)
 .\target\release\rgb4all.exe serve --no-tray      # Headless daemon mode
 .\target\release\rgb4all.exe --version            # Print version & author signature
-.\target\release\rgb4all-ui.exe                   # Launch v0.5.0-dev native Rust desktop UI (feat/v0.5-native-ui)
+.\target\release\rgb4all-ui.exe                   # Launch v0.5.0 native Rust desktop UI
 .\target\release\rgb4all-ui.exe --setup           # Open native GUI Setup & Uninstaller (--uninstall for Windows Apps removal)
 ```
 
@@ -232,8 +234,8 @@ cargo build --release
 - **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + XOR CRC) and **SteelSeries** (`VID 1038` Apex/Rival/Arctis USB HID) drivers.
 - **`v0.2.0` *(UI & Smart Automation)*:** Unified glassmorphism **Web UI & `rgb4all.com`** powered by offline-bundled **`ola`**, **`motion`**, and **`two.js`** (interactive live rig preview), **Process History (Last 5)**, **Force Device Refresh**, brand filters, per-device brightness, profile create/delete + JSON `Export`/`Import`, persistent `EN/TR` preference, vendor conflict warning badge, **Process Auto-Switch**, **Global Hotkeys**, and **Lock/Sleep (`Win+L`) Auto-Blackout** (all strictly **default OFF**, zero threads when off), optional **LAN / API token** auth, GitHub icon, and passive SemVer Update Checker.
 - **`v0.3.0` *(Auto Setup & Hardware Offload)*:** **Hardware Effect Offload** (`RgbDevice::offload_effect`, Logitech `0x8071` Breathing/Rainbow chip offload for 0% RF/CPU), **`rgb4all setup`** CLI + interactive wizard (`--install`, `--uninstall`, `--startup-on`, `--fix-conflicts`, `packaging/setup.ps1`), **`winget` manifest** (`packaging/winget/`), and **schema v2 `diag --export`**.
-- **`v0.4.0` *(Auto Updater & Screen Ambience — Current)*:** **DXGI Desktop Duplication** `ScreenAmbience` effect (with lightweight 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI one-click **Update Now** (`SHA256SUMS.txt` verified `.bak` swap + clean restart), and full docs & site synchronization across Intel + AMD SMBus platforms.
-- **`v0.5.0-dev` *(Native Windows UI — `feat/v0.5-native-ui`)*:** Dedicated lightweight native Rust desktop application (`crates/rgb-ui` → `rgb4all-ui.exe`, built on `eframe` / `egui` — zero Electron/WebView2) paired with the daemon's `:7878` REST API, featuring glassmorphism theme, interactive `Painter` rig preview, TR/EN switching, DXGI `ScreenAmbience`, Smart Automation toggles, Process History, offline daemon launcher, and integrated Update Checker.
+- **`v0.4.0` *(Auto Updater & Screen Ambience)*:** **DXGI Desktop Duplication** `ScreenAmbience` effect (with lightweight 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI one-click **Update Now** (`SHA256SUMS.txt` verified `.bak` swap + clean restart), and full docs & site synchronization across Intel + AMD SMBus platforms.
+- **`v0.5.0` *(Native Windows UI — Current)*:** Dedicated lightweight native Rust desktop application (`crates/rgb-ui` → `rgb4all-ui.exe`, `~6.04 MB`, built on `eframe` / `egui` — zero Electron/WebView2) paired with the daemon's `:7878` REST API, featuring glassmorphism theme, interactive `Painter` rig preview, TR/EN switching, DXGI `ScreenAmbience`, Smart Automation toggles, Process History, offline daemon launcher, integrated Update Checker, **Native GUI Setup & Uninstaller (`--setup` / `--uninstall`)**, and synchronized **`preferred_ui` tray interface toggle** (`Use Windows UI` / `Use Web UI`).
 - **Low Priority / Backlog:** Extended Home Assistant MQTT Auto-Discovery & HACS integration (REST + WebSocket APIs already available).
 
 ---

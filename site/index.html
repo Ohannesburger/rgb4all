@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rgb4all v0.4.0 — One ~4 MB Rust Daemon for All RGB Hardware</title>
-  <meta name="description" content="Control multi-vendor PC RGB hardware from one ~5 MB RAM native Rust daemon. Zero bloatware, zero telemetry." />
+  <title>rgb4all v0.5.0 — One ~4 MB Rust Daemon &amp; Native Windows UI</title>
+  <meta name="description" content="Control multi-vendor PC RGB hardware from one ~5 MB RAM native Rust daemon plus optional native Windows UI. Zero bloatware, zero telemetry." />
   <link rel="icon" type="image/png" href="assets/logo-icon.png" />
-  <link rel="stylesheet" href="style.css?v=0.4.0" />
+  <link rel="stylesheet" href="style.css?v=0.5.0" />
 </head>
 <body>
   <div class="ambient ambient-a" aria-hidden="true"></div>
@@ -16,7 +16,7 @@
     <a class="nav-brand" href="#top">
       <img src="assets/logo-icon.png" alt="rgb4all" />
       <span class="gradient-text">rgb4all</span>
-      <span class="pill-ver">v0.4.0</span>
+      <span class="pill-ver">v0.5.0</span>
     </a>
     <div class="nav-links">
       <a href="#live-demo" data-i18n="navDemo">Canlı Önizleme</a>
@@ -49,7 +49,7 @@
         Farklı markaların GB'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus ve DXGI Screen Ambience — sıfır Electron, sıfır WebView2, sıfır telemetri.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.4.0" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Son Sürümü İndir (v0.4.0)</a>
+        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.5.0" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Son Sürümü İndir (v0.5.0)</a>
         <a class="btn btn-ghost" href="https://github.com/Ohannesburger/rgb4all" target="_blank" rel="noopener noreferrer" data-i18n="ctaGithub">GitHub'da İncele</a>
       </div>
       <div class="hero-stats">
@@ -63,7 +63,7 @@
     <!-- 2. LIVE INTERACTIVE PREVIEW (ola + motion + two.js) -->
     <section class="section reveal" id="live-demo">
       <div class="section-head">
-        <span class="eyebrow" data-i18n="demoEyebrow">v0.4.0 İnteraktif Motor</span>
+        <span class="eyebrow" data-i18n="demoEyebrow">v0.5.0 İnteraktif Motor</span>
         <h2 data-i18n="demoTitle">Arayüzü Şimdi Tarayıcıda Dene</h2>
         <p data-i18n="demoSub">Web UI ile aynı koyu glassmorphism tasarım dili ve canlı, çevrimdışı donanım önizleme sahnesi.</p>
       </div>
@@ -96,9 +96,9 @@
       <div class="frame-wrap glass">
         <div class="frame-bar">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-          <span class="frame-url">http://127.0.0.1:7878 · v0.4.0</span>
+          <span class="frame-url">http://127.0.0.1:7878 · v0.5.0</span>
         </div>
-        <img id="hero-shot" src="assets/hero-v0.2-tr.png?v=0.4.0" alt="rgb4all v0.4.0 control panel screenshot" />
+        <img id="hero-shot" src="assets/hero-v0.2-tr.png?v=0.5.0" alt="rgb4all v0.5.0 control panel screenshot" />
       </div>
       <p class="caption" data-i18n="shotCaption">Görev çubuğundan tek tıkla açılan çift dilli (TR / EN) kontrol paneli — sekme kapandığında UI RAM yükü 0 MB'dır.</p>
     </section>
@@ -148,14 +148,14 @@
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong>rgb4all v0.4.0 (Peak HTTP + WS + 20 FPS)</strong>
+            <strong>rgb4all v0.5.0 (Peak HTTP + WS + 20 FPS)</strong>
             <span class="accent">~17.3 MB RAM</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-mid" style="--w:6%"></div></div>
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong data-i18n="bIdle">rgb4all v0.4.0 (Boşta / HW Offload)</strong>
+            <strong data-i18n="bIdle">rgb4all v0.5.0 (Boşta / HW Offload)</strong>
             <span class="good">~4.85 MB RAM · 0.0% CPU</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-light" style="--w:2%"></div></div>
@@ -224,8 +224,8 @@
         <div class="rm-item glass done"><span class="rm-ver">v0.1.5</span><span data-i18n="rm015"><strong>Razer Chroma</strong> &amp; <strong>SteelSeries</strong> desteği</span></div>
         <div class="rm-item glass done"><span class="rm-ver">v0.2.0</span><span data-i18n="rm020">Glassmorphism Web UI (canlı önizleme), Son 5 İşlem, Force Refresh, Process Auto-Switch &amp; Global Hotkeys (varsayılan kapalı), Uyku/Kilit, JSON Export/Import, çakışma rozeti, opsiyonel LAN / API token</span></div>
         <div class="rm-item glass done"><span class="rm-ver">v0.3.0</span><span data-i18n="rm030">Donanım İçi Efektler (Logitech 0x8071 = %0 RF/CPU), Auto Setup CLI/Sihirbaz, çakışma durdurucu, winget manifesti &amp; v2 <code>diag --export</code></span></div>
-        <div class="rm-item glass done accent-border"><span class="rm-ver">v0.4.0</span><span data-i18n="rm040">Auto Updater (SHA256SUMS.txt + tek tık güncelleme &amp; .bak geri yükleme), DXGI Screen Ambience &amp; Intel/AMD doküman senkronizasyonu</span></div>
-        <div class="rm-item glass"><span class="rm-ver">v0.5.0</span><span data-i18n="rm050">Yerel Windows Masaüstü Arayüzü (Native Windows UI — Sıradaki)</span></div>
+        <div class="rm-item glass done"><span class="rm-ver">v0.4.0</span><span data-i18n="rm040">Auto Updater (SHA256SUMS.txt + tek tık güncelleme &amp; .bak geri yükleme), DXGI Screen Ambience &amp; Intel/AMD doküman senkronizasyonu</span></div>
+        <div class="rm-item glass done accent-border"><span class="rm-ver">v0.5.0</span><span data-i18n="rm050">Yerel Windows Masaüstü Arayüzü (<code>rgb4all-ui.exe</code>, sıfır Electron/WebView2), grafik Setup/Uninstaller &amp; Tray <code>preferred_ui</code> seçici</span></div>
       </div>
     </section>
 

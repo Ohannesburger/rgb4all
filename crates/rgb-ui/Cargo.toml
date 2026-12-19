@@ -1,6 +1,6 @@
 [package]
 name = "rgb-ui"
-version = "0.5.0-dev"
+version = "0.5.0"
 edition.workspace = true
 authors.workspace = true
 license.workspace = true

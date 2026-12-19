@@ -14,20 +14,20 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 <p align="center">
   <a href="#hızlı-başlangıç"><b>Hızlı başlangıç</b></a> ·
   <a href="#kaynak-tüketimi--sızıntı-leak-testi"><b>Kaynak Tüketimi (~5 MB RAM)</b></a> ·
-  <a href="#desteklenen-markalar--referans-test-sistemi-v040"><b>Desteklenen donanımlar</b></a> ·
+  <a href="#desteklenen-markalar--referans-test-sistemi-v050"><b>Desteklenen donanımlar</b></a> ·
   <a href="#yol-haritası-v01x--v050"><b>Yol Haritası</b></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.4.0-00b4ff" alt="Sürüm v0.4.0">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.5.0-00b4ff" alt="Sürüm v0.5.0">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
-<p align="center"><img src="hero-v0.2-tr.png" width="920" alt="rgb4all v0.4.0 Türkçe Web Kontrol Paneli"><br>
-<sub>Windows 11 üzerinde çevrimdışı <code>ola</code>, <code>motion</code> ve <code>two.js</code> önizlemesiyle Logitech, NZXT, Colorful, Corsair, AMD, MSI, Razer ve SteelSeries donanımlarını yöneten <code>rgb4all v0.4.0</code>.</sub></p>
+<p align="center"><img src="hero-v0.2-tr.png" width="920" alt="rgb4all v0.5.0 Türkçe Web Kontrol Paneli"><br>
+<sub>Windows 11 üzerinde hem sıfır-RAM Web UI (<code>:7878</code>) hem de opsiyonel native Rust masaüstü arayüzüyle (<code>rgb4all-ui.exe</code>) Logitech, NZXT, Colorful, Corsair, AMD, MSI, Razer ve SteelSeries donanımlarını yöneten <code>rgb4all v0.5.0</code>.</sub></p>
 
 ---
 
@@ -47,7 +47,9 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Neler Yapabilirsiniz? (`v0.4.0`)
+## Neler Yapabilirsiniz? (`v0.5.0`)
+
+- **Native Windows Masaüstü Arayüzü (`rgb4all-ui.exe`) + Web UI (`:7878`)** — Ayarlardan görev çubuğu varsayılan arayüzünü seçin (`Windows UI Kullan` / `Web UI Kullan`). Sol tık seçili arayüzü, sağ tık her ikisini birden sunar. Grafik arayüzlü Kurulum/Kaldırma sihirbazı (`--setup` / `--uninstall`) dahildir.
 
 - **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR4/DDR5 RAM aydınlatmasını marka filtreleri ve cihaz bazlı parlaklık kaydırıcılarıyla yönetin.
 - **Donanım İçi Efektler (%0 RF / CPU)** — Destekleyen Logitech HID++ `0x8071` cihazlarda (`hardware_offload = true` varsayılan) `Breathing` (`0x02`) ve `Rainbow` (`0x03`) efektlerini doğrudan donanım çipine yükler; daemon loop sıfır RF/CPU trafiği üretir.
@@ -70,24 +72,24 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 6 fiziksel RGB kontrolcünün tamamı bağlıyken Windows 11 Pro x64 üzerinde yapılan canlı ölçüm sonuçları:
 
-| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.4.0` *(Saf Rust)* |
+| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.5.0` *(Saf Rust)* |
 | :--- | :--- | :--- |
 | **Arka Plan Süreç / Servis Sayısı** | 15+ süreç ve servis | **Tek sessiz `.exe`** (`windows_subsystem`) |
 | **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **~4 MB** tek taşınabilir dosya |
 | **Boşta (Idle) RAM Tüketimi** | ~1.5 – 2.5 GB | **`4.85 MB`** Working Set *(Private: `6.45 MB`)* |
 | **Yoğun Kullanım Tepe RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
-| **Opsiyonel Native Masaüstü UI (`rgb4all-ui.exe`, `v0.5.0-dev`)** | Sürekli arka planda (yüzlerce MB) | **`~55–60 MB`** *yalnızca pencere açıkken* (kapatıldığında **`0 MB`**) |
+| **Opsiyonel Native Masaüstü UI (`rgb4all-ui.exe`, `v0.5.0`)** | Sürekli arka planda (yüzlerce MB) | **`~55–60 MB`** *yalnızca pencere açıkken* (kapatıldığında **`0 MB`**) |
 | **Boşta CPU Kullanımı (Sabit / Kapalı)** | %1.5 – %6.0 sürekli | **`%0.0`** (`tokio::Notify` sıfır döngü uyku) |
 | **75 Döngülük Stres & Sızıntı (Leak) Testi** | — | **`238 → 238` handle (`Δ = 0`, sıfır sızıntı)** |
 
-<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. `v0.5.0-dev` ile gelen opsiyonel native masaüstü arayüzü (`rgb4all-ui.exe`), OpenGL (`glow`) ve Türkçe/sembol font atlas yüzeyleri nedeniyle **yalnızca penceresi açıkken ~55–60 MB ek RAM** kullanır; pencere kapatıldığında arka planda çalışmaz (**0 MB** ek yük) ve yalnızca ~5–7 MB tüketen `rgb4all.exe` servisi aktif kalır.*</sub>
+<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. `v0.5.0` ile gelen opsiyonel native masaüstü arayüzü (`rgb4all-ui.exe`, `~6.04 MB`), OpenGL (`glow`) ve Türkçe/sembol font atlas yüzeyleri nedeniyle **yalnızca penceresi açıkken ~55–60 MB ek RAM** kullanır; pencere kapatıldığında arka planda çalışmaz (**0 MB** ek yük) ve yalnızca ~5–7 MB tüketen `rgb4all.exe` servisi aktif kalır.*</sub>
 
 ---
 
-## Desteklenen Markalar & Referans Test Sistemi (`v0.4.0`)
+## Desteklenen Markalar & Referans Test Sistemi (`v0.5.0`)
 
 > [!IMPORTANT]
-> **`v0.4.0` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.4.0` toplam **8 büyük RGB markasını** destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri birlikte aktif** olarak çalışır!
+> **`v0.5.0` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.5.0` toplam **8 büyük RGB markasını** destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri birlikte aktif** olarak çalışır! Corsair DDR5 / AMD SMBus RAM kontrolü için `rgb4all.exe` **Yönetici olarak** çalıştırılmalıdır.
 
 ### Test Edilen Referans Sistem
 - **İşlemci (CPU):** Intel Core i9-14900KF
@@ -135,8 +137,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + XOR CRC) ve **SteelSeries** (`VID 1038` Apex/Rival/Arctis USB HID) desteği.
 - **`v0.2.0` *(UI & Akıllı Otomasyon)*:** Ortak glassmorphism **Web UI & `rgb4all.com`** — yerel gömülü **`ola`**, **`motion`** ve **`two.js`** (canlı kasa/ekipman önizleme sahnesi) — **İşlem Geçmişi (Son 5)**, **Force Device Refresh**, marka filtreleri, cihaz bazlı parlaklık, profil oluşturma/silme + JSON `Export/Import`, kalıcı `TR/EN` dil tercihi, üretici yazılımı çakışma uyarısı, **Otomatik Süreç Geçişi**, **Global Kısayollar** ve **Kilit / Uyku (`Win+L`) Karartma** (varsayılan **KAPALI**, kapalıyken 0 ek thread), opsiyonel **LAN / API token**, GitHub ikonu ve pasif SemVer Update Checker.
 - **`v0.3.0` *(Auto Setup & Donanım İçi Efektler)*:** **Donanım İçi Efekt Yükleme** (`RgbDevice::offload_effect`, Logitech `0x8071` Breathing/Rainbow çip yükleme = %0 RF/CPU), **`rgb4all setup`** CLI + interaktif sihirbaz (`--install`, `--uninstall`, `--startup-on`, `--fix-conflicts`, `packaging/setup.ps1`), **`winget` manifesti** (`packaging/winget/`) ve **v2 `diag --export`**.
-- **`v0.4.0` *(Auto Updater & Ekran Ambiyansı — Güncel)*:** **DXGI Desktop Duplication** `ScreenAmbience` efekti (ve 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI tek tık **Şimdi Güncelle** (`SHA256SUMS.txt` doğrulamalı `.bak` değişimi + temiz yeniden başlatma), Intel + AMD SMBus birlikteliği ve tam doküman/site senkronizasyonu.
-- **`v0.5.0` *(Yerel Windows UI — Sıradaki)*:** Arka plan servisiyle entegre, hafif ve yerel Windows masaüstü uygulaması.
+- **`v0.4.0` *(Auto Updater & Ekran Ambiyansı)*:** **DXGI Desktop Duplication** `ScreenAmbience` efekti (ve 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI tek tık **Şimdi Güncelle** (`SHA256SUMS.txt` doğrulamalı `.bak` değişimi + temiz yeniden başlatma), Intel + AMD SMBus birlikteliği ve tam doküman/site senkronizasyonu.
+- **`v0.5.0` *(Yerel Windows UI — Güncel)*:** `eframe`/`egui` tabanlı (sıfır Electron/WebView2) hafif native Rust masaüstü uygulaması (`rgb4all-ui.exe`, `~6.04 MB`), interaktif `Painter` önizleme, TR/EN, grafik arayüzlü Setup/Uninstaller (`--setup` / `--uninstall`) ve Web UI / Windows UI arasında senkronize görev çubuğu seçici (`preferred_ui`).
 - **Düşük Öncelikli:** Gelişmiş Home Assistant MQTT Auto-Discovery & HACS eklentisi *(mevcut REST + WebSocket API zaten aktiftir)*.
 
 ---
