@@ -100,11 +100,15 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 
 ---
 
-## Yol Haritası (`v0.2` → `v0.5`)
+## Yol Haritası (`v0.1.x` → `v0.5.0`)
 
-- **Donanım Genişletmeleri (`v0.1.x`):** AMD AM4/AM5 SMBus (`SmbusPIIX4`), MSI Mystic Light, Razer Chroma ve SteelSeries HID sürücüleri + SignPath Foundation kod imzalama.
-- **Baştan Yazılmış Web UI & Akıllı Otomasyon (`v0.2.0`):** Sıfırdan tasarlanmış Web arayüzü (cihaz gruplama, bölgesel kontrol, kullanıcı senaryoları), oyun/simülatör süreç algılama (`DCS.exe`, `FlightSimulator.exe`) ve global kısayollar.
-- **Yerel Windows Masaüstü Arayüzü (`v0.5.0`):** Arka plan servisiyle entegre, hafif ve yerel Windows UI uygulaması.
+- **`v0.1.2` *(Minor)*:** Görev çubuğu kısayol & Çıkış (`Exit`) düzeltmesi, 3 örnek kullanıcı senaryosu (*Tam Kırmızı*, *Tam Beyaz*, *Rainbow*), Tray/UI isim & e-posta temizliği ve sağ altta **GitHub profil ikonu (`Ohannesburger`)**, alt çubukta pasif **Update Checker** (GitHub Releases karşılaştırması — *"New update available"*), **tekil örnek kilidi (Single Instance)** ve **log rotasyonu**.
+- **`v0.1.3` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) ve **MSI Mystic Light** (`VID 1462` USB HID) desteği.
+- **`v0.1.4` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + CRC) ve **SteelSeries** (`VID 1038` USB HID) desteği.
+- **`v0.2.0` *(UI & Akıllı Otomasyon)*:** Sıfırdan **Web UI** tasarımı (cihaz gruplama, bölgesel renk, senaryo editörü, kalıcı `TR/EN` dil tercihi ve profil `Import/Export`), **Force Device Refresh** (tek tıkla yeniden donanım tarama), **USB tak-çıkar (Hot-Plug)** algılama, **uyku / kilit ekranı (`Win+L`)** karartma & geri yükleme, oyun/simülatör **süreç algılama** (`DCS.exe`, `FlightSimulator.exe`), **global kısayollar**, üretici yazılımı çakışma uyarısı ve opsiyonel **LAN / API token**.
+- **`v0.3.0` *(Auto Setup)*:** Kurulum sihirbazı, Windows başlangıç ayarı, isteğe bağlı PawnIO ve çakışan servis tespiti, temiz kaldırıcı (uninstaller), anonim teşhis raporu dışa aktarma ve `winget` hazırlığı (SignPath Foundation imzasıyla birlikte).
+- **`v0.4.0` *(Auto Updater)*:** Yeni sürümü indirme, `SHA256SUMS.txt` ve imza doğrulama, yedekli güncelleme ve otomatik yeniden başlatma.
+- **`v0.5.0` *(Yerel Windows UI)*:** Arka plan servisiyle entegre, hafif ve yerel Windows masaüstü uygulaması.
 - **Düşük Öncelikli:** Gelişmiş Home Assistant MQTT Auto-Discovery & HACS eklentisi *(mevcut REST + WebSocket API zaten aktiftir)*.
 
 ---

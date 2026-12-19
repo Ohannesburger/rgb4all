@@ -179,11 +179,15 @@ cargo build --release
 
 ---
 
-## Roadmap (`v0.2` → `v0.5`)
+## Roadmap (`v0.1.x` → `v0.5.0`)
 
-- **Minor Hardware Expansions (`v0.1.x`):** AMD AM4/AM5 SMBus (`SmbusPIIX4`), MSI Mystic Light, Razer Chroma, and SteelSeries HID drivers, plus SignPath Foundation code signing.
-- **Redesigned Web UI & Smart Automation (`v0.2.0`):** Ground-up Web UI redesign (device grouping, per-zone editing, custom scenarios), game/simulator process auto-switch (`DCS.exe`, `FlightSimulator.exe`), and global Windows hotkeys.
-- **Native Windows Desktop UI (`v0.5.0`):** Dedicated lightweight native Windows UI application alongside the headless daemon.
+- **`v0.1.2` *(Minor)*:** System Tray shortcut & Exit fix, 3 example user scenarios (*Full Red*, *Full White*, *Rainbow*), footer/tray branding cleanup with GitHub profile icon (`Ohannesburger`), passive **Update Checker** in UI footer (*"New update available"* against GitHub Releases), **Single Instance** lock, and **log rotation** (max file size).
+- **`v0.1.3` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) and **MSI Mystic Light** (`VID 1462` USB HID) drivers.
+- **`v0.1.4` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + CRC) and **SteelSeries** (`VID 1038` USB HID) drivers.
+- **`v0.2.0` *(UI & Smart Automation)*:** Ground-up **Web UI redesign** (device grouping, per-zone editing, custom scenario editor, persistent `EN/TR` language & profile `Import/Export`), **Force Device Refresh** button/API, **USB hot-plug** detection, **sleep / lock-screen (`Win+L`)** auto-blackout & restore, game/simulator **process auto-switch** (`DCS.exe`, `FlightSimulator.exe`), **global Windows hotkeys**, vendor conflict warning badge, and optional **LAN toggle / API token**.
+- **`v0.3.0` *(Auto Setup)*:** Installer wizard, Windows startup toggle, guided PawnIO & conflicting-service check, clean uninstaller, anonymized diagnostic bundle export, and `winget` readiness (alongside SignPath Foundation signing).
+- **`v0.4.0` *(Auto Updater)*:** Download latest release, verify `SHA256SUMS.txt` & signature, atomic backup/replace, and safe restart.
+- **`v0.5.0` *(Native Windows UI)*:** Dedicated lightweight native Windows desktop application paired with the daemon.
 - **Low Priority / Backlog:** Extended Home Assistant MQTT Auto-Discovery & HACS integration (REST + WebSocket APIs already available).
 
 ---
