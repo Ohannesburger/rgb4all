@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>rgb4all — One ~3 MB Rust Daemon for All RGB Hardware</title>
+  <meta name="description" content="Control multi-vendor PC RGB hardware from one ~5 MB RAM native Rust daemon. Zero bloatware, zero telemetry." />
+  <link rel="icon" type="image/png" href="assets/logo-icon.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="ambient ambient-a" aria-hidden="true"></div>
+  <div class="ambient ambient-b" aria-hidden="true"></div>
+
+  <nav class="navbar">
+    <a class="nav-brand" href="#top">
+      <img src="assets/logo-icon.png" alt="rgb4all" />
+      <span>rgb4all</span>
+      <span class="pill-ver">v0.1.3</span>
+    </a>
+    <div class="nav-links">
+      <a href="#vision" data-i18n="navVision">Vizyon</a>
+      <a href="#benchmark" data-i18n="navBench">Benchmark</a>
+      <a href="#hardware" data-i18n="navHw">Markalar &amp; Plan</a>
+      <a href="#architecture" data-i18n="navArch">Mimari</a>
+      <a href="#crowdsource" data-i18n="navCrowd">Katkıda Bulun</a>
+    </div>
+    <div class="nav-actions">
+      <div class="lang-toggle" role="group" aria-label="Language">
+        <button id="btn-tr" class="active" data-lang="tr">TR</button>
+        <button id="btn-en" data-lang="en">EN</button>
+      </div>
+      <a class="nav-gh" href="https://github.com/Ohannesburger/rgb4all" target="_blank" rel="noopener noreferrer" aria-label="GitHub">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18.92-.26 1.9-.38 2.88-.39.98.01 1.96.13 2.88.39 2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+      </a>
+    </div>
+  </nav>
+
+  <main id="top">
+    <!-- 1. HERO & PURPOSE -->
+    <section class="hero reveal">
+      <div class="hero-badge" data-i18n="heroBadge">Açık Kaynak · GPL-2.0-or-later · Windows 10 &amp; 11</div>
+      <h1 data-i18n="heroTitle">Tüm RGB donanımlar için<br><span class="gradient-text">tek, ~3 MB saf Rust servisi.</span></h1>
+      <p class="hero-sub" data-i18n="heroSub">
+        Farklı markaların GB'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C ve imzalı PawnIO SMBus ile doğrudan donanım kontrolü — sıfır Electron, sıfır WebView2, sıfır telemetri.
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Son Sürümü İndir (v0.1.3)</a>
+        <a class="btn btn-ghost" href="https://github.com/Ohannesburger/rgb4all" target="_blank" rel="noopener noreferrer" data-i18n="ctaGithub">GitHub'da İncele</a>
+      </div>
+      <div class="hero-stats">
+        <div class="stat"><strong>4.85 MB</strong><span data-i18n="statRam">Boşta RAM</span></div>
+        <div class="stat"><strong>0.0%</strong><span data-i18n="statCpu">Boşta CPU</span></div>
+        <div class="stat"><strong>~3 MB</strong><span data-i18n="statSize">Tek Taşınabilir .exe</span></div>
+        <div class="stat"><strong>Δ = 0</strong><span data-i18n="statLeak">Handle / Bellek Sızıntısı</span></div>
+      </div>
+    </section>
+
+    <!-- 2. SCREENSHOT -->
+    <section class="section reveal" id="preview">
+      <div class="frame-wrap">
+        <div class="frame-bar">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="frame-url">http://127.0.0.1:7878</span>
+        </div>
+        <img id="hero-shot" src="assets/hero-v0.1-tr.png" alt="rgb4all control panel screenshot" />
+      </div>
+      <p class="caption" data-i18n="shotCaption">Görev çubuğundan tek tıkla açılan çift dilli (TR / EN) kontrol paneli — sekme kapandığında UI RAM yükü 0 MB'dır.</p>
+    </section>
+
+    <!-- 3. VISION -->
+    <section class="section reveal" id="vision">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="visionEyebrow">Vizyon</span>
+        <h2 data-i18n="visionTitle">Masaüstünden Odaya ve Tüm Eve</h2>
+        <p data-i18n="visionSub">Hedefim yalnızca bir PC yardımcı aracı değil; minimum kaynakla çalışan sade, birleşik bir aydınlatma ekosistemi.</p>
+      </div>
+      <div class="vision-flow">
+        <div class="card vision-card">
+          <div class="step-num">01</div>
+          <h3 data-i18n="v1Title">Desktop &amp; Laptop Uyumu</h3>
+          <p data-i18n="v1Desc">Masaüstü ve dizüstü PC'lerdeki farklı markalara ait RGB donanımların mümkün olan en düşük RAM/CPU tüketimiyle tam ahenkte çalışması.</p>
+        </div>
+        <div class="flow-arrow" aria-hidden="true">→</div>
+        <div class="card vision-card">
+          <div class="step-num">02</div>
+          <h3 data-i18n="v2Title">Home Assistant Köprüsü</h3>
+          <p data-i18n="v2Desc">Dahili REST API ve WebSocket yayını sayesinde PC aydınlatmasını oda sensörlerine, sahnelere ve otomasyonlara bağlama.</p>
+        </div>
+        <div class="flow-arrow" aria-hidden="true">→</div>
+        <div class="card vision-card">
+          <div class="step-num">03</div>
+          <h3 data-i18n="v3Title">Tüm Ev Ekosistemi</h3>
+          <p data-i18n="v3Desc">Nanoleaf, Philips Hue, Govee ve diğer üreticilerin ışıklarını tek, basit ve yönetilebilir bir otomasyon çatısında buluşturma.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. BENCHMARK -->
+    <section class="section reveal" id="benchmark">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="benchEyebrow">Kaynak Tüketimi</span>
+        <h2 data-i18n="benchTitle">GB'larca Bloatware Yerine ~5 MB Rust</h2>
+        <p data-i18n="benchSub">Windows 11 Pro x64 üzerinde 6 fiziksel RGB kontrolcünün tamamı aktifken ölçülen gerçek değerler.</p>
+      </div>
+      <div class="card bench-card">
+        <div class="bench-row">
+          <div class="bench-label">
+            <strong data-i18n="bVendors">4 Üretici RGB Yazılımı (Toplam)</strong>
+            <span>~1.5 – 2.5 GB RAM</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill bar-heavy" style="--w:100%"></div></div>
+        </div>
+        <div class="bench-row">
+          <div class="bench-label">
+            <strong>rgb4all v0.1.3 (Peak HTTP + WS + 20 FPS)</strong>
+            <span class="accent">17.3 MB RAM</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill bar-mid" style="--w:6%"></div></div>
+        </div>
+        <div class="bench-row">
+          <div class="bench-label">
+            <strong data-i18n="bIdle">rgb4all v0.1.3 (Boşta / Statik)</strong>
+            <span class="good">4.85 MB RAM · 0.0% CPU</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill bar-light" style="--w:2%"></div></div>
+        </div>
+        <p class="bench-note" data-i18n="benchNote">
+          * Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır.
+        </p>
+      </div>
+    </section>
+
+    <!-- 5. SUPPORTED BRANDS & ROADMAP -->
+    <section class="section reveal" id="hardware">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="hwEyebrow">Donanım &amp; Yol Haritası</span>
+        <h2 data-i18n="hwTitle">Desteklenen Markalar ve Gelecek Planı</h2>
+      </div>
+      <div class="brand-grid">
+        <div class="card brand-card">
+          <span class="tag tag-ok" data-i18n="tagActive">Aktif</span>
+          <h3>Logitech</h3>
+          <p data-i18n="bLogi">Dinamik HID++ 2.0 keşfi, 0x0005 cihaz adı okuma, G915 TKL &amp; G903 doğrulandı.</p>
+        </div>
+        <div class="card brand-card">
+          <span class="tag tag-ok" data-i18n="tagActive">Aktif</span>
+          <h3>NZXT</h3>
+          <p data-i18n="bNzxt">Direct2024Plus (Kraken Elite/Plus) + Hue2 aile handler'ları.</p>
+        </div>
+        <div class="card brand-card">
+          <span class="tag tag-ok" data-i18n="tagActive">Aktif</span>
+          <h3>Colorful</h3>
+          <p data-i18n="bColorful">2F4C:* anakart ARGB keepalive + Subsys 0x7377 NVAPI I2C GPU.</p>
+        </div>
+        <div class="card brand-card">
+          <span class="tag tag-ok" data-i18n="tagActive">Aktif</span>
+          <h3>Corsair</h3>
+          <p data-i18n="bCorsair">Intel SMBus (PawnIO) Vengeance RGB DDR4/DDR5 adres tarama.</p>
+        </div>
+      </div>
+
+      <div class="roadmap-list">
+        <div class="rm-item done"><span class="rm-ver">v0.1.3</span><span data-i18n="rm013">4 markada universal keşif &amp; anonim <code>diag --export</code></span></div>
+        <div class="rm-item"><span class="rm-ver">v0.1.4</span><span data-i18n="rm014"><strong>AMD</strong> (SmbusPIIX4) &amp; <strong>MSI Mystic Light</strong> desteği</span></div>
+        <div class="rm-item"><span class="rm-ver">v0.1.5</span><span data-i18n="rm015"><strong>Razer Chroma</strong> &amp; <strong>SteelSeries</strong> desteği</span></div>
+        <div class="rm-item accent-border"><span class="rm-ver">v0.2.0</span><span data-i18n="rm020">Sıfırdan yeni Web UI (<code>ola</code> + <code>motion</code> + <code>two.js</code>), Force Refresh, Hot-Plug, Uyku/Kilit, Process Auto-Switch</span></div>
+        <div class="rm-item"><span class="rm-ver">v0.3.0</span><span data-i18n="rm030">Auto Setup (kurulum sihirbazı, başlangıç ayarı, kaldırma)</span></div>
+        <div class="rm-item"><span class="rm-ver">v0.4.0</span><span data-i18n="rm040">Auto Updater (SHA256 + imza doğrulamalı güncelleme)</span></div>
+        <div class="rm-item"><span class="rm-ver">v0.5.0</span><span data-i18n="rm050">Yerel Windows Masaüstü Arayüzü (Native Windows UI)</span></div>
+      </div>
+    </section>
+
+    <!-- 6. ARCHITECTURE -->
+    <section class="section reveal" id="architecture">
+      <div class="section-head">
+        <span class="eyebrow" data-i18n="archEyebrow">Mimari</span>
+        <h2 data-i18n="archTitle">Modüler ve Sıfır-Şişkinlik Rust Katmanları</h2>
+      </div>
+      <div class="arch-grid">
+        <div class="card arch-box">
+          <h4 data-i18n="aLayer1">İstemciler &amp; Otomasyon</h4>
+          <ul>
+            <li>Embedded Web UI (TR / EN)</li>
+            <li>Windows System Tray</li>
+            <li>Home Assistant / REST &amp; WS</li>
+            <li>LibreHardwareMonitor (:8085)</li>
+          </ul>
+        </div>
+        <div class="card arch-box">
+          <h4 data-i18n="aLayer2">rgb4all Çekirdek</h4>
+          <ul>
+            <li>Axum HTTP / WebSocket</li>
+            <li>RgbEngine (0% Idle Notify)</li>
+            <li>config.toml + atomic state.json</li>
+            <li>Single Instance + 5 MB Log Rotate</li>
+          </ul>
+        </div>
+        <div class="card arch-box">
+          <h4 data-i18n="aLayer3">Donanım Sürücüleri</h4>
+          <ul>
+            <li>driver-logitech (HID++ 2.0)</li>
+            <li>driver-nzxt (USB HID)</li>
+            <li>driver-colorful (HID + NVAPI)</li>
+            <li>driver-corsair (PawnIO SMBus)</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. CALL TO CROWDSOURCE -->
+    <section class="section reveal" id="crowdsource">
+      <div class="card crowd-card">
+        <span class="eyebrow" data-i18n="crowdEyebrow">Topluluk Desteği</span>
+        <h2 data-i18n="crowdTitle">rgb4all'ı Birlikte Evrensel Yapalım</h2>
+        <p data-i18n="crowdSub">Piyasadaki her RGB donanıma fiziksel erişimim yok. Kişisel veri içermeyen tek bir JSON raporuyla kendi cihazının desteklenmesine katkı sağlayabilirsin.</p>
+        <div class="cmd-box">
+          <code id="diag-cmd">.\rgb4all.exe diag --export</code>
+          <button class="btn btn-small" id="copy-cmd" data-i18n="copyBtn">Kopyala</button>
+        </div>
+        <div class="crowd-steps">
+          <span data-i18n="cs1"><strong>1.</strong> <code>rgb4all-diag.json</code> üret</span>
+          <span data-i18n="cs2"><strong>2.</strong> GitHub Issue'da model adını yaz</span>
+          <span data-i18n="cs3"><strong>3.</strong> Yeni sürümde test et veya PR aç</span>
+        </div>
+        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/issues/new" target="_blank" rel="noopener noreferrer" data-i18n="crowdCta">Donanım Raporu Gönder (Issue)</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-left">
+      <img src="assets/logo-full.png" alt="rgb4all" />
+      <span>rgb4all · GPL-2.0-or-later · Open Source</span>
+    </div>
+    <a class="footer-gh" href="https://github.com/Ohannesburger" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18.92-.26 1.9-.38 2.88-.39.98.01 1.96.13 2.88.39 2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+      <span>GitHub</span>
+    </a>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
