@@ -26,7 +26,7 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
   <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
 
-<p align="center"><img src="docs/hero-v0.2-en.png" width="920" alt="rgb4all v0.5.0 Web Control Panel managing multi-vendor RGB devices"><br>
+<p align="center"><img src="docs/hero-v0.5-en.png" width="920" alt="rgb4all v0.5.0 Web Control Panel managing multi-vendor RGB devices"><br>
 <sub><code>rgb4all v0.5.0</code> running live on Windows 11 with both the zero-RAM Web UI (<code>:7878</code>) and optional native Rust desktop UI (<code>rgb4all-ui.exe</code>) across Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
 
 ---
@@ -236,7 +236,7 @@ cargo build --release
 - **`v0.3.0` *(Auto Setup & Hardware Offload)*:** **Hardware Effect Offload** (`RgbDevice::offload_effect`, Logitech `0x8071` Breathing/Rainbow chip offload for 0% RF/CPU), **`rgb4all setup`** CLI + interactive wizard (`--install`, `--uninstall`, `--startup-on`, `--fix-conflicts`, `packaging/setup.ps1`), **`winget` manifest** (`packaging/winget/`), and **schema v2 `diag --export`**.
 - **`v0.4.0` *(Auto Updater & Screen Ambience)*:** **DXGI Desktop Duplication** `ScreenAmbience` effect (with lightweight 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI one-click **Update Now** (`SHA256SUMS.txt` verified `.bak` swap + clean restart), and full docs & site synchronization across Intel + AMD SMBus platforms.
 - **`v0.5.0` *(Native Windows UI — Current)*:** Dedicated lightweight native Rust desktop application (`crates/rgb-ui` → `rgb4all-ui.exe`, `~6.04 MB`, built on `eframe` / `egui` — zero Electron/WebView2) paired with the daemon's `:7878` REST API, featuring glassmorphism theme, interactive `Painter` rig preview, TR/EN switching, DXGI `ScreenAmbience`, Smart Automation toggles, Process History, offline daemon launcher, integrated Update Checker, **Native GUI Setup & Uninstaller (`--setup` / `--uninstall`)**, and synchronized **`preferred_ui` tray interface toggle** (`Use Windows UI` / `Use Web UI`).
-- **Low Priority / Backlog:** Extended Home Assistant MQTT Auto-Discovery & HACS integration (REST + WebSocket APIs already available).
+- **Onwards from `v0.5.0` *(In Planning)*:** **HA integration with full home support** — MQTT Auto-Discovery, HACS companion, and whole-room/whole-home lighting sync (Nanoleaf, Philips Hue, Govee, and more). REST + WebSocket APIs are already available today.
 
 ---
 

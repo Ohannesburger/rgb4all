@@ -98,7 +98,7 @@
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
           <span class="frame-url">http://127.0.0.1:7878 · v0.5.0</span>
         </div>
-        <img id="hero-shot" src="assets/hero-v0.2-tr.png?v=0.5.0" alt="rgb4all v0.5.0 control panel screenshot" />
+        <img id="hero-shot" src="assets/hero-v0.5-tr.png?v=0.5.0" alt="rgb4all v0.5.0 control panel screenshot" />
       </div>
       <p class="caption" data-i18n="shotCaption">Görev çubuğundan tek tıkla açılan çift dilli (TR / EN) kontrol paneli — sekme kapandığında UI RAM yükü 0 MB'dır.</p>
     </section>
@@ -148,6 +148,13 @@
         </div>
         <div class="bench-row">
           <div class="bench-label">
+            <strong data-i18n="bWinUi">rgb4all v0.5.0 Windows UI (yalnızca pencere açıkken)</strong>
+            <span class="violet">~55 – 60 MB RAM (kapalıyken 0 MB)</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill bar-ui" style="--w:10%"></div></div>
+        </div>
+        <div class="bench-row">
+          <div class="bench-label">
             <strong>rgb4all v0.5.0 (Peak HTTP + WS + 20 FPS)</strong>
             <span class="accent">~17.3 MB RAM</span>
           </div>
@@ -161,7 +168,7 @@
           <div class="bar-track"><div class="bar-fill bar-light" style="--w:2%"></div></div>
         </div>
         <p class="bench-note" data-i18n="benchNote">
-          * Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır.
+          * Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Native Windows UI (rgb4all-ui.exe) kapatıldığında arka planda 0 MB tüketir; 7/24 çalışan arka plan servisi yalnızca ~4.85–7 MB RAM kullanır.
         </p>
       </div>
     </section>
@@ -226,6 +233,7 @@
         <div class="rm-item glass done"><span class="rm-ver">v0.3.0</span><span data-i18n="rm030">Donanım İçi Efektler (Logitech 0x8071 = %0 RF/CPU), Auto Setup CLI/Sihirbaz, çakışma durdurucu, winget manifesti &amp; v2 <code>diag --export</code></span></div>
         <div class="rm-item glass done"><span class="rm-ver">v0.4.0</span><span data-i18n="rm040">Auto Updater (SHA256SUMS.txt + tek tık güncelleme &amp; .bak geri yükleme), DXGI Screen Ambience &amp; Intel/AMD doküman senkronizasyonu</span></div>
         <div class="rm-item glass done accent-border"><span class="rm-ver">v0.5.0</span><span data-i18n="rm050">Yerel Windows Masaüstü Arayüzü (<code>rgb4all-ui.exe</code>, sıfır Electron/WebView2), grafik Setup/Uninstaller &amp; Tray <code>preferred_ui</code> seçici</span></div>
+        <div class="rm-item glass"><span class="rm-ver">v0.5+</span><span data-i18n="rmNext">Tam ev destekli Home Assistant entegrasyonu (planlamada) — Nanoleaf, Philips Hue, Govee &amp; tüm oda otomasyonu</span></div>
       </div>
     </section>
 

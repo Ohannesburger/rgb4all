@@ -41,8 +41,9 @@ const I18N = {
     benchTitle: 'GB\'larca Bloatware Yerine ~5 MB Rust',
     benchSub: 'Windows 11 Pro x64 üzerinde 6 fiziksel RGB kontrolcünün tamamı aktifken ölçülen gerçek değerler.',
     bVendors: '4 Üretici RGB Yazılımı (Toplam)',
+    bWinUi: 'rgb4all v0.5.0 Windows UI (yalnızca pencere açıkken)',
     bIdle: 'rgb4all v0.5.0 (Boşta / HW Offload)',
-    benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır.',
+    benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Native Windows UI (rgb4all-ui.exe) kapatıldığında arka planda 0 MB tüketir; 7/24 çalışan arka plan servisi yalnızca ~4.85–7 MB RAM kullanır.',
     hwEyebrow: 'Donanım & Yol Haritası',
     hwTitle: 'Desteklenen Markalar ve Gelecek Planı',
     tagActive: 'Aktif',
@@ -65,6 +66,7 @@ const I18N = {
     rm030: 'Donanım İçi Efektler (Logitech 0x8071 = %0 RF/CPU), Auto Setup CLI/Sihirbaz, çakışma durdurucu, winget manifesti &amp; v2 <code>diag --export</code>',
     rm040: 'Auto Updater (SHA256SUMS.txt + tek tık güncelleme &amp; .bak geri yükleme), DXGI Screen Ambience &amp; Intel/AMD doküman senkronizasyonu',
     rm050: 'Yerel Windows Masaüstü Arayüzü (<code>rgb4all-ui.exe</code>, sıfır Electron/WebView2), grafik Setup/Uninstaller &amp; Tray <code>preferred_ui</code> seçici',
+    rmNext: 'Tam ev destekli Home Assistant entegrasyonu (planlamada) — Nanoleaf, Philips Hue, Govee &amp; tüm oda otomasyonu',
     archEyebrow: 'Mimari',
     archTitle: 'Modüler ve Sıfır-Şişkinlik Rust Katmanları',
     aLayer1: 'İstemciler & Otomasyon',
@@ -122,8 +124,9 @@ const I18N = {
     benchTitle: '~5 MB Native Rust vs. Gigabytes of Bloat',
     benchSub: 'Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously.',
     bVendors: '4 Vendor RGB Suites (Combined)',
+    bWinUi: 'rgb4all v0.5.0 Windows UI (only while window is open)',
     bIdle: 'rgb4all v0.5.0 (Idle / HW Offload)',
-    benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further.',
+    benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further. The optional native Windows UI (rgb4all-ui.exe) uses 0 MB when closed; the 24/7 background daemon stays at ~4.85–7 MB RAM.',
     hwEyebrow: 'Hardware & Roadmap',
     hwTitle: 'Supported Brands & Future Plan',
     tagActive: 'Active',
@@ -146,6 +149,7 @@ const I18N = {
     rm030: 'Hardware Offload (Logitech 0x8071 = 0% RF/CPU), Auto Setup CLI/Wizard, conflict fixer, winget manifest &amp; v2 <code>diag --export</code>',
     rm040: 'Auto Updater (SHA256SUMS.txt + one-click update &amp; .bak swap), DXGI Screen Ambience &amp; Intel/AMD docs sync',
     rm050: 'Native Windows Desktop UI (<code>rgb4all-ui.exe</code>, zero Electron/WebView2), GUI Setup/Uninstaller &amp; Tray <code>preferred_ui</code> toggle',
+    rmNext: 'HA integration with full home support (in planning) — Nanoleaf, Philips Hue, Govee &amp; whole-room automation',
     archEyebrow: 'Architecture',
     archTitle: 'Modular, Zero-Bloat Rust Layers',
     aLayer1: 'Clients & Automation',
@@ -180,7 +184,7 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  document.getElementById('hero-shot').src = lang === 'tr' ? 'assets/hero-v0.2-tr.png?v=0.4.0' : 'assets/hero-v0.2-en.png?v=0.4.0';
+  document.getElementById('hero-shot').src = lang === 'tr' ? 'assets/hero-v0.5-tr.png?v=0.5.0' : 'assets/hero-v0.5-en.png?v=0.5.0';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];

@@ -303,11 +303,13 @@ h1 {
 .bench-row { margin-bottom: 18px; }
 .bench-label { display: flex; justify-content: space-between; font-size: 0.9rem; margin-bottom: 7px; gap: 10px; flex-wrap: wrap; }
 .bench-label .accent { color: var(--accent); font-weight: 700; }
+.bench-label .violet { color: #c4b5fd; font-weight: 700; }
 .bench-label .good { color: var(--good); font-weight: 700; }
 .bar-track { height: 14px; background: rgba(148, 163, 184, 0.12); border-radius: 999px; overflow: hidden; }
 .bar-fill { height: 100%; width: 0; border-radius: 999px; transition: width 1.1s cubic-bezier(.22,1,.36,1); }
 .reveal.visible .bar-fill { width: var(--w); }
 .bar-heavy { background: linear-gradient(90deg, #ef4444, #f97316); }
+.bar-ui { background: linear-gradient(90deg, #7c3aed, #a78bfa); }
 .bar-mid { background: linear-gradient(90deg, #0284c7, #38bdf8); }
 .bar-light { background: linear-gradient(90deg, #16a34a, #4ade80); }
 .bench-note { font-size: 0.8rem; color: var(--muted); margin-top: 10px; }

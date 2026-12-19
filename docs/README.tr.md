@@ -26,7 +26,7 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
-<p align="center"><img src="hero-v0.2-tr.png" width="920" alt="rgb4all v0.5.0 Türkçe Web Kontrol Paneli"><br>
+<p align="center"><img src="hero-v0.5-tr.png" width="920" alt="rgb4all v0.5.0 Türkçe Web Kontrol Paneli"><br>
 <sub>Windows 11 üzerinde hem sıfır-RAM Web UI (<code>:7878</code>) hem de opsiyonel native Rust masaüstü arayüzüyle (<code>rgb4all-ui.exe</code>) Logitech, NZXT, Colorful, Corsair, AMD, MSI, Razer ve SteelSeries donanımlarını yöneten <code>rgb4all v0.5.0</code>.</sub></p>
 
 ---
@@ -139,7 +139,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.3.0` *(Auto Setup & Donanım İçi Efektler)*:** **Donanım İçi Efekt Yükleme** (`RgbDevice::offload_effect`, Logitech `0x8071` Breathing/Rainbow çip yükleme = %0 RF/CPU), **`rgb4all setup`** CLI + interaktif sihirbaz (`--install`, `--uninstall`, `--startup-on`, `--fix-conflicts`, `packaging/setup.ps1`), **`winget` manifesti** (`packaging/winget/`) ve **v2 `diag --export`**.
 - **`v0.4.0` *(Auto Updater & Ekran Ambiyansı)*:** **DXGI Desktop Duplication** `ScreenAmbience` efekti (ve 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI tek tık **Şimdi Güncelle** (`SHA256SUMS.txt` doğrulamalı `.bak` değişimi + temiz yeniden başlatma), Intel + AMD SMBus birlikteliği ve tam doküman/site senkronizasyonu.
 - **`v0.5.0` *(Yerel Windows UI — Güncel)*:** `eframe`/`egui` tabanlı (sıfır Electron/WebView2) hafif native Rust masaüstü uygulaması (`rgb4all-ui.exe`, `~6.04 MB`), interaktif `Painter` önizleme, TR/EN, grafik arayüzlü Setup/Uninstaller (`--setup` / `--uninstall`) ve Web UI / Windows UI arasında senkronize görev çubuğu seçici (`preferred_ui`).
-- **Düşük Öncelikli:** Gelişmiş Home Assistant MQTT Auto-Discovery & HACS eklentisi *(mevcut REST + WebSocket API zaten aktiftir)*.
+- **`v0.5.0` Sonrası *(Planlamada)*:** **Tam ev destekli Home Assistant entegrasyonu** — MQTT Auto-Discovery, HACS eklentisi ve Nanoleaf / Philips Hue / Govee gibi akıllı ev ışıklarıyla oda/ev geneli senkronizasyon *(mevcut REST + WebSocket API zaten aktiftir)*.
 
 ---
 
