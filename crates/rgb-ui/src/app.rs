@@ -84,7 +84,6 @@ pub struct RgbUiApp {
 
     // Topbar / connection controls
     url_input: String,
-    show_conn_bar: bool,
 
     // Token modal
     show_token_modal: bool,
@@ -170,7 +169,6 @@ impl RgbUiApp {
             logo_tex,
             rig: RigPreviewState::default(),
             last_right_col_height: 440.0,
-            show_conn_bar: false,
             show_token_modal: false,
             show_setup_modal: matches!(mode, LaunchMode::OpenSetup | LaunchMode::OpenUninstall),
             setup_uninstall_focus: mode == LaunchMode::OpenUninstall,
@@ -386,9 +384,8 @@ impl RgbUiApp {
         });
     }
 
-    fn draw_topbar_controls(&mut self, ui: &mut Ui, t_sec: f32) {
+    fn draw_topbar_controls(&mut self, ui: &mut Ui) {
         let lang = self.lang;
-        let spin_angle = self.spin_millirad(t_sec);
 
         // Power ON / OFF
         let master_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(false);
@@ -411,49 +408,22 @@ impl RgbUiApp {
             self.worker.send(ApiCommand::SetPower(false));
         }
 
-        // Force Refresh (vector icon, spins when refreshing)
+        // Unified Settings & Setup button (single entry point in UI)
         if styled_icon_button(
             ui,
-            Some(VectorIcon::Refresh { spin_angle }),
-            tr(lang, "lbl_refresh"),
-            BtnStyle::Ghost,
-            self.daemon_online && !self.refreshing_devices,
+            Some(VectorIcon::Gear),
+            tr(lang, "btn_settings"),
+            BtnStyle::SubtleCyan,
+            true,
         )
         .clicked()
         {
-            self.refreshing_devices = true;
-            self.worker.send(ApiCommand::RefreshDevices);
+            self.setup_uninstall_focus = false;
+            self.setup_msg = None;
+            self.worker
+                .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
+            self.show_setup_modal = true;
         }
-
-        // Language Switch EN | TR
-        Frame::NONE
-            .fill(SURFACE_ELEVATED)
-            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-            .corner_radius(CornerRadius::same(255))
-            .inner_margin(Margin::symmetric(3, 2))
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                for (code, target) in [("TR", Lang::Tr), ("EN", Lang::En)] {
-                    let active = self.lang == target;
-                    let btn = egui::Button::new(
-                        RichText::new(code)
-                            .size(11.5)
-                            .strong()
-                            .color(if active {
-                                Color32::from_rgb(5, 17, 29)
-                            } else {
-                                TEXT_MUTED
-                            }),
-                    )
-                    .fill(if active { CYAN } else { Color32::TRANSPARENT })
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(255))
-                    .min_size(Vec2::new(30.0, 22.0));
-                    if ui.add(btn).clicked() && !active {
-                        self.set_lang(target);
-                    }
-                }
-            });
     }
 
     fn draw_topbar_pills(&mut self, ui: &mut Ui) {
@@ -482,48 +452,7 @@ impl RgbUiApp {
             BORDER_SUBTLE,
         );
 
-        // Perf Pill (with hover tooltip explaining daemon vs UI open RAM)
-        let perf_resp = ui
-            .scope(|ui| {
-                pill_badge(
-                    ui,
-                    tr(lang, "perf_pill"),
-                    EMERALD_SOFT,
-                    Color32::from_rgba_unmultiplied(34, 197, 94, 22),
-                    Color32::from_rgba_unmultiplied(34, 197, 94, 85),
-                );
-            })
-            .response;
-        perf_resp.on_hover_text(tr(lang, "perf_tooltip"));
-
-        // Security / LAN / Token badge
-        let sec_lbl = if let Some(ref st) = self.status {
-            if st.auth_required {
-                tr(lang, "sec_token")
-            } else if st.lan_enabled {
-                tr(lang, "sec_lan")
-            } else {
-                tr(lang, "sec_local")
-            }
-        } else {
-            tr(lang, "tok_btn")
-        };
-        if ui
-            .add(
-                egui::Button::new(RichText::new(sec_lbl).size(11.5).strong().color(VIOLET_SOFT))
-                    .fill(Color32::from_rgba_unmultiplied(139, 92, 246, 26))
-                    .stroke(Stroke::new(
-                        1.0,
-                        Color32::from_rgba_unmultiplied(139, 92, 246, 90),
-                    ))
-                    .corner_radius(CornerRadius::same(255)),
-            )
-            .clicked()
-        {
-            self.show_conn_bar = !self.show_conn_bar;
-        }
-
-        // Conflict warning badge (vector warning icon!)
+        // Conflict warning badge (only when active conflict exists)
         if let Some(ref st) = self.status {
             if !st.conflicts.is_empty() {
                 icon_pill_badge(
@@ -542,63 +471,44 @@ impl RgbUiApp {
         }
     }
 
-    fn draw_topbar(&mut self, ui: &mut Ui, t_sec: f32) {
+    fn draw_topbar(&mut self, ui: &mut Ui) {
         glass_frame().show(ui, |ui| {
             let panel_w = ui.available_width();
             ui.set_min_width(panel_w);
             ui.set_max_width(panel_w);
 
-            if panel_w >= 1180.0 {
+            if panel_w >= 820.0 {
                 ui.horizontal(|ui| {
                     self.draw_brand_block(ui);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        self.draw_topbar_controls(ui, t_sec);
+                        ui.spacing_mut().item_spacing.x = 7.0;
+                        self.draw_topbar_controls(ui);
                         self.draw_topbar_pills(ui);
                     });
                 });
-            } else if panel_w >= 760.0 {
-                ui.horizontal(|ui| {
-                    self.draw_brand_block(ui);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        self.draw_topbar_controls(ui, t_sec);
-                    });
-                });
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                    self.draw_topbar_pills(ui);
-                });
             } else {
                 self.draw_brand_block(ui);
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                    self.draw_topbar_controls(ui, t_sec);
-                });
-                ui.add_space(4.0);
+                ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                     self.draw_topbar_pills(ui);
+                    self.draw_topbar_controls(ui);
                 });
             }
         });
     }
 
-    fn draw_offline_or_conn_bar(&mut self, ui: &mut Ui) {
-        if self.daemon_online && !self.show_conn_bar {
+    fn draw_offline_bar(&mut self, ui: &mut Ui) {
+        if self.daemon_online {
             return;
         }
         let lang = self.lang;
-        let border_col = if self.daemon_online {
-            BORDER_SUBTLE
-        } else {
-            Color32::from_rgba_unmultiplied(245, 158, 11, 130)
-        };
         Frame::NONE
             .fill(Color32::from_rgba_unmultiplied(20, 27, 45, 238))
-            .stroke(Stroke::new(1.0, border_col))
+            .stroke(Stroke::new(
+                1.0,
+                Color32::from_rgba_unmultiplied(245, 158, 11, 130),
+            ))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
@@ -606,23 +516,19 @@ impl RgbUiApp {
                 ui.set_min_width(panel_w);
                 ui.set_max_width(panel_w);
                 ui.horizontal_wrapped(|ui| {
-                    if !self.daemon_online {
-                        let (ico_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
-                        paint_vector_icon(
-                            ui.painter(),
-                            ico_rect.center(),
-                            6.0,
-                            VectorIcon::Warn,
-                            WARN_SOFT,
-                        );
-                        ui.label(
-                            RichText::new(tr(lang, "daemon_offline_hint"))
-                                .size(12.5)
-                                .color(WARN_SOFT),
-                        );
-                    }
-
+                    let (ico_rect, _) = ui.allocate_exact_size(Vec2::splat(15.0), Sense::hover());
+                    paint_vector_icon(
+                        ui.painter(),
+                        ico_rect.center(),
+                        6.0,
+                        VectorIcon::Warn,
+                        WARN_SOFT,
+                    );
+                    ui.label(
+                        RichText::new(tr(lang, "daemon_offline_hint"))
+                            .size(12.5)
+                            .color(WARN_SOFT),
+                    );
                     if styled_icon_button(
                         ui,
                         Some(VectorIcon::Power),
@@ -633,38 +539,6 @@ impl RgbUiApp {
                     .clicked()
                     {
                         self.worker.send(ApiCommand::StartLocalDaemon);
-                    }
-
-                    if ui
-                        .checkbox(
-                            &mut self.settings.auto_start_daemon,
-                            tr(lang, "chk_auto_start_daemon"),
-                        )
-                        .changed()
-                    {
-                        self.settings.save();
-                    }
-
-                    ui.separator();
-                    ui.label(RichText::new("URL:").size(12.0).color(TEXT_MUTED));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.url_input)
-                            .desired_width(175.0)
-                            .hint_text("http://127.0.0.1:7878"),
-                    );
-                    if ui.button(tr(lang, "btn_save")).clicked() {
-                        let norm = normalize_base_url(&self.url_input);
-                        self.url_input = norm.clone();
-                        self.settings.daemon_url = norm.clone();
-                        self.settings.save();
-                        self.worker.send(ApiCommand::Configure {
-                            base_url: norm,
-                            token: self.settings.api_token.clone(),
-                        });
-                        self.worker.send(ApiCommand::FetchStatus);
-                    }
-                    if ui.button(tr(lang, "tok_btn")).clicked() {
-                        self.show_token_modal = true;
                     }
                 });
             });
@@ -709,9 +583,14 @@ impl RgbUiApp {
                 dt,
                 lang,
                 min_stage_h,
+                self.highlighted_kind,
             ) {
-                self.highlighted_kind = Some(clicked_kind);
-                self.brand_filter = BrandFilter::All;
+                if self.highlighted_kind == Some(clicked_kind) {
+                    self.highlighted_kind = None;
+                } else {
+                    self.highlighted_kind = Some(clicked_kind);
+                    self.brand_filter = BrandFilter::All;
+                }
             }
         });
     }
@@ -1716,22 +1595,6 @@ impl RgbUiApp {
 
         if styled_icon_button(
             ui,
-            Some(VectorIcon::Setup),
-            tr(lang, "btn_setup"),
-            BtnStyle::SubtleCyan,
-            true,
-        )
-        .clicked()
-        {
-            self.setup_uninstall_focus = false;
-            self.setup_msg = None;
-            self.worker
-                .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
-            self.show_setup_modal = true;
-        }
-
-        if styled_icon_button(
-            ui,
             None,
             tr(lang, "check_updates"),
             BtnStyle::Ghost,
@@ -1750,330 +1613,502 @@ impl RgbUiApp {
             return;
         }
         let lang = self.lang;
-        egui::Window::new(tr(lang, "setup_title"))
+        egui::Window::new(tr(lang, "settings_title"))
             .collapsible(false)
             .resizable(false)
-            .fixed_size(Vec2::new(560.0, 0.0))
+            .fixed_size(Vec2::new(580.0, 0.0))
             .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
             .show(ctx, |ui| {
-                let modal_w = 540.0;
-                ui.set_min_width(modal_w);
-                ui.set_max_width(modal_w);
-                ui.label(
-                    RichText::new(tr(lang, "setup_subtitle"))
-                        .size(12.0)
-                        .color(TEXT_MUTED),
-                );
-                ui.add_space(6.0);
-
-                // Administrator elevation requirement notice + one-click UAC relaunch
-                let is_admin = self.setup_status.is_elevated;
-                Frame::NONE
-                    .fill(if is_admin {
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 20)
-                    } else {
-                        Color32::from_rgba_unmultiplied(245, 158, 11, 28)
-                    })
-                    .stroke(Stroke::new(
-                        1.0,
-                        if is_admin {
-                            Color32::from_rgba_unmultiplied(34, 197, 94, 85)
-                        } else {
-                            Color32::from_rgba_unmultiplied(245, 158, 11, 130)
-                        },
-                    ))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(10, 8))
+                ScrollArea::vertical()
+                    .max_height(600.0)
+                    .auto_shrink([false, true])
                     .show(ui, |ui| {
-                        ui.set_width(modal_w - 22.0);
-                        ui.horizontal(|ui| {
+                        let modal_w = 548.0;
+                        ui.set_min_width(modal_w);
+                        ui.set_max_width(modal_w);
+
+                        // ====================================================
+                        // SECTION 1: General, Language, Network & Memory
+                        // ====================================================
+                        ui.label(
+                            RichText::new(tr(lang, "settings_sec_general"))
+                                .size(11.5)
+                                .strong()
+                                .color(CYAN_SOFT),
+                        );
+                        ui.add_space(4.0);
+                        Frame::NONE
+                            .fill(SURFACE_DEEP)
+                            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                let inner = modal_w - 22.0;
+                                ui.set_min_width(inner);
+                                ui.set_max_width(inner);
+                                ui.spacing_mut().item_spacing.y = 8.0;
+
+                                // 1) Language EN | TR
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(tr(lang, "settings_lbl_lang"))
+                                            .size(12.0)
+                                            .strong(),
+                                    );
+                                    Frame::NONE
+                                        .fill(SURFACE_ELEVATED)
+                                        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                                        .corner_radius(CornerRadius::same(255))
+                                        .inner_margin(Margin::symmetric(3, 2))
+                                        .show(ui, |ui| {
+                                            ui.spacing_mut().item_spacing.x = 2.0;
+                                            for (code, target) in
+                                                [("EN — English", Lang::En), ("TR — Türkçe", Lang::Tr)]
+                                            {
+                                                let active = self.lang == target;
+                                                let btn = egui::Button::new(
+                                                    RichText::new(code)
+                                                        .size(11.5)
+                                                        .strong()
+                                                        .color(if active {
+                                                            Color32::from_rgb(5, 17, 29)
+                                                        } else {
+                                                            TEXT_MUTED
+                                                        }),
+                                                )
+                                                .fill(if active {
+                                                    CYAN
+                                                } else {
+                                                    Color32::TRANSPARENT
+                                                })
+                                                .stroke(Stroke::NONE)
+                                                .corner_radius(CornerRadius::same(255))
+                                                .min_size(Vec2::new(72.0, 22.0));
+                                                if ui.add(btn).clicked() && !active {
+                                                    self.set_lang(target);
+                                                }
+                                            }
+                                        });
+                                });
+
+                                // 2) Network, LAN/Auth status, Daemon URL & API Token
+                                let sec_lbl = if let Some(ref st) = self.status {
+                                    if st.auth_required {
+                                        tr(lang, "sec_token")
+                                    } else if st.lan_enabled {
+                                        tr(lang, "sec_lan")
+                                    } else {
+                                        tr(lang, "sec_local")
+                                    }
+                                } else {
+                                    tr(lang, "daemon_offline")
+                                };
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                    ui.label(
+                                        RichText::new(tr(lang, "settings_lbl_net"))
+                                            .size(12.0)
+                                            .strong(),
+                                    );
+                                    pill_badge(
+                                        ui,
+                                        sec_lbl,
+                                        VIOLET_SOFT,
+                                        Color32::from_rgba_unmultiplied(139, 92, 246, 28),
+                                        Color32::from_rgba_unmultiplied(139, 92, 246, 95),
+                                    );
+                                    ui.add(
+                                        egui::TextEdit::singleline(&mut self.url_input)
+                                            .desired_width(155.0)
+                                            .hint_text("http://127.0.0.1:7878"),
+                                    );
+                                    if ui.button(tr(lang, "btn_save")).clicked() {
+                                        let norm = normalize_base_url(&self.url_input);
+                                        self.url_input = norm.clone();
+                                        self.settings.daemon_url = norm.clone();
+                                        self.settings.save();
+                                        self.worker.send(ApiCommand::Configure {
+                                            base_url: norm,
+                                            token: self.settings.api_token.clone(),
+                                        });
+                                        self.worker.send(ApiCommand::FetchStatus);
+                                    }
+                                    if ui.button(tr(lang, "tok_btn")).clicked() {
+                                        self.show_token_modal = true;
+                                    }
+                                });
+
+                                if ui
+                                    .checkbox(
+                                        &mut self.settings.auto_start_daemon,
+                                        tr(lang, "chk_auto_start_daemon"),
+                                    )
+                                    .changed()
+                                {
+                                    self.settings.save();
+                                }
+
+                                // 3) Memory / Resource Footprint
+                                ui.separator();
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                    ui.label(
+                                        RichText::new(tr(lang, "settings_lbl_ram"))
+                                            .size(12.0)
+                                            .strong(),
+                                    );
+                                    pill_badge(
+                                        ui,
+                                        tr(lang, "perf_pill"),
+                                        EMERALD_SOFT,
+                                        Color32::from_rgba_unmultiplied(34, 197, 94, 24),
+                                        Color32::from_rgba_unmultiplied(34, 197, 94, 85),
+                                    );
+                                });
+                                ui.label(
+                                    RichText::new(tr(lang, "setup_ram_note"))
+                                        .size(11.0)
+                                        .color(TEXT_MUTED),
+                                );
+                            });
+
+                        ui.add_space(10.0);
+
+                        // ====================================================
+                        // SECTION 2: Setup, Drivers & Uninstaller
+                        // ====================================================
+                        ui.label(
+                            RichText::new(tr(lang, "settings_sec_install"))
+                                .size(11.5)
+                                .strong()
+                                .color(CYAN_SOFT),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(tr(lang, "setup_subtitle"))
+                                .size(11.5)
+                                .color(TEXT_MUTED),
+                        );
+                        ui.add_space(6.0);
+
+                        // Administrator elevation requirement notice + one-click UAC relaunch
+                        let is_admin = self.setup_status.is_elevated;
+                        Frame::NONE
+                            .fill(if is_admin {
+                                Color32::from_rgba_unmultiplied(34, 197, 94, 20)
+                            } else {
+                                Color32::from_rgba_unmultiplied(245, 158, 11, 28)
+                            })
+                            .stroke(Stroke::new(
+                                1.0,
+                                if is_admin {
+                                    Color32::from_rgba_unmultiplied(34, 197, 94, 85)
+                                } else {
+                                    Color32::from_rgba_unmultiplied(245, 158, 11, 130)
+                                },
+                            ))
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::symmetric(10, 8))
+                            .show(ui, |ui| {
+                                ui.set_width(modal_w - 22.0);
+                                ui.horizontal(|ui| {
+                                    icon_pill_badge(
+                                        ui,
+                                        if is_admin {
+                                            VectorIcon::Check
+                                        } else {
+                                            VectorIcon::Warn
+                                        },
+                                        tr(
+                                            lang,
+                                            if is_admin {
+                                                "setup_admin_ok"
+                                            } else {
+                                                "setup_admin_no"
+                                            },
+                                        ),
+                                        if is_admin { EMERALD_SOFT } else { WARN_SOFT },
+                                        SURFACE_DEEP,
+                                        BORDER_SUBTLE,
+                                    );
+                                    if !is_admin {
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                if styled_icon_button(
+                                                    ui,
+                                                    Some(VectorIcon::Power),
+                                                    tr(lang, "setup_btn_relaunch_admin"),
+                                                    BtnStyle::PrimaryGradient,
+                                                    true,
+                                                )
+                                                .clicked()
+                                                {
+                                                    let arg = if self.setup_uninstall_focus {
+                                                        "--uninstall"
+                                                    } else {
+                                                        "--settings"
+                                                    };
+                                                    if relaunch_as_admin(arg) {
+                                                        ctx.send_viewport_cmd(
+                                                            egui::ViewportCommand::Close,
+                                                        );
+                                                    }
+                                                }
+                                            },
+                                        );
+                                    }
+                                });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(tr(lang, "setup_admin_note"))
+                                        .size(11.5)
+                                        .color(if is_admin { TEXT_MUTED } else { WARN_SOFT }),
+                                );
+                            });
+
+                        ui.add_space(8.0);
+
+                        // Live status badges
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                            let is_inst = self.setup_status.daemon_installed
+                                || self.setup_status.ui_installed;
+                            if is_inst {
+                                icon_pill_badge(
+                                    ui,
+                                    VectorIcon::Check,
+                                    tr(lang, "setup_status_installed"),
+                                    EMERALD_SOFT,
+                                    Color32::from_rgba_unmultiplied(34, 197, 94, 28),
+                                    Color32::from_rgba_unmultiplied(34, 197, 94, 90),
+                                );
+                            } else {
+                                pill_badge(
+                                    ui,
+                                    tr(lang, "setup_status_portable"),
+                                    WARN_SOFT,
+                                    Color32::from_rgba_unmultiplied(245, 158, 11, 28),
+                                    Color32::from_rgba_unmultiplied(245, 158, 11, 90),
+                                );
+                            }
+
+                            let st_on = self.setup_status.startup_task_enabled;
+                            let startup_btn = egui::Button::new(
+                                RichText::new(tr(
+                                    lang,
+                                    if st_on {
+                                        "setup_startup_on"
+                                    } else {
+                                        "setup_startup_off"
+                                    },
+                                ))
+                                .size(11.5)
+                                .strong()
+                                .color(if st_on { CYAN_SOFT } else { TEXT_MUTED }),
+                            )
+                            .fill(SURFACE_ELEVATED)
+                            .stroke(Stroke::new(
+                                1.0,
+                                if st_on { CYAN } else { BORDER_SUBTLE },
+                            ))
+                            .corner_radius(CornerRadius::same(255));
+                            if ui.add_enabled(!self.setup_busy, startup_btn).clicked() {
+                                self.setup_busy = true;
+                                self.worker.send(ApiCommand::SetStartupTask {
+                                    target_dir: self.setup_status.target_dir.clone(),
+                                    enable: !st_on,
+                                });
+                            }
+
+                            let reg_ok = self.setup_status.uninstall_reg_present;
+                            pill_badge(
+                                ui,
+                                tr(lang, if reg_ok { "setup_reg_ok" } else { "setup_reg_no" }),
+                                if reg_ok { VIOLET_SOFT } else { TEXT_MUTED },
+                                SURFACE_ELEVATED,
+                                BORDER_SUBTLE,
+                            );
+                        });
+
+                        // Driver, Shortcut & Source Binary Readiness summary
+                        ui.add_space(4.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                            let fmt_flag = |name: &str, ok: bool| {
+                                format!("{name}: {}", if ok { "OK" } else { "—" })
+                            };
+                            for (lbl, ok) in [
+                                ("Daemon Bin", self.setup_status.source_daemon_exe.is_some()),
+                                ("UI Bin", self.setup_status.source_ui_exe.is_some()),
+                                ("Start Menu", self.setup_status.start_menu_shortcut),
+                                ("Desktop", self.setup_status.desktop_shortcut),
+                                ("PawnIO", self.setup_status.pawnio_dll),
+                                ("Intel I801", self.setup_status.pawnio_intel),
+                                ("AMD PIIX4", self.setup_status.pawnio_amd),
+                                ("NVAPI", self.setup_status.nvapi_dll),
+                            ] {
+                                pill_badge(
+                                    ui,
+                                    &fmt_flag(lbl, ok),
+                                    if ok { EMERALD_SOFT } else { TEXT_MUTED },
+                                    SURFACE_DEEP,
+                                    BORDER_SUBTLE,
+                                );
+                            }
+                        });
+
+                        ui.add_space(8.0);
+
+                        // Target directory selection
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(tr(lang, "setup_dir_lbl"))
+                                    .size(12.0)
+                                    .strong(),
+                            );
+                            if ui.small_button(tr(lang, "setup_user_dir")).clicked() {
+                                let d = default_install_dir(false);
+                                self.setup_dir_input = d.display().to_string();
+                                self.setup_plan.target_dir = d.clone();
+                                self.worker.send(ApiCommand::ProbeSetup(d));
+                            }
+                            if ui.small_button(tr(lang, "setup_sys_dir")).clicked() {
+                                let d = default_install_dir(true);
+                                self.setup_dir_input = d.display().to_string();
+                                self.setup_plan.target_dir = d.clone();
+                                self.worker.send(ApiCommand::ProbeSetup(d));
+                            }
+                        });
+
+                        let dir_resp = ui.add(
+                            egui::TextEdit::singleline(&mut self.setup_dir_input)
+                                .desired_width(f32::INFINITY)
+                                .font(egui::TextStyle::Monospace),
+                        );
+                        if dir_resp.changed() {
+                            self.setup_plan.target_dir =
+                                PathBuf::from(self.setup_dir_input.trim());
+                        }
+                        if dir_resp.lost_focus() {
+                            self.worker
+                                .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
+                        }
+
+                        ui.add_space(6.0);
+                        Frame::NONE
+                            .fill(SURFACE_DEEP)
+                            .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(modal_w - 22.0);
+                                ui.checkbox(
+                                    &mut self.setup_plan.enable_startup,
+                                    tr(lang, "setup_opt_startup"),
+                                );
+                                ui.checkbox(
+                                    &mut self.setup_plan.create_start_menu,
+                                    tr(lang, "setup_opt_startmenu"),
+                                );
+                                ui.checkbox(
+                                    &mut self.setup_plan.create_desktop_shortcut,
+                                    tr(lang, "setup_opt_desktop"),
+                                );
+                                ui.checkbox(
+                                    &mut self.setup_plan.fix_conflicts,
+                                    tr(lang, "setup_opt_conflicts"),
+                                );
+                                ui.separator();
+                                ui.checkbox(
+                                    &mut self.setup_keep_cfg,
+                                    tr(lang, "setup_opt_keep_cfg"),
+                                );
+                            });
+
+                        if let Some((ok, ref m)) = self.setup_msg {
+                            ui.add_space(6.0);
                             icon_pill_badge(
                                 ui,
-                                if is_admin {
+                                if ok {
                                     VectorIcon::Check
                                 } else {
                                     VectorIcon::Warn
                                 },
-                                tr(lang, if is_admin { "setup_admin_ok" } else { "setup_admin_no" }),
-                                if is_admin { EMERALD_SOFT } else { WARN_SOFT },
+                                m,
+                                if ok { EMERALD_SOFT } else { WARN_SOFT },
                                 SURFACE_DEEP,
-                                BORDER_SUBTLE,
+                                if ok {
+                                    Color32::from_rgba_unmultiplied(34, 197, 94, 90)
+                                } else {
+                                    Color32::from_rgba_unmultiplied(245, 158, 11, 100)
+                                },
                             );
-                            if !is_admin {
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if styled_icon_button(
-                                        ui,
-                                        Some(VectorIcon::Power),
-                                        tr(lang, "setup_btn_relaunch_admin"),
-                                        BtnStyle::PrimaryGradient,
-                                        true,
-                                    )
-                                    .clicked()
-                                    {
-                                        let arg = if self.setup_uninstall_focus {
-                                            "--uninstall"
-                                        } else {
-                                            "--setup"
-                                        };
-                                        if relaunch_as_admin(arg) {
-                                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                                        }
-                                    }
-                                });
+                        }
+
+                        ui.add_space(10.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                            if styled_icon_button(
+                                ui,
+                                Some(VectorIcon::Setup),
+                                tr(lang, "setup_btn_install"),
+                                if self.setup_uninstall_focus {
+                                    BtnStyle::Ghost
+                                } else {
+                                    BtnStyle::PrimaryGradient
+                                },
+                                !self.setup_busy,
+                            )
+                            .clicked()
+                            {
+                                self.setup_busy = true;
+                                self.setup_msg = None;
+                                self.setup_plan.target_dir =
+                                    PathBuf::from(self.setup_dir_input.trim());
+                                self.worker
+                                    .send(ApiCommand::RunInstall(self.setup_plan.clone()));
+                            }
+
+                            if styled_icon_button(
+                                ui,
+                                None,
+                                tr(lang, "setup_btn_fix_conflicts"),
+                                BtnStyle::Ghost,
+                                !self.setup_busy,
+                            )
+                            .clicked()
+                            {
+                                self.setup_busy = true;
+                                self.setup_msg = None;
+                                self.worker.send(ApiCommand::StopVendorConflicts(
+                                    self.setup_plan.target_dir.clone(),
+                                ));
+                            }
+
+                            if styled_icon_button(
+                                ui,
+                                None,
+                                tr(lang, "setup_btn_uninstall"),
+                                BtnStyle::Danger,
+                                !self.setup_busy,
+                            )
+                            .clicked()
+                            {
+                                self.setup_busy = true;
+                                self.setup_msg = None;
+                                let target_dir = PathBuf::from(self.setup_dir_input.trim());
+                                self.worker.send(ApiCommand::RunUninstall(UninstallPlan {
+                                    target_dir,
+                                    keep_user_config: self.setup_keep_cfg,
+                                }));
+                            }
+
+                            if ui.button(tr(lang, "setup_btn_close")).clicked() {
+                                self.show_setup_modal = false;
                             }
                         });
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(tr(lang, "setup_admin_note"))
-                                .size(11.5)
-                                .color(if is_admin { TEXT_MUTED } else { WARN_SOFT }),
-                        );
                     });
-
-                ui.add_space(8.0);
-
-                // Live status badges
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                    let is_inst =
-                        self.setup_status.daemon_installed || self.setup_status.ui_installed;
-                    if is_inst {
-                        icon_pill_badge(
-                            ui,
-                            VectorIcon::Check,
-                            tr(lang, "setup_status_installed"),
-                            EMERALD_SOFT,
-                            Color32::from_rgba_unmultiplied(34, 197, 94, 28),
-                            Color32::from_rgba_unmultiplied(34, 197, 94, 90),
-                        );
-                    } else {
-                        pill_badge(
-                            ui,
-                            tr(lang, "setup_status_portable"),
-                            WARN_SOFT,
-                            Color32::from_rgba_unmultiplied(245, 158, 11, 28),
-                            Color32::from_rgba_unmultiplied(245, 158, 11, 90),
-                        );
-                    }
-
-                    let st_on = self.setup_status.startup_task_enabled;
-                    let startup_btn = egui::Button::new(
-                        RichText::new(tr(
-                            lang,
-                            if st_on {
-                                "setup_startup_on"
-                            } else {
-                                "setup_startup_off"
-                            },
-                        ))
-                        .size(11.5)
-                        .strong()
-                        .color(if st_on { CYAN_SOFT } else { TEXT_MUTED }),
-                    )
-                    .fill(SURFACE_ELEVATED)
-                    .stroke(Stroke::new(1.0, if st_on { CYAN } else { BORDER_SUBTLE }))
-                    .corner_radius(CornerRadius::same(255));
-                    if ui.add_enabled(!self.setup_busy, startup_btn).clicked() {
-                        self.setup_busy = true;
-                        self.worker.send(ApiCommand::SetStartupTask {
-                            target_dir: self.setup_status.target_dir.clone(),
-                            enable: !st_on,
-                        });
-                    }
-
-                    let reg_ok = self.setup_status.uninstall_reg_present;
-                    pill_badge(
-                        ui,
-                        tr(lang, if reg_ok { "setup_reg_ok" } else { "setup_reg_no" }),
-                        if reg_ok { VIOLET_SOFT } else { TEXT_MUTED },
-                        SURFACE_ELEVATED,
-                        BORDER_SUBTLE,
-                    );
-                });
-
-                // Driver, Shortcut & Source Binary Readiness summary
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                    let fmt_flag = |name: &str, ok: bool| {
-                        format!("{name}: {}", if ok { "OK" } else { "—" })
-                    };
-                    for (lbl, ok) in [
-                        ("Daemon Bin", self.setup_status.source_daemon_exe.is_some()),
-                        ("UI Bin", self.setup_status.source_ui_exe.is_some()),
-                        ("Start Menu", self.setup_status.start_menu_shortcut),
-                        ("Desktop", self.setup_status.desktop_shortcut),
-                        ("PawnIO", self.setup_status.pawnio_dll),
-                        ("Intel I801", self.setup_status.pawnio_intel),
-                        ("AMD PIIX4", self.setup_status.pawnio_amd),
-                        ("NVAPI", self.setup_status.nvapi_dll),
-                    ] {
-                        pill_badge(
-                            ui,
-                            &fmt_flag(lbl, ok),
-                            if ok { EMERALD_SOFT } else { TEXT_MUTED },
-                            SURFACE_DEEP,
-                            BORDER_SUBTLE,
-                        );
-                    }
-                });
-
-                ui.add_space(8.0);
-                ui.separator();
-                ui.add_space(6.0);
-
-                // Target directory selection
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(tr(lang, "setup_dir_lbl"))
-                            .size(12.0)
-                            .strong(),
-                    );
-                    if ui.small_button(tr(lang, "setup_user_dir")).clicked() {
-                        let d = default_install_dir(false);
-                        self.setup_dir_input = d.display().to_string();
-                        self.setup_plan.target_dir = d.clone();
-                        self.worker.send(ApiCommand::ProbeSetup(d));
-                    }
-                    if ui.small_button(tr(lang, "setup_sys_dir")).clicked() {
-                        let d = default_install_dir(true);
-                        self.setup_dir_input = d.display().to_string();
-                        self.setup_plan.target_dir = d.clone();
-                        self.worker.send(ApiCommand::ProbeSetup(d));
-                    }
-                });
-
-                let dir_resp = ui.add(
-                    egui::TextEdit::singleline(&mut self.setup_dir_input)
-                        .desired_width(f32::INFINITY)
-                        .font(egui::TextStyle::Monospace),
-                );
-                if dir_resp.changed() {
-                    self.setup_plan.target_dir = PathBuf::from(self.setup_dir_input.trim());
-                }
-                if dir_resp.lost_focus() {
-                    self.worker
-                        .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
-                }
-
-                ui.add_space(6.0);
-                Frame::NONE
-                    .fill(SURFACE_DEEP)
-                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::same(10))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.checkbox(
-                            &mut self.setup_plan.enable_startup,
-                            tr(lang, "setup_opt_startup"),
-                        );
-                        ui.checkbox(
-                            &mut self.setup_plan.create_start_menu,
-                            tr(lang, "setup_opt_startmenu"),
-                        );
-                        ui.checkbox(
-                            &mut self.setup_plan.create_desktop_shortcut,
-                            tr(lang, "setup_opt_desktop"),
-                        );
-                        ui.checkbox(
-                            &mut self.setup_plan.fix_conflicts,
-                            tr(lang, "setup_opt_conflicts"),
-                        );
-                        ui.separator();
-                        ui.checkbox(&mut self.setup_keep_cfg, tr(lang, "setup_opt_keep_cfg"));
-                    });
-
-                if let Some((ok, ref m)) = self.setup_msg {
-                    ui.add_space(6.0);
-                    icon_pill_badge(
-                        ui,
-                        if ok {
-                            VectorIcon::Check
-                        } else {
-                            VectorIcon::Warn
-                        },
-                        m,
-                        if ok { EMERALD_SOFT } else { WARN_SOFT },
-                        SURFACE_DEEP,
-                        if ok {
-                            Color32::from_rgba_unmultiplied(34, 197, 94, 90)
-                        } else {
-                            Color32::from_rgba_unmultiplied(245, 158, 11, 100)
-                        },
-                    );
-                }
-
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(tr(lang, "setup_ram_note"))
-                        .size(11.0)
-                        .color(TEXT_MUTED),
-                );
-
-                ui.add_space(10.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    if styled_icon_button(
-                        ui,
-                        Some(VectorIcon::Setup),
-                        tr(lang, "setup_btn_install"),
-                        if self.setup_uninstall_focus {
-                            BtnStyle::Ghost
-                        } else {
-                            BtnStyle::PrimaryGradient
-                        },
-                        !self.setup_busy,
-                    )
-                    .clicked()
-                    {
-                        self.setup_busy = true;
-                        self.setup_msg = None;
-                        self.setup_plan.target_dir = PathBuf::from(self.setup_dir_input.trim());
-                        self.worker
-                            .send(ApiCommand::RunInstall(self.setup_plan.clone()));
-                    }
-
-                    if styled_icon_button(
-                        ui,
-                        None,
-                        tr(lang, "setup_btn_fix_conflicts"),
-                        BtnStyle::Ghost,
-                        !self.setup_busy,
-                    )
-                    .clicked()
-                    {
-                        self.setup_busy = true;
-                        self.setup_msg = None;
-                        self.worker.send(ApiCommand::StopVendorConflicts(
-                            self.setup_plan.target_dir.clone(),
-                        ));
-                    }
-
-                    if styled_icon_button(
-                        ui,
-                        None,
-                        tr(lang, "setup_btn_uninstall"),
-                        BtnStyle::Danger,
-                        !self.setup_busy,
-                    )
-                    .clicked()
-                    {
-                        self.setup_busy = true;
-                        self.setup_msg = None;
-                        let target_dir = PathBuf::from(self.setup_dir_input.trim());
-                        self.worker.send(ApiCommand::RunUninstall(UninstallPlan {
-                            target_dir,
-                            keep_user_config: self.setup_keep_cfg,
-                        }));
-                    }
-
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button(tr(lang, "setup_btn_close")).clicked() {
-                            self.show_setup_modal = false;
-                        }
-                    });
-                });
             });
     }
 
@@ -2237,8 +2272,8 @@ impl eframe::App for RgbUiApp {
                                 ui.set_max_width(content_w);
                                 ui.spacing_mut().item_spacing.y = 12.0;
 
-                                self.draw_topbar(ui, t_sec);
-                                self.draw_offline_or_conn_bar(ui);
+                                self.draw_topbar(ui);
+                                self.draw_offline_bar(ui);
 
                                 let avail_w = ui.available_width();
                                 if avail_w >= 880.0 {

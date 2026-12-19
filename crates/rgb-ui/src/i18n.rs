@@ -292,6 +292,27 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "load_from_file") => "Load from rgb4all-profiles.json",
         (Lang::Tr, "load_from_file") => "rgb4all-profiles.json Yükle",
 
+        (Lang::En, "btn_settings") => "Settings",
+        (Lang::Tr, "btn_settings") => "Ayarlar",
+
+        (Lang::En, "settings_title") => "rgb4all Settings & Setup",
+        (Lang::Tr, "settings_title") => "rgb4all Ayarlar & Kurulum",
+
+        (Lang::En, "settings_sec_general") => "GENERAL, LANGUAGE & CONNECTION",
+        (Lang::Tr, "settings_sec_general") => "GENEL, DİL & BAĞLANTI",
+
+        (Lang::En, "settings_sec_install") => "INSTALLATION, DRIVERS & UNINSTALLER",
+        (Lang::Tr, "settings_sec_install") => "KURULUM, SÜRÜCÜLER & KALDIRMA",
+
+        (Lang::En, "settings_lbl_lang") => "Interface Language:",
+        (Lang::Tr, "settings_lbl_lang") => "Arayüz Dili:",
+
+        (Lang::En, "settings_lbl_net") => "Network & Auth:",
+        (Lang::Tr, "settings_lbl_net") => "Ağ & Kimlik Doğrulama:",
+
+        (Lang::En, "settings_lbl_ram") => "Resource Usage:",
+        (Lang::Tr, "settings_lbl_ram") => "Kaynak Kullanımı:",
+
         (Lang::En, "btn_setup") => "Setup",
         (Lang::Tr, "btn_setup") => "Kurulum",
 
@@ -394,6 +415,9 @@ pub fn localize_profile_name<'a>(lang: Lang, name: &'a str) -> &'a str {
         (Lang::Tr, "AI Load") => "AI Yükü (AI Load)",
         (Lang::Tr, "Night") => "Gece (Night)",
         (Lang::Tr, "Off") => "Kapalı (Off)",
+        (Lang::Tr, "Rainbow") => "Gökkuşağı (Rainbow)",
+        (Lang::En, "Tam Kırmızı") => "Full Red",
+        (Lang::En, "Tam Beyaz") => "Full White",
         _ => name,
     }
 }
@@ -444,5 +468,12 @@ mod tests {
         assert_eq!(Lang::from_code("TR-tr"), Some(Lang::Tr));
         assert_eq!(Lang::from_code("en"), Some(Lang::En));
         assert_eq!(Lang::from_code("fr"), None);
+    }
+
+    #[test]
+    fn turkish_builtin_profiles_translate_to_english() {
+        assert_eq!(localize_profile_name(Lang::En, "Tam Kırmızı"), "Full Red");
+        assert_eq!(localize_profile_name(Lang::En, "Tam Beyaz"), "Full White");
+        assert_eq!(localize_profile_name(Lang::Tr, "Tam Kırmızı"), "Tam Kırmızı");
     }
 }

@@ -109,7 +109,8 @@ pub fn compute_target_color(
             (c.r as f32, c.g as f32, c.b as f32)
         }
         Effect::Breathing { color, speed } => {
-            let p = 0.2 + 0.8 * ((t_sec * (*speed).max(0.1) * std::f32::consts::PI).sin() + 1.0) * 0.5;
+            let p =
+                0.2 + 0.8 * ((t_sec * (*speed).max(0.1) * std::f32::consts::PI).sin() + 1.0) * 0.5;
             (
                 color.r as f32 * p,
                 color.g as f32 * p,
@@ -177,6 +178,70 @@ pub fn kind_label(kind: DeviceKind, lang: Lang) -> &'static str {
     }
 }
 
+fn paint_white_rect_highlight(
+    p: &egui::Painter,
+    rect: Rect,
+    radius: u8,
+    hovered: bool,
+    selected: bool,
+) {
+    if !hovered && !selected {
+        return;
+    }
+    if hovered {
+        p.rect_stroke(
+            rect.expand(3.5),
+            CornerRadius::same(radius.saturating_add(3)),
+            Stroke::new(3.5, Color32::from_rgba_unmultiplied(255, 255, 255, 55)),
+            StrokeKind::Outside,
+        );
+    }
+    p.rect_stroke(
+        rect.expand(2.0),
+        CornerRadius::same(radius.saturating_add(2)),
+        Stroke::new(
+            if hovered { 2.2 } else { 1.8 },
+            if hovered {
+                Color32::WHITE
+            } else {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 230)
+            },
+        ),
+        StrokeKind::Outside,
+    );
+}
+
+fn paint_white_circle_highlight(
+    p: &egui::Painter,
+    center: Pos2,
+    r: f32,
+    hovered: bool,
+    selected: bool,
+) {
+    if !hovered && !selected {
+        return;
+    }
+    if hovered {
+        p.circle_stroke(
+            center,
+            r + 4.5,
+            Stroke::new(3.5, Color32::from_rgba_unmultiplied(255, 255, 255, 55)),
+        );
+    }
+    p.circle_stroke(
+        center,
+        r + 3.0,
+        Stroke::new(
+            if hovered { 2.2 } else { 1.8 },
+            if hovered {
+                Color32::WHITE
+            } else {
+                Color32::from_rgba_unmultiplied(255, 255, 255, 230)
+            },
+        ),
+    );
+}
+
 impl RigPreviewState {
     pub fn update_and_draw(
         &mut self,
@@ -187,6 +252,7 @@ impl RigPreviewState {
         dt: f32,
         lang: Lang,
         min_stage_height: f32,
+        selected_kind: Option<DeviceKind>,
     ) -> Option<DeviceKind> {
         let master_on = status.map(|s| s.master_power).unwrap_or(true);
         let lhm = status.map(|s| s.lhm.clone()).unwrap_or_default();
@@ -249,29 +315,36 @@ impl RigPreviewState {
             dt,
         );
 
-        let avail_w = ui.available_width().max(260.0);
-        let stage_h = min_stage_height.max(285.0);
+        let avail_w = ui.available_width().max(300.0);
+        let stage_h = min_stage_height.max(336.0);
         let (stage_rect, resp) =
             ui.allocate_exact_size(Vec2::new(avail_w, stage_h), Sense::click());
 
         let cx = stage_rect.center().x;
-        // Center the 285px-tall artwork vertically inside stage_rect so dynamically stretched cards look balanced
-        let top = stage_rect.center().y - 142.5;
+        // Expanded spacious layout: 314px total height centered smoothly in stage_rect
+        let top = stage_rect.center().y - 157.0;
 
-        // Hit zones (ordered small-to-large so Motherboard is fallback)
-        let cooler_rect = Rect::from_center_size(Pos2::new(cx - 32.0, top + 104.0), Vec2::splat(56.0));
-        let ram_rect = Rect::from_center_size(Pos2::new(cx + 30.0, top + 106.0), Vec2::new(42.0, 64.0));
-        let gpu_rect = Rect::from_center_size(Pos2::new(cx - 6.0, top + 160.0), Vec2::new(172.0, 34.0));
-        let kb_rect = Rect::from_center_size(Pos2::new(cx - 28.0, top + 236.0), Vec2::new(190.0, 50.0));
-        let mouse_rect = Rect::from_center_size(Pos2::new(cx + 98.0, top + 236.0), Vec2::new(36.0, 52.0));
-        let case_rect = Rect::from_center_size(Pos2::new(cx, top + 112.0), Vec2::new(236.0, 176.0));
+        // Spacious non-overlapping component geometry
+        let case_rect = Rect::from_center_size(Pos2::new(cx, top + 114.0), Vec2::new(286.0, 214.0));
+        let mb_rect = Rect::from_center_size(Pos2::new(cx, top + 114.0), Vec2::new(256.0, 184.0));
+        let aio_center = Pos2::new(cx - 42.0, top + 110.0);
+        let cooler_hit = Rect::from_center_size(aio_center, Vec2::splat(62.0));
+        let ram_group = Rect::from_center_size(Pos2::new(cx + 37.0, top + 106.0), Vec2::new(34.0, 56.0));
+        let ram_hit = ram_group.expand(8.0);
+        let gpu_body = Rect::from_center_size(Pos2::new(cx - 12.0, top + 171.0), Vec2::new(192.0, 28.0));
+        let gpu_hit = gpu_body.expand(6.0);
+        let kb_body = Rect::from_center_size(Pos2::new(cx - 28.0, top + 266.0), Vec2::new(196.0, 44.0));
+        let kb_hit = kb_body.expand(5.0);
+        let ms_body = Rect::from_center_size(Pos2::new(cx + 102.0, top + 266.0), Vec2::new(34.0, 44.0));
+        let ms_hit = ms_body.expand(6.0);
 
+        // Hit zones ordered inner-to-outer so Motherboard/Case catches remaining chassis area
         let hit_zones = [
-            (DeviceKind::Cooler, cooler_rect),
-            (DeviceKind::Memory, ram_rect),
-            (DeviceKind::Gpu, gpu_rect),
-            (DeviceKind::Keyboard, kb_rect),
-            (DeviceKind::Mouse, mouse_rect),
+            (DeviceKind::Cooler, cooler_hit),
+            (DeviceKind::Memory, ram_hit),
+            (DeviceKind::Gpu, gpu_hit),
+            (DeviceKind::Keyboard, kb_hit),
+            (DeviceKind::Mouse, ms_hit),
             (DeviceKind::Motherboard, case_rect),
         ];
 
@@ -295,64 +368,63 @@ impl RigPreviewState {
             p.rect(
                 stage_rect,
                 CornerRadius::same(12),
-                Color32::from_rgba_unmultiplied(6, 10, 19, 245),
+                Color32::from_rgba_unmultiplied(6, 10, 19, 246),
                 Stroke::new(1.0, BORDER_SUBTLE),
                 StrokeKind::Inside,
             );
 
             // Ambient chassis glow
             p.circle_filled(
-                Pos2::new(cx, top + 114.0),
-                118.0,
+                Pos2::new(cx, top + 120.0),
+                134.0,
                 self.motherboard.to_color32(0.12),
             );
 
-            // PC Case Chassis
-            let mb_hi = self.hovered_kind == Some(DeviceKind::Motherboard);
+            let mb_hov = self.hovered_kind == Some(DeviceKind::Motherboard);
+            let mb_sel = selected_kind == Some(DeviceKind::Motherboard);
+
+            // PC Case Outer Chassis (spacious 286 x 214)
             p.rect(
                 case_rect,
-                CornerRadius::same(13),
-                Color32::from_rgba_unmultiplied(13, 20, 34, 240),
+                CornerRadius::same(15),
+                Color32::from_rgba_unmultiplied(13, 20, 34, 242),
+                Stroke::new(1.5, Color32::from_rgba_unmultiplied(148, 163, 184, 78)),
+                StrokeKind::Inside,
+            );
+            paint_white_rect_highlight(&p, case_rect, 15, mb_hov, mb_sel);
+
+            // Motherboard ARGB perimeter strip (15px inset from outer case, zero overlap with fans)
+            p.rect(
+                mb_rect,
+                CornerRadius::same(11),
+                Color32::from_rgba_unmultiplied(17, 25, 42, 145),
                 Stroke::new(
-                    if mb_hi { 2.0 } else { 1.4 },
-                    if mb_hi {
-                        self.motherboard.to_color32(0.95)
+                    if mb_hov || mb_sel { 2.8 } else { 2.2 },
+                    if mb_hov {
+                        Color32::WHITE
                     } else {
-                        Color32::from_rgba_unmultiplied(148, 163, 184, 72)
+                        self.motherboard.to_color32(0.86)
                     },
                 ),
                 StrokeKind::Inside,
             );
 
-            // Motherboard ARGB perimeter strip
-            let mb_rect = Rect::from_center_size(Pos2::new(cx, top + 112.0), Vec2::new(212.0, 152.0));
-            p.rect(
-                mb_rect,
-                CornerRadius::same(9),
-                Color32::from_rgba_unmultiplied(17, 25, 42, 145),
-                Stroke::new(
-                    if mb_hi { 3.0 } else { 2.2 },
-                    self.motherboard.to_color32(if mb_hi { 1.0 } else { 0.82 }),
-                ),
-                StrokeKind::Inside,
-            );
-
-            // 3 Top AIO fans
+            // 3 Top AIO fans (cleanly inside mb_rect: top edge = top + 37, mb_rect top = top + 22)
             for i in 0..3 {
-                let fx = cx - 58.0 + (i as f32) * 58.0;
+                let fx = cx - 64.0 + (i as f32) * 64.0;
                 let fy = top + 52.0;
                 let fan_col = if i == 1 { self.cooler } else { self.motherboard };
                 p.circle(
                     Pos2::new(fx, fy),
-                    16.0,
-                    Color32::from_rgba_unmultiplied(8, 14, 26, 230),
-                    Stroke::new(3.0, fan_col.to_color32(0.88)),
+                    15.0,
+                    Color32::from_rgba_unmultiplied(8, 14, 26, 232),
+                    Stroke::new(2.8, fan_col.to_color32(0.88)),
                 );
             }
 
-            // Front Case ARGB Strip
+            // Front Case Vertical ARGB Strip (spacious right margin)
             let front_strip =
-                Rect::from_center_size(Pos2::new(cx + 94.0, top + 112.0), Vec2::new(6.0, 132.0));
+                Rect::from_center_size(Pos2::new(cx + 110.0, top + 114.0), Vec2::new(6.0, 146.0));
             p.rect_filled(
                 front_strip,
                 CornerRadius::same(3),
@@ -360,63 +432,50 @@ impl RigPreviewState {
             );
 
             // NZXT Kraken AIO Pump Ring
-            let aio_hi = self.hovered_kind == Some(DeviceKind::Cooler);
-            let aio_center = Pos2::new(cx - 32.0, top + 104.0);
+            let aio_hov = self.hovered_kind == Some(DeviceKind::Cooler);
+            let aio_sel = selected_kind == Some(DeviceKind::Cooler);
             p.circle(
                 aio_center,
                 25.0,
                 Color32::from_rgba_unmultiplied(6, 11, 20, 245),
-                Stroke::new(if aio_hi { 5.5 } else { 4.2 }, self.cooler.to_color32(0.98)),
+                Stroke::new(4.4, self.cooler.to_color32(0.98)),
             );
             p.circle_filled(aio_center, 12.5, self.cooler.to_color32(0.36));
+            paint_white_circle_highlight(&p, aio_center, 26.0, aio_hov, aio_sel);
 
             // Corsair DDR5 RAM sticks
-            let ram_hi = self.hovered_kind == Some(DeviceKind::Memory);
+            let ram_hov = self.hovered_kind == Some(DeviceKind::Memory);
+            let ram_sel = selected_kind == Some(DeviceKind::Memory);
             for i in 0..2 {
-                let rx = cx + 22.0 + (i as f32) * 16.0;
-                let bar = Rect::from_center_size(Pos2::new(rx, top + 104.0), Vec2::new(9.0, 50.0));
+                let rx = cx + 28.0 + (i as f32) * 18.0;
+                let bar = Rect::from_center_size(Pos2::new(rx, top + 106.0), Vec2::new(9.5, 50.0));
                 p.rect_filled(bar, CornerRadius::same(4), self.memory.to_color32(0.96));
-                if ram_hi {
-                    p.rect_stroke(
-                        bar.expand(2.0),
-                        CornerRadius::same(5),
-                        Stroke::new(1.2, Color32::WHITE),
-                        StrokeKind::Outside,
-                    );
-                }
             }
+            paint_white_rect_highlight(&p, ram_group.expand(2.0), 6, ram_hov, ram_sel);
 
             // GPU Shroud + ARGB bar
-            let gpu_hi = self.hovered_kind == Some(DeviceKind::Gpu);
-            let gpu_body =
-                Rect::from_center_size(Pos2::new(cx - 6.0, top + 158.0), Vec2::new(168.0, 26.0));
+            let gpu_hov = self.hovered_kind == Some(DeviceKind::Gpu);
+            let gpu_sel = selected_kind == Some(DeviceKind::Gpu);
             p.rect(
                 gpu_body,
-                CornerRadius::same(6),
-                Color32::from_rgba_unmultiplied(18, 25, 42, 245),
-                Stroke::new(
-                    if gpu_hi { 1.8 } else { 1.1 },
-                    if gpu_hi {
-                        self.gpu.to_color32(0.98)
-                    } else {
-                        Color32::from_rgba_unmultiplied(148, 163, 184, 65)
-                    },
-                ),
+                CornerRadius::same(7),
+                Color32::from_rgba_unmultiplied(18, 25, 42, 246),
+                Stroke::new(1.2, Color32::from_rgba_unmultiplied(148, 163, 184, 70)),
                 StrokeKind::Inside,
             );
             let gpu_led =
-                Rect::from_center_size(Pos2::new(cx - 6.0, top + 158.0), Vec2::new(144.0, 7.0));
-            p.rect_filled(gpu_led, CornerRadius::same(3), self.gpu.to_color32(0.96));
+                Rect::from_center_size(Pos2::new(cx - 12.0, top + 171.0), Vec2::new(162.0, 7.5));
+            p.rect_filled(gpu_led, CornerRadius::same(4), self.gpu.to_color32(0.96));
+            paint_white_rect_highlight(&p, gpu_body, 7, gpu_hov, gpu_sel);
 
-            // Keyboard (G915 TKL)
-            let kb_hi = self.hovered_kind == Some(DeviceKind::Keyboard);
-            let kb_body =
-                Rect::from_center_size(Pos2::new(cx - 28.0, top + 236.0), Vec2::new(186.0, 40.0));
+            // Keyboard (G915 TKL — spacious gap below case)
+            let kb_hov = self.hovered_kind == Some(DeviceKind::Keyboard);
+            let kb_sel = selected_kind == Some(DeviceKind::Keyboard);
             p.rect(
                 kb_body,
-                CornerRadius::same(8),
-                Color32::from_rgba_unmultiplied(13, 20, 34, 242),
-                Stroke::new(if kb_hi { 2.2 } else { 1.5 }, self.keyboard.to_color32(0.84)),
+                CornerRadius::same(9),
+                Color32::from_rgba_unmultiplied(13, 20, 34, 244),
+                Stroke::new(1.6, self.keyboard.to_color32(0.86)),
                 StrokeKind::Inside,
             );
             let kb_is_rainbow = by_kind(DeviceKind::Keyboard)
@@ -427,9 +486,13 @@ impl RigPreviewState {
             for r in 0..3 {
                 for c in 0..11 {
                     let kx = cx - 103.0 + (c as f32) * 15.0;
-                    let ky = top + 226.0 + (r as f32) * 10.0;
+                    let ky = top + 256.0 + (r as f32) * 10.0;
                     let key_col = if kb_is_rainbow {
-                        let c_rgb = RgbColor::from_hsv((t_sec * 70.0 + (c as f32) * 20.0) % 360.0, 0.92, 0.94);
+                        let c_rgb = RgbColor::from_hsv(
+                            (t_sec * 70.0 + (c as f32) * 20.0) % 360.0,
+                            0.92,
+                            0.94,
+                        );
                         Color32::from_rgba_unmultiplied(c_rgb.r, c_rgb.g, c_rgb.b, 232)
                     } else {
                         self.keyboard.to_color32(0.90)
@@ -441,61 +504,100 @@ impl RigPreviewState {
                     );
                 }
             }
+            paint_white_rect_highlight(&p, kb_body, 9, kb_hov, kb_sel);
 
-            // Mouse (G903)
-            let ms_hi = self.hovered_kind == Some(DeviceKind::Mouse);
-            let ms_body =
-                Rect::from_center_size(Pos2::new(cx + 98.0, top + 236.0), Vec2::new(30.0, 42.0));
+            // Mouse (G903 — spacious gap right of KB)
+            let ms_hov = self.hovered_kind == Some(DeviceKind::Mouse);
+            let ms_sel = selected_kind == Some(DeviceKind::Mouse);
             p.rect(
                 ms_body,
-                CornerRadius::same(12),
-                Color32::from_rgba_unmultiplied(13, 20, 34, 242),
-                Stroke::new(if ms_hi { 2.2 } else { 1.5 }, self.mouse.to_color32(0.88)),
+                CornerRadius::same(13),
+                Color32::from_rgba_unmultiplied(13, 20, 34, 244),
+                Stroke::new(1.6, self.mouse.to_color32(0.88)),
                 StrokeKind::Inside,
             );
             p.rect_filled(
-                Rect::from_center_size(Pos2::new(cx + 98.0, top + 225.0), Vec2::new(4.0, 9.0)),
+                Rect::from_center_size(Pos2::new(cx + 102.0, top + 255.0), Vec2::new(4.2, 9.5)),
                 CornerRadius::same(2),
                 self.mouse.to_color32(0.96),
             );
             p.circle_filled(
-                Pos2::new(cx + 98.0, top + 242.0),
-                4.8,
+                Pos2::new(cx + 102.0, top + 273.0),
+                5.0,
                 self.mouse.to_color32(0.96),
             );
+            paint_white_rect_highlight(&p, ms_body, 13, ms_hov, ms_sel);
 
-            // Crisp monospace labels
+            // Crisp monospace labels (bright white when hovered or selected!)
             let lbl_font = FontId::monospace(9.5);
-            let lbl_col = Color32::from_rgba_unmultiplied(148, 163, 184, 185);
-            p.text(aio_center, Align2::CENTER_CENTER, "AIO", lbl_font.clone(), lbl_col);
+            let lbl_col = |active: bool| {
+                if active {
+                    Color32::WHITE
+                } else {
+                    Color32::from_rgba_unmultiplied(148, 163, 184, 195)
+                }
+            };
             p.text(
-                Pos2::new(cx + 30.0, top + 137.0),
+                aio_center,
+                Align2::CENTER_CENTER,
+                "AIO",
+                lbl_font.clone(),
+                lbl_col(aio_hov || aio_sel),
+            );
+            p.text(
+                Pos2::new(cx + 37.0, top + 141.0),
                 Align2::CENTER_CENTER,
                 "RAM",
                 lbl_font.clone(),
-                lbl_col,
+                lbl_col(ram_hov || ram_sel),
             );
             p.text(
-                Pos2::new(cx - 6.0, top + 177.0),
+                Pos2::new(cx - 12.0, top + 194.0),
                 Align2::CENTER_CENTER,
                 "GPU",
                 lbl_font.clone(),
-                lbl_col,
+                lbl_col(gpu_hov || gpu_sel),
             );
             p.text(
-                Pos2::new(cx - 28.0, top + 266.0),
+                Pos2::new(cx - 28.0, top + 298.0),
                 Align2::CENTER_CENTER,
                 "KB",
                 lbl_font.clone(),
-                lbl_col,
+                lbl_col(kb_hov || kb_sel),
             );
             p.text(
-                Pos2::new(cx + 98.0, top + 266.0),
+                Pos2::new(cx + 102.0, top + 298.0),
                 Align2::CENTER_CENTER,
                 "MOUSE",
                 lbl_font,
-                lbl_col,
+                lbl_col(ms_hov || ms_sel),
             );
+
+            // Selected / hovered indicator pill inside top-left of canvas
+            if let Some(active_k) = self.hovered_kind.or(selected_kind) {
+                let tag = format!("● {}", kind_label(active_k, lang));
+                let tag_font = FontId::proportional(11.0);
+                let galley = p.layout_no_wrap(tag, tag_font, Color32::WHITE);
+                let pill_r = Rect::from_min_size(
+                    stage_rect.left_top() + Vec2::new(10.0, 10.0),
+                    Vec2::new(galley.size().x + 16.0, 22.0),
+                );
+                p.rect(
+                    pill_r,
+                    CornerRadius::same(255),
+                    Color32::from_rgba_unmultiplied(15, 23, 42, 235),
+                    Stroke::new(1.2, Color32::WHITE),
+                    StrokeKind::Inside,
+                );
+                p.galley(
+                    Pos2::new(
+                        pill_r.left() + 8.0,
+                        pill_r.center().y - galley.size().y * 0.5,
+                    ),
+                    galley,
+                    Color32::WHITE,
+                );
+            }
         }
 
         if self.hovered_kind.is_some() {
@@ -503,7 +605,7 @@ impl RigPreviewState {
         }
 
         ui.add_space(4.0);
-        let hint_text = if let Some(kind) = self.hovered_kind {
+        let hint_text = if let Some(kind) = self.hovered_kind.or(selected_kind) {
             format!("{} — {}", kind_label(kind, lang), tr(lang, "rig_hint"))
         } else {
             tr(lang, "rig_hint").to_string()

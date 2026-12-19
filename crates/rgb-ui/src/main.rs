@@ -20,7 +20,7 @@ fn parse_launch_mode() -> (LaunchMode, bool) {
     if args.iter().any(|a| a == "--uninstall") {
         return (LaunchMode::OpenUninstall, false);
     }
-    if args.iter().any(|a| a == "--setup" || a == "setup") {
+    if args.iter().any(|a| a == "--setup" || a == "setup" || a == "--settings" || a == "settings") {
         return (LaunchMode::OpenSetup, false);
     }
     (LaunchMode::Normal, false)

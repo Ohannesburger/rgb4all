@@ -39,6 +39,7 @@ pub enum VectorIcon {
     Check,
     Warn,
     Setup,
+    Gear,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,8 +157,8 @@ pub fn glass_subcard(highlighted: bool) -> Frame {
     Frame::NONE
         .fill(SURFACE_ELEVATED)
         .stroke(Stroke::new(
-            if highlighted { 1.6 } else { 1.0 },
-            if highlighted { CYAN } else { BORDER_SUBTLE },
+            if highlighted { 2.0 } else { 1.0 },
+            if highlighted { Color32::WHITE } else { BORDER_SUBTLE },
         ))
         .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(12))
@@ -295,6 +296,19 @@ pub fn paint_vector_icon(painter: &egui::Painter, center: Pos2, r: f32, icon: Ve
                 ],
                 Stroke::new(1.55, col),
             ));
+        }
+        VectorIcon::Gear => {
+            // Crisp 8-tooth settings gear + inner hub ring
+            let inner_r = r * 0.62;
+            let outer_r = r * 0.96;
+            for i in 0..8 {
+                let a = (i as f32) * std::f32::consts::FRAC_PI_4;
+                let p0 = Pos2::new(center.x + inner_r * a.cos(), center.y + inner_r * a.sin());
+                let p1 = Pos2::new(center.x + outer_r * a.cos(), center.y + outer_r * a.sin());
+                painter.line_segment([p0, p1], Stroke::new(1.75, col));
+            }
+            painter.circle_stroke(center, inner_r, Stroke::new(1.5, col));
+            painter.circle_filled(center, r * 0.22, SURFACE_ELEVATED);
         }
     }
 }

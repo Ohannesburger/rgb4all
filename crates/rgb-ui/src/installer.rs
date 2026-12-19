@@ -158,10 +158,20 @@ pub fn probe_setup_status(target_dir: &Path) -> SetupStatus {
     if let Ok(cur) = std::env::current_exe() {
         if let Some(p) = cur.parent() {
             pawn_dirs.push(p.to_path_buf());
+            if let Some(gp) = p.parent() {
+                pawn_dirs.push(gp.join("pawnio_modules"));
+                if let Some(ggp) = gp.parent() {
+                    pawn_dirs.push(ggp.join("pawnio_modules"));
+                    if let Some(root) = ggp.parent() {
+                        pawn_dirs.push(root.join("pawnio_modules"));
+                    }
+                }
+            }
         }
     }
     if let Ok(pf) = std::env::var("ProgramFiles") {
-        pawn_dirs.push(PathBuf::from(pf).join("PawnIO"));
+        pawn_dirs.push(PathBuf::from(&pf).join("PawnIO"));
+        pawn_dirs.push(PathBuf::from(pf).join("PawnIO").join("modules"));
     }
     pawn_dirs.push(PathBuf::from(r"C:\Program Files\PawnIO"));
 
@@ -396,11 +406,29 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
                 let _ = std::fs::copy(&cfg_ex, &cfg_dst);
             }
         }
+        let mut extra_search_dirs = vec![src_dir.to_path_buf()];
+        if let Some(gp) = src_dir.parent() {
+            extra_search_dirs.push(gp.join("pawnio_modules"));
+            if let Some(ggp) = gp.parent() {
+                extra_search_dirs.push(ggp.join("pawnio_modules"));
+                if let Some(root) = ggp.parent() {
+                    extra_search_dirs.push(root.join("pawnio_modules"));
+                }
+            }
+        }
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            extra_search_dirs.push(PathBuf::from(pf).join("PawnIO"));
+        }
         for extra in ["SmbusI801.bin", "SmbusPIIX4.bin", "PawnIOLib.dll"] {
-            let p = src_dir.join(extra);
             let d = target.join(extra);
-            if p.is_file() && !d.exists() {
-                let _ = std::fs::copy(&p, &d);
+            if !d.exists() {
+                if let Some(found) = extra_search_dirs
+                    .iter()
+                    .map(|dir| dir.join(extra))
+                    .find(|p| p.is_file())
+                {
+                    let _ = std::fs::copy(&found, &d);
+                }
             }
         }
     }
