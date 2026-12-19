@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.4.0] - 2026-12-19
+
+### Auto Updater, DXGI Screen Ambience & Full Docs/Site Sync
+- **Screen Ambience (`Effect::ScreenAmbience` + DXGI Desktop Duplication):** Added `ScreenAmbience { speed: f32 }` to `Effect` (`rgb-core`), implemented `DxgiDuplicator` via dynamic `d3d11.dll` (`IDXGIOutput1::DuplicateOutput`) with lightweight 32×18 Win32 GDI `StretchBlt` fallback (`~0.5%` CPU, zero resource leaks when inactive), added smooth temporal color interpolation, and exposed `Screen Ambience (DXGI)` in the Web UI.
+- **Auto Updater (`rgb4all update` + One-Click Web UI):** Added `rgb4all update [--check | --apply]`, `GET /api/update/check`, `POST /api/update/apply`, and a one-click **Update Now / Şimdi Güncelle** button beside the footer Update Checker. Queries GitHub `releases/latest`, downloads the Windows archive, verifies `SHA256SUMS.txt` on both archive and `rgb4all.exe`, swaps the running binary safely via `.bak`, and triggers a clean restart.
+- **Documentation & Website Sync:** Updated `README.md`, `docs/README.tr.md`, `site/index.html`, and `site/app.js` to `v0.4.0` (eliminating stale `v0.1`/`v0.2` references), explicitly highlighted that **Intel (`SmbusI801.bin`) and AMD (`SmbusPIIX4.bin`) SMBus drivers are active together**, and updated the roadmap (`v0.1.0`–`v0.4.0` done, `v0.5.0` next).
+
 ## [v0.3.0] - 2026-12-19
 
 ### Auto Setup, Conflict Guard & Hardware Offload

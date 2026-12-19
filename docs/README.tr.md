@@ -14,20 +14,20 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 <p align="center">
   <a href="#hızlı-başlangıç"><b>Hızlı başlangıç</b></a> ·
   <a href="#kaynak-tüketimi--sızıntı-leak-testi"><b>Kaynak Tüketimi (~5 MB RAM)</b></a> ·
-  <a href="#desteklenen-markalar--referans-test-sistemi-v01"><b>Desteklenen donanımlar</b></a> ·
+  <a href="#desteklenen-markalar--referans-test-sistemi-v040"><b>Desteklenen donanımlar</b></a> ·
   <a href="#yol-haritası-v01x--v050"><b>Yol Haritası</b></a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.2.0-00b4ff" alt="Sürüm v0.2.0">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.4.0-00b4ff" alt="Sürüm v0.4.0">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
-<p align="center"><img src="hero-v0.2-tr.png" width="920" alt="rgb4all v0.2.0 Türkçe Web Kontrol Paneli"><br>
-<sub>Windows 11 üzerinde çevrimdışı <code>ola</code>, <code>motion</code> ve <code>two.js</code> önizlemesiyle Logitech, NZXT, Colorful ve Corsair donanımlarını yöneten <code>rgb4all v0.2.0</code>.</sub></p>
+<p align="center"><img src="hero-v0.2-tr.png" width="920" alt="rgb4all v0.4.0 Türkçe Web Kontrol Paneli"><br>
+<sub>Windows 11 üzerinde çevrimdışı <code>ola</code>, <code>motion</code> ve <code>two.js</code> önizlemesiyle Logitech, NZXT, Colorful, Corsair, AMD, MSI, Razer ve SteelSeries donanımlarını yöneten <code>rgb4all v0.4.0</code>.</sub></p>
 
 ---
 
@@ -35,7 +35,7 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 
 `rgb4all`, **Berkan Özkan** ([berkanozkan@ymail.com](mailto:berkanozkan@ymail.com)) tarafından tamamen **kişisel bir masaüstü ihtiyacından** doğup açık kaynak olarak yayınlanmış bir mühendislik projesidir: Kasada ve masada 4 farklı markanın donanımı bulunduğunda yalnızca ışık rengini ayarlamak için **Logitech G HUB**, **Corsair iCUE 5**, **NZXT CAM** ve **Colorful iGameCenter** uygulamalarını aynı anda çalıştırmak **1.5 – 2.5 GB RAM** tüketiyor ve arka planda 15'ten fazla servis bırakıyordu.
 
-`rgb4all v0.1`, tüm bu yazılımların yerini **`2.89 MB` boyutunda tek bir native Rust çalıştırılabilir dosyası** (`rgb4all.exe`) ile alır. Boşta yalnızca **`4.85 MB` RAM** ve **`%0.0` CPU** harcar; Windows görev çubuğunda (System Tray) sessizce çalışır ve tıklandığında çift dilli (**TR / EN**) kontrol panelini tarayıcıda açar (sekme kapatıldığında arayüz RAM tüketimi **0 MB** olur).
+`rgb4all`, tüm bu yazılımların yerini **~4 MB boyutunda tek bir native Rust çalıştırılabilir dosyası** (`rgb4all.exe`) ile alır. Boşta yalnızca **`4.85 MB` RAM** ve **`%0.0` CPU** harcar; Windows görev çubuğunda (System Tray) sessizce çalışır ve tıklandığında çift dilli (**TR / EN**) kontrol panelini tarayıcıda açar (sekme kapatıldığında arayüz RAM tüketimi **0 MB** olur).
 
 ---
 
@@ -47,9 +47,12 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Neler Yapabilirsiniz? (`v0.2.0`)
+## Neler Yapabilirsiniz? (`v0.4.0`)
 
-- **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR5 RAM aydınlatmasını marka filtreleri ve cihaz bazlı parlaklık kaydırıcılarıyla yönetin.
+- **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR4/DDR5 RAM aydınlatmasını marka filtreleri ve cihaz bazlı parlaklık kaydırıcılarıyla yönetin.
+- **Donanım İçi Efektler (%0 RF / CPU)** — Destekleyen Logitech HID++ `0x8071` cihazlarda (`hardware_offload = true` varsayılan) `Breathing` (`0x02`) ve `Rainbow` (`0x03`) efektlerini doğrudan donanım çipine yükler; daemon loop sıfır RF/CPU trafiği üretir.
+- **Ekran Ambiyansı (`ScreenAmbience` — DXGI Desktop Duplication)** — Windows'ta `DXGI_OUTDUPL` (ve hafif Win32 GDI 32×18 downscale fallback) ile ekranın kenar/ortalama rengini ~%0.5 CPU ile örnekleyip tüm RGB cihazlara yumuşakça yansıtır.
+- **Otomatik Kurulum & Güncelleyici** — İnteraktif `rgb4all setup` sihirbazı (`--install`, `--uninstall`, `--startup-on`, `--fix-conflicts`, `winget` manifesti) ve Web UI tek tık **Şimdi Güncelle** / `rgb4all update --apply` (`SHA256SUMS.txt` doğrulamalı `.bak` değişimi + temiz yeniden başlatma).
 - **Çevrimdışı glassmorphism arayüz (`ola` + `motion` + `two.js`)** — Canlı interaktif kasa/ekipman önizleme sahnesi, 60 FPS yumuşak RGB/parlaklık geçişleri ve akıcı animasyonlar (sıfır CDN).
 - **İşlem Geçmişi (Son 5)** — Bağlı Donanımlar altında tarih/saat damgalı son 5 işlem kaydı (TR / EN).
 - **İsteğe Bağlı Akıllı Otomasyon (Varsayılan: KAPALI)** — Ana sayfada **Otomatik Süreç Geçişi** (`DCS.exe`, `FlightSimulator.exe`, `FlightSimulator2024.exe`, `vlc.exe`), **Global Kısayollar** (`Ctrl+Alt+Shift+0..4`) ve **Kilit / Uyku (`Win+L`) Otomatik Karartma** kutucukları; kapalıyken 0 ek thread/CPU harcar.
@@ -57,8 +60,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **Opsiyonel LAN / API Token** — `config.toml` içinde `lan_enabled = false` ile yalnızca `127.0.0.1` dinleme veya `api_token` ile Bearer/`X-API-Token` doğrulaması.
 - **Sıfır arayüz RAM yükü** — Görev çubuğundaki özel `rgb4all` simgesine sol tıkladığınızda `http://127.0.0.1:7878` açılır; kapattığınızda arka planda hiçbir tarayıcı/WebView motoru çalışmaz.
 - **Çift dil desteği (`TR | EN`)** — Kalıcı Türkçe / İngilizce geçişi (`/?lang=tr`, `/?lang=en`).
-- **Kablosuz pil dostu uyku yönetimi** — Kablosuz klavye ve fare uyurken RF paketi gönderip pili tüketmez; cihaz uyandığında HID++ `0x1D4B` olayını pasif yakalayıp rengi ~50 ms içinde otomatik geri yükler.
-- **Hazır efektler & sıcaklık reaktif mod** — `Sabit`, `Nefes`, `Gökkuşağı`, `Dalga`, `Kapalı` (*Karartma / Blackout*) ve LibreHardwareMonitor (`:8085`) üzerinden canlı CPU/GPU sıcaklığına göre renk değiştiren `TempReactive` modu.
+- **Kablosuz pil dostu uyku yönetimi** — Kablosuz klavye ve fare uyurken RF paketi gönderip pili tüketmez; cihaz uyandığında HID++ `0x1D4B` olayını pasif yakalayıp statik rengi veya donanım içi efekti ~50 ms içinde otomatik geri yükler.
+- **Hazır efektler & sıcaklık reaktif mod** — `Sabit`, `Nefes`, `Gökkuşağı`, `Dalga`, `Ekran Ambiyansı` (*DXGI*), `Kapalı` (*Karartma / Blackout*) ve LibreHardwareMonitor (`:8085`) üzerinden canlı CPU/GPU sıcaklığına göre renk değiştiren `TempReactive` modu.
 - **Home Assistant & Deskpanel entegrasyonu** — Dahili JSON REST API ve `/ws` WebSocket yayını ([ha-integration-example.yaml](../ha-integration-example.yaml) şablonu dahil).
 
 ---
@@ -67,10 +70,10 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 6 fiziksel RGB kontrolcünün tamamı bağlıyken Windows 11 Pro x64 üzerinde yapılan canlı ölçüm sonuçları:
 
-| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.1` *(Saf Rust)* |
+| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.4.0` *(Saf Rust)* |
 | :--- | :--- | :--- |
 | **Arka Plan Süreç / Servis Sayısı** | 15+ süreç ve servis | **Tek sessiz `.exe`** (`windows_subsystem`) |
-| **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **`2.89 MB`** tek taşınabilir dosya |
+| **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **~4 MB** tek taşınabilir dosya |
 | **Boşta (Idle) RAM Tüketimi** | ~1.5 – 2.5 GB | **`4.85 MB`** Working Set *(Private: `6.45 MB`)* |
 | **Yoğun Kullanım Tepe RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
 | **Boşta CPU Kullanımı (Sabit / Kapalı)** | %1.5 – %6.0 sürekli | **`%0.0`** (`tokio::Notify` sıfır döngü uyku) |
@@ -80,10 +83,10 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Desteklenen Markalar & Referans Test Sistemi (`v0.1`)
+## Desteklenen Markalar & Referans Test Sistemi (`v0.4.0`)
 
 > [!IMPORTANT]
-> **`v0.1` Donanım Kapsamı:** `rgb4all v0.1` şu an **Intel, NVIDIA, Logitech, NZXT, Colorful ve Corsair** marka cihazları desteklemektedir (aşağıdaki referans sistem üzerinde doğrulanmıştır). Sonraki sürümlerde (`v0.2+`) yeni marka/model desteği ve sıfırdan tasarlanan arayüz eklenmesi planlanmaktadır.
+> **`v0.4.0` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.4.0` toplam **8 büyük RGB markasını** destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri birlikte aktif** olarak çalışır!
 
 ### Test Edilen Referans Sistem
 - **İşlemci (CPU):** Intel Core i9-14900KF
@@ -94,28 +97,27 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **Klavye & Fare:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
 - **İşletim Sistemi:** Windows 11 Pro x64
 
-### `v0.1` Desteklenen RGB Kontrolcüleri
+### `v0.4.0` Desteklenen RGB Kontrolcüleri
 
 | Marka | Model | Veri Yolu / Protokol | Kimlik (VID:PID / Adres) | Özellikler |
 | :--- | :--- | :--- | :--- | :--- |
-| **Logitech** | **G915 TKL** *(Lightspeed & Kablolu)* | USB HID++ 2.0 (`UP=0xFF00 U=0x0002`, 20B) | `046D:C545`, `046D:C343` | Otomatik `0x8100` Host-Mode kilidi açma, `0x8040` parlaklık, `0x4522` + `0x8071` çift bölge, pasif `0x1D4B` uyanma geri yüklemesi |
-| **Logitech** | **G903 Lightspeed** *(Kablosuz & Kablolu)* | USB HID++ 2.0 (`0x8070` / `0x8071`, 20B) | `046D:C539`, `046D:C086` | Sıfır RF uyku koruması, uyanmada otomatik renk geri yükleme, dahili DPI/tuş hafızasını koruma |
-| **NZXT** | **Kraken Elite V2** | USB HID (`2024+` 512B Doğrudan `0x26 0x14`) | `1E71:3012` | Pompa halkası ve fan kanallarında doğrudan GRB kontrolü |
-| **Colorful** | **BATTLE-AX Z790M-PLUS D5** *(Anakart & Kasa ARGB)* | USB HID (`UP=0xFF01`, `0x88` Pencereli + `0xFF` Commit) | `2F4C:1000` | 140 LED doğrudan ARGB akışı ve 150 ms MCU watchdog keepalive koruması |
-| **Colorful** | **iGame GeForce RTX 4080** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11 bayt CRC'li V1 paketi; yalnızca Colorful PCI Subsys `0x7377` doğrulamalı |
-| **Corsair** | **Vengeance RGB DDR5** | İmzalı `PawnIO` üzerinden Intel I801 SMBus | SMBus `0x18..0x1F` / `0x58..0x5F` | `0x43`/`0x44` kimlik doğrulaması, CRC-8 korumalı 32B blok yazma (`0x31`) + `0x90/0xA0` word fallback |
-| **AMD** | **AM4 / AM5 SMBus DRAM** *(Protokol Hazır)* | İmzalı `PawnIO` (`SmbusPIIX4.bin`) üzerinden AMD PIIX4 SMBus | SMBus `0x58..0x5F` (DDR4) / `0x18..0x1F` (DDR5) | Dinamik modül arama, CRC-8 32B blok yazma + `0x90/0xA0` fallback (varsayılan `safe_mode = true`) |
-| **MSI** | **Mystic Light Anakartlar** *(Protokol Hazır)* | USB HID (`Report ID 0x52`, 64B / 185B) | `1462:*` | Flash yazımı olmadan çok bölgeli sabit/kapalı kontrol (`save_data = 0x00`) |
-| **Razer** | **Chroma Çevre Birimleri** *(Protokol Hazır)* | USB HID (90B / 91B Win Feature Report + XOR CRC) | `1532:*` | Flash yazımı olmadan Extended Matrix (`0x0F/0x02`) ve Standard LED (`0x03/0x03`) |
-| **SteelSeries** | **Apex / Rival / Aerox / Arctis** *(Protokol Hazır)* | USB HID (64B Output / Feature Report) | `1038:*` | Klavye, fare ve kulaklıklar için temel sabit/kapalı renk kontrolü |
+| **Logitech** | **G915 TKL, G903 & HID++ 2.0** *(Lightspeed & Kablolu)* | USB HID++ 2.0 (`UP=0xFF00 U=0x0002`, 20B) | `046D:*` (`C545`, `C343`, `C539`, `C086`, oto-keşif) | `0x8100`/`0x8040`/`0x8071` kontrol, **donanım içi efekt yükleme** (`0x02` Breathing / `0x03` Rainbow = %0 RF/CPU), pasif `0x1D4B` uyanma geri yüklemesi |
+| **NZXT** | **Kraken Elite / Plus / Z / X3 & Smart Device V2** | USB HID (`2024+` 512B Doğrudan `0x26 0x14` + `Hue2` 64B) | `1E71:*` (`3012` vb.) | Pompa halkası ve fan kanallarında doğrudan GRB/RGB kontrolü |
+| **Colorful** | **BATTLE-AX Z790M-PLUS D5 & 2F4C Anakartlar** | USB HID (`UP=0xFF01`, `0x88` Pencereli + `0xFF` Commit) | `2F4C:1000..1003` | 140 LED doğrudan ARGB akışı ve 150 ms MCU watchdog keepalive koruması |
+| **Colorful** | **iGame GeForce RTX 4080 & iGame GPU'lar** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11 bayt CRC'li V1 paketi; yalnızca Colorful PCI Subsys `0x7377` doğrulamalı |
+| **Corsair (Intel)** | **Vengeance RGB DDR4 / DDR5** | İmzalı `PawnIO` üzerinden **Intel I801 SMBus** (`SmbusI801.bin`) | SMBus `0x18..0x1F` / `0x58..0x5F` | `0x43`/`0x44` kimlik doğrulaması, CRC-8 korumalı 32B blok yazma (`0x31`) + `0x90/0xA0` word fallback |
+| **AMD (AM4 / AM5)** | **AM4 / AM5 SMBus DDR4 / DDR5 DRAM** *(Intel ile Birlikte Aktif)* | İmzalı `PawnIO` üzerinden **AMD PIIX4 SMBus** (`SmbusPIIX4.bin`) | SMBus `0x58..0x5F` (DDR4) / `0x18..0x1F` (DDR5) | Dinamik modül arama, CRC-8 32B blok yazma + `0x90/0xA0` fallback (varsayılan `safe_mode = true`) |
+| **MSI** | **Mystic Light Anakartlar** | USB HID (`Report ID 0x52`, 64B / 185B) | `1462:*` | Flash yazımı olmadan çok bölgeli sabit/kapalı kontrol (`save_data = 0x00`) |
+| **Razer** | **Chroma Çevre Birimleri** | USB HID (90B / 91B Win Feature Report + XOR CRC) | `1532:*` | Flash yazımı olmadan Extended Matrix (`0x0F/0x02`) ve Standard LED (`0x03/0x03`) |
+| **SteelSeries** | **Apex / Rival / Aerox / Arctis** | USB HID (64B Output / Feature Report) | `1038:*` | Klavye, fare ve kulaklıklar için sabit/kapalı renk kontrolü |
 
 ---
 
 ## Hızlı Başlangıç
 
-1. [**Releases**](../../releases) sayfasından en güncel `rgb4all-v0.1.x-windows-x86_64.zip` arşivini indirin ve çıkartın (özel ayar için `config.example.toml` dosyasını `config.toml` olarak kopyalayabilirsiniz).
-2. *(İsteğe Bağlı — yalnızca Corsair DDR5 SMBus için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, `SmbusI801.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın.
-3. `rgb4all.exe` dosyasını çalıştırın; pencere açmadan görev çubuğuna yerleşir. Görev çubuğundaki **rgb4all** simgesine sol tıklayarak `http://127.0.0.1:7878` kontrol panelini açın.
+1. [**Releases**](../../releases) sayfasından en güncel `rgb4all-v0.4.0-windows-x86_64.zip` arşivini indirin ve çıkartın; dilerseniz `.\rgb4all.exe setup --wizard` (veya `.\setup.ps1`) ile kurulum/başlangıç görevini otomatik yapın.
+2. *(İsteğe Bağlı — Intel Corsair & AMD AM4/AM5 SMBus DRAM için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, **Intel** için `SmbusI801.bin` ve/veya **AMD** için `SmbusPIIX4.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde ilgili `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın. Her iki platform birlikte aktiftir.
+3. `rgb4all.exe` dosyasını çalıştırın; pencere açmadan görev çubuğuna yerleşir. Görev çubuğundaki **rgb4all** simgesine sol tıklayarak `http://127.0.0.1:7878` kontrol panelini açın. Güncellemeler için `rgb4all.exe update --apply` veya panel alt çubuğundaki **Şimdi Güncelle** butonunu kullanabilirsiniz.
 
 > [!NOTE]
 > **Windows SmartScreen Uyarısı (İmzasız İkili Dosya):** Sürümler, SignPath Foundation açık kaynak imzalama başvurusu yenilenene kadar şimdilik imzasız yayınlanmaktadır (detaylar: [Issues](https://github.com/Ohannesburger/rgb4all/issues)). Tüm derlemeler GitHub Actions üzerinde şeffaf olarak üretilir; `SHA256SUMS.txt` ile doğrulayıp (`Get-FileHash .\rgb4all.exe -Algorithm SHA256`), uyarıda **Ek bilgi → Yine de çalıştır** seçebilir (veya `Unblock-File .\rgb4all.exe` çalıştırabilirsiniz).
@@ -130,10 +132,10 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.1.3` *(Minor)*:** Mevcut 4 marka için universal keşif ve kişisel verisiz **`rgb4all diag --export`** JSON raporu.
 - **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) ve **MSI Mystic Light** (`VID 1462` USB HID 64/185B) desteği.
 - **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + XOR CRC) ve **SteelSeries** (`VID 1038` Apex/Rival/Arctis USB HID) desteği.
-- **`v0.2.0` *(UI & Akıllı Otomasyon — Güncel)*:** Ortak glassmorphism **Web UI & `rgb4all.com`** — yerel gömülü **`ola`**, **`motion`** ve **`two.js`** (canlı kasa/ekipman önizleme sahnesi) — **İşlem Geçmişi (Son 5)**, **Force Device Refresh**, marka filtreleri, cihaz bazlı parlaklık, profil oluşturma/silme + JSON `Export/Import`, kalıcı `TR/EN` dil tercihi, üretici yazılımı çakışma uyarısı, **Otomatik Süreç Geçişi**, **Global Kısayollar** ve **Kilit / Uyku (`Win+L`) Karartma** (varsayılan **KAPALI**, kapalıyken 0 ek thread), opsiyonel **LAN / API token**, GitHub ikonu ve pasif SemVer Update Checker.
-- **`v0.3.0` *(Auto Setup)*:** Kurulum sihirbazı, Windows başlangıç ayarı, isteğe bağlı PawnIO ve çakışan servis tespiti, temiz kaldırıcı (uninstaller), anonim teşhis raporu dışa aktarma ve `winget` hazırlığı (SignPath Foundation imzasıyla birlikte).
-- **`v0.4.0` *(Auto Updater)*:** Yeni sürümü indirme, `SHA256SUMS.txt` ve imza doğrulama, yedekli güncelleme ve otomatik yeniden başlatma.
-- **`v0.5.0` *(Yerel Windows UI)*:** Arka plan servisiyle entegre, hafif ve yerel Windows masaüstü uygulaması.
+- **`v0.2.0` *(UI & Akıllı Otomasyon)*:** Ortak glassmorphism **Web UI & `rgb4all.com`** — yerel gömülü **`ola`**, **`motion`** ve **`two.js`** (canlı kasa/ekipman önizleme sahnesi) — **İşlem Geçmişi (Son 5)**, **Force Device Refresh**, marka filtreleri, cihaz bazlı parlaklık, profil oluşturma/silme + JSON `Export/Import`, kalıcı `TR/EN` dil tercihi, üretici yazılımı çakışma uyarısı, **Otomatik Süreç Geçişi**, **Global Kısayollar** ve **Kilit / Uyku (`Win+L`) Karartma** (varsayılan **KAPALI**, kapalıyken 0 ek thread), opsiyonel **LAN / API token**, GitHub ikonu ve pasif SemVer Update Checker.
+- **`v0.3.0` *(Auto Setup & Donanım İçi Efektler)*:** **Donanım İçi Efekt Yükleme** (`RgbDevice::offload_effect`, Logitech `0x8071` Breathing/Rainbow çip yükleme = %0 RF/CPU), **`rgb4all setup`** CLI + interaktif sihirbaz (`--install`, `--uninstall`, `--startup-on`, `--fix-conflicts`, `packaging/setup.ps1`), **`winget` manifesti** (`packaging/winget/`) ve **v2 `diag --export`**.
+- **`v0.4.0` *(Auto Updater & Ekran Ambiyansı — Güncel)*:** **DXGI Desktop Duplication** `ScreenAmbience` efekti (ve 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI tek tık **Şimdi Güncelle** (`SHA256SUMS.txt` doğrulamalı `.bak` değişimi + temiz yeniden başlatma), Intel + AMD SMBus birlikteliği ve tam doküman/site senkronizasyonu.
+- **`v0.5.0` *(Yerel Windows UI — Sıradaki)*:** Arka plan servisiyle entegre, hafif ve yerel Windows masaüstü uygulaması.
 - **Düşük Öncelikli:** Gelişmiş Home Assistant MQTT Auto-Discovery & HACS eklentisi *(mevcut REST + WebSocket API zaten aktiftir)*.
 
 ---

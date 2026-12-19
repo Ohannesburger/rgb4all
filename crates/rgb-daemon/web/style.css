@@ -625,6 +625,7 @@ input[type="range"] {
   text-decoration: none;
   font-weight: 600;
 }
+.update-now-btn[hidden] { display: none; }
 .github-pill {
   color: var(--text);
   display: inline-flex;

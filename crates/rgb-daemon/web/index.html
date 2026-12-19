@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rgb4all v0.3.0 — Unified Multi-Vendor RGB Controller</title>
+  <title>rgb4all v0.4.0 — Unified Multi-Vendor RGB Controller</title>
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="stylesheet" href="/style.css" />
 </head>
@@ -18,7 +18,7 @@
         <div>
           <div class="title-row">
             <h1 class="gradient-text">rgb4all</h1>
-            <span class="ver-badge" id="ver-badge">v0.3.0</span>
+            <span class="ver-badge" id="ver-badge">v0.4.0</span>
             <span class="dot" id="ws-dot" title="Live WebSocket Sync"></span>
           </div>
           <span class="sub" id="subtitle">Unified Multi-Vendor Rust RGB Controller</span>
@@ -74,6 +74,7 @@
               <option value="Rainbow" data-i18n="eff_Rainbow">Rainbow</option>
               <option value="Wave" data-i18n="eff_Wave">Wave</option>
               <option value="TempReactive" data-i18n="eff_TempReactive">Temp Reactive (LHM)</option>
+              <option value="ScreenAmbience" data-i18n="eff_ScreenAmbience">Screen Ambience (DXGI)</option>
               <option value="Off" data-i18n="eff_Off">Off</option>
             </select>
             <button type="submit" class="btn btn-sm btn-primary" id="btn-save-profile">Save</button>
@@ -105,6 +106,7 @@
                 <option value="Rainbow" data-i18n="eff_Rainbow">Rainbow</option>
                 <option value="Wave" data-i18n="eff_Wave">Wave</option>
                 <option value="TempReactive" data-i18n="eff_TempReactive">Temp Reactive (LHM)</option>
+                <option value="ScreenAmbience" data-i18n="eff_ScreenAmbience">Screen Ambience (DXGI)</option>
                 <option value="Off" data-i18n="eff_Off">Off</option>
               </select>
             </div>
@@ -191,10 +193,11 @@
         <img src="/logo-full.png" alt="rgb4all" class="sig-logo" />
         <div class="sig-text">
           <div class="sig-title-row">
-            <strong>rgb4all <span id="footer-ver">v0.3.0</span></strong>
+            <strong>rgb4all <span id="footer-ver">v0.4.0</span></strong>
             <a id="update-pill" class="update-pill" href="https://github.com/Ohannesburger/rgb4all/releases" target="_blank" rel="noopener noreferrer" hidden>New update available</a>
+            <button id="btn-update-now" class="btn btn-sm btn-primary update-now-btn" hidden>Update Now</button>
           </div>
-          <div class="sig-sub" id="sig-roadmap">Open-source multi-vendor Rust RGB controller · v0.3.0 Hardware Offload &amp; Auto Setup</div>
+          <div class="sig-sub" id="sig-roadmap">Open-source multi-vendor Rust RGB controller · v0.4.0 Screen Ambience &amp; Auto Updater</div>
         </div>
       </div>
       <div class="sig-right">

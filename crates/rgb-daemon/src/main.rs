@@ -4,6 +4,7 @@ mod automation;
 mod server;
 mod setup;
 mod tray;
+mod updater;
 
 use anyhow::Result;
 use rgb_core::{AppConfig, BoxedDevice, RgbEngine};
@@ -107,14 +108,17 @@ fn main() -> Result<()> {
     if matches!(cmd, "--version" | "-V" | "version" | "--help" | "-h" | "help") {
         attach_parent_console();
         println!("{APP_NAME} {APP_VERSION} ({})", env!("CARGO_PKG_VERSION"));
-        println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | diag [--export] | setup [--wizard|--install|--uninstall|--startup-on|--startup-off|--fix-conflicts] | g915-diag | version]");
+        println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | diag [--export] | setup [--wizard|--install|--uninstall|--startup-on|--startup-off|--fix-conflicts] | update [--check|--apply] | g915-diag | version]");
         return Ok(());
     }
-    if matches!(cmd, "scan" | "diag" | "g915-diag" | "setup") {
+    if matches!(cmd, "scan" | "diag" | "g915-diag" | "setup" | "update") {
         attach_parent_console();
     }
     if cmd == "setup" {
         return setup::run_setup_cli(&args[2..]);
+    }
+    if cmd == "update" {
+        return updater::run_update_cli(&args[2..]);
     }
     if cmd == "g915-diag" {
         let hid = rgb_hid::enumerate_hid_devices();
@@ -362,6 +366,7 @@ fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
             auto_mgr,
             lan_enabled,
             api_token,
+            true,
         ))?;
     } else {
         let engine_srv = Arc::clone(&engine);
@@ -373,7 +378,7 @@ fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
         std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
             if let Err(e) = rt.block_on(run_async_server(
-                engine_srv, cfg_srv, bind_srv, disc_srv, auto_srv, lan_enabled, tok_srv,
+                engine_srv, cfg_srv, bind_srv, disc_srv, auto_srv, lan_enabled, tok_srv, false,
             )) {
                 tracing::error!("Server error: {}", e);
             }
@@ -394,6 +399,7 @@ async fn run_async_server(
     automation: Arc<automation::AutomationManager>,
     lan_enabled: bool,
     api_token: Option<String>,
+    no_tray: bool,
 ) -> Result<()> {
     let loop_engine = Arc::clone(&engine);
     tokio::spawn(async move {
@@ -407,6 +413,7 @@ async fn run_async_server(
         automation,
         lan_enabled,
         api_token,
+        no_tray,
     });
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;

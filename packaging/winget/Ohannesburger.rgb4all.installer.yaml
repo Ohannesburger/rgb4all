@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 
 PackageIdentifier: Ohannesburger.rgb4all
-PackageVersion: 0.3.0
+PackageVersion: 0.4.0
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -10,7 +10,7 @@ NestedInstallerFiles:
 ReleaseDate: 2026-12-19
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/Ohannesburger/rgb4all/releases/download/v0.3.0/rgb4all-v0.3.0-windows-x86_64.zip
-    InstallerSha256: D8A525CE4201E36AF21C8CB63C8C80D85A2ED09B96AB4BA67ECDC4874F78968C
+    InstallerUrl: https://github.com/Ohannesburger/rgb4all/releases/download/v0.4.0/rgb4all-v0.4.0-windows-x86_64.zip
+    InstallerSha256: 4505CDF19E36B00320FE0AAE4BC18CC1C2BEA106DCE3FF35A324490FC852375B
 ManifestType: installer
 ManifestVersion: 1.6.0

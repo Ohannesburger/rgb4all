@@ -1,3 +1,4 @@
+use crate::ambience::{smooth_ambience_color, ScreenSampler};
 use crate::device::BoxedDevice;
 use crate::lhm::{poll_lhm, LhmSnapshot};
 use crate::types::{
@@ -80,6 +81,7 @@ fn describe_effect(effect: &Effect) -> (&'static str, &'static str) {
         Effect::Rainbow { .. } => ("Rainbow", "Gökkuşağı"),
         Effect::Wave { .. } => ("Wave", "Dalga"),
         Effect::TempReactive { .. } => ("Temp Reactive", "Sıcaklık Reaktif"),
+        Effect::ScreenAmbience { .. } => ("Screen Ambience", "Ekran Ambiyansı"),
     }
 }
 
@@ -792,15 +794,17 @@ impl RgbEngine {
             .unwrap_or_default();
         let mut last_lhm = Instant::now() - Duration::from_secs(10);
         let mut last_keepalive = Instant::now();
+        let mut ambience_sampler: Option<ScreenSampler> = None;
+        let mut last_ambience = RgbColor::BLACK;
 
         loop {
-            let (any_animated, needs_temp, any_keepalive, any_idle_poll) = {
+            let (any_animated, needs_temp, needs_ambience, any_keepalive, any_idle_poll) = {
                 let power = *self.master_power.lock().unwrap();
                 let guard = self.devices.lock().unwrap();
                 let keepalive = guard.iter().any(|m| m.device.needs_keepalive());
                 let idle_poll = guard.iter().any(|m| m.device.has_idle_poll());
                 if !power {
-                    (false, false, keepalive, idle_poll)
+                    (false, false, false, keepalive, idle_poll)
                 } else {
                     let anim = guard
                         .iter()
@@ -810,9 +814,16 @@ impl RgbEngine {
                             && !m.offloaded
                             && matches!(m.state.effect, Effect::TempReactive { .. })
                     });
-                    (anim, temp, keepalive, idle_poll)
+                    let amb = guard.iter().any(|m| {
+                        m.state.enabled && matches!(m.state.effect, Effect::ScreenAmbience { .. })
+                    });
+                    (anim, temp, amb, keepalive, idle_poll)
                 }
             };
+
+            if !needs_ambience && ambience_sampler.is_some() {
+                ambience_sampler = None;
+            }
 
             if !any_animated && !any_keepalive && !any_idle_poll {
                 // Zero-CPU idle wait until state changes
@@ -843,6 +854,15 @@ impl RgbEngine {
                 last_lhm = Instant::now();
             }
 
+            let ambience_raw = if needs_ambience {
+                let sampler = ambience_sampler.get_or_insert_with(ScreenSampler::new);
+                let raw = sampler.sample();
+                last_ambience = smooth_ambience_color(last_ambience, raw, 1.0);
+                Some(raw)
+            } else {
+                None
+            };
+
             let t = start.elapsed().as_secs_f32();
             let do_keepalive = last_keepalive.elapsed() >= keepalive_dt;
             let lhm = self.lhm_snapshot.lock().unwrap().clone();
@@ -857,7 +877,14 @@ impl RgbEngine {
                         continue;
                     }
                     if m.state.effect.is_animated() && !m.offloaded {
-                        let color = eval_effect(&m.state.effect, t, &lhm).scale(m.state.brightness);
+                        let color = match &m.state.effect {
+                            Effect::ScreenAmbience { speed } => {
+                                let raw = ambience_raw.unwrap_or(last_ambience);
+                                let target = raw.scale(m.state.brightness);
+                                smooth_ambience_color(m.last_color, target, *speed)
+                            }
+                            other => eval_effect(other, t, &lhm).scale(m.state.brightness),
+                        };
                         if color != m.last_color || (do_keepalive && m.device.needs_keepalive()) {
                             if let Err(e) = m.device.set_color(color) {
                                 tracing::trace!("frame set_color({}) err: {}", m.device.id(), e);
@@ -926,6 +953,7 @@ pub fn eval_effect(effect: &Effect, t: f32, lhm: &LhmSnapshot) -> RgbColor {
             let ratio = ((temp - low_c) / span).clamp(0.0, 1.0);
             cold_color.lerp(*hot_color, ratio)
         }
+        Effect::ScreenAmbience { .. } => RgbColor::new(0, 140, 255),
     }
 }
 

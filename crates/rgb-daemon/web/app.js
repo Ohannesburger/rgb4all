@@ -55,6 +55,7 @@ const I18N = {
     eff_Rainbow: 'Rainbow',
     eff_Wave: 'Wave',
     eff_TempReactive: 'Temp Reactive (LHM)',
+    eff_ScreenAmbience: 'Screen Ambience (DXGI)',
     eff_Off: 'Off',
     prof_Work: 'Work',
     prof_Gaming: 'Gaming',
@@ -62,8 +63,12 @@ const I18N = {
     'prof_AI Load': 'AI Load',
     prof_Night: 'Night',
     prof_Off: 'Off',
-    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.3.0 Hardware Offload & Auto Setup',
+    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.4.0 Screen Ambience & Auto Updater',
     updateAvailable: 'New update available',
+    updateNow: 'Update Now',
+    updating: 'Updating...',
+    updateRestarting: 'Updated! Restarting daemon...',
+    updateErr: 'Update failed:',
     tokTitle: 'API Token Required',
     tokDesc: 'Enter the configured rgb4all API token to unlock control.',
     tokUnlock: 'Unlock',
@@ -124,6 +129,7 @@ const I18N = {
     eff_Rainbow: 'Gökkuşağı (Rainbow)',
     eff_Wave: 'Dalga (Wave)',
     eff_TempReactive: 'Sıcaklık Reaktif (LHM)',
+    eff_ScreenAmbience: 'Ekran Ambiyansı (DXGI)',
     eff_Off: 'Kapalı (Off)',
     prof_Work: 'Çalışma (Work)',
     prof_Gaming: 'Oyun (Gaming)',
@@ -131,8 +137,12 @@ const I18N = {
     'prof_AI Load': 'AI Yükü (AI Load)',
     prof_Night: 'Gece (Night)',
     prof_Off: 'Kapalı (Off)',
-    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.3.0 Donanım İçi Efekt & Kurulum',
+    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.4.0 Ekran Ambiyansı & Otomatik Güncelleme',
     updateAvailable: 'Yeni güncelleme mevcut',
+    updateNow: 'Şimdi Güncelle',
+    updating: 'Güncelleniyor...',
+    updateRestarting: 'Güncellendi! Servis yeniden başlatılıyor...',
+    updateErr: 'Güncelleme başarısız:',
     tokTitle: 'API Token Gerekli',
     tokDesc: 'Kontrol panelini açmak için yapılandırılmış rgb4all API token değerini girin.',
     tokUnlock: 'Kilidi Aç',
@@ -141,7 +151,7 @@ const I18N = {
   },
 };
 
-const CURRENT_VERSION = 'v0.3.0';
+const CURRENT_VERSION = 'v0.4.0';
 const BUILTIN_PROFILES = new Set(['Work', 'Gaming', 'Cinema', 'AI Load', 'Night', 'Off']);
 
 const urlLang = new URLSearchParams(location.search).get('lang');
@@ -158,8 +168,8 @@ let langSyncedFromServer = false;
 let initialColorSynced = false;
 
 const KIND_LABELS = {
-  en: { device: 'DEVICE', profile: 'PROFILE', effect: 'EFFECT', power: 'POWER', refresh: 'REFRESH', automation: 'AUTO' },
-  tr: { device: 'CİHAZ', profile: 'PROFİL', effect: 'EFEKT', power: 'GÜÇ', refresh: 'YENİLE', automation: 'OTOM.' },
+  en: { device: 'DEVICE', profile: 'PROFILE', effect: 'EFFECT', power: 'POWER', refresh: 'REFRESH', automation: 'AUTO', system: 'SYSTEM' },
+  tr: { device: 'CİHAZ', profile: 'PROFİL', effect: 'EFEKT', power: 'GÜÇ', refresh: 'YENİLE', automation: 'OTOM.', system: 'SİSTEM' },
 };
 
 const MotionAPI = window.Motion || null;
@@ -230,6 +240,10 @@ function setLang(lang, persistRemote = false) {
   if (latestUpdateTag) {
     $('update-pill').textContent = `${t('updateAvailable')} (${latestUpdateTag})`;
   }
+  const updBtn = $('btn-update-now');
+  if (updBtn && !updBtn.disabled) {
+    updBtn.textContent = t('updateNow');
+  }
 
   document.querySelectorAll('#global-effect option[data-i18n], #prof-eff-in option[data-i18n]').forEach((opt) => {
     opt.textContent = t(opt.getAttribute('data-i18n'));
@@ -288,6 +302,7 @@ function buildEffect(type, color) {
       cold_color: { r: 0, g: 200, b: 255 },
       hot_color: { r: 255, g: 40, b: 20 },
     };
+    case 'ScreenAmbience': return { type: 'ScreenAmbience', speed: 1.0 };
     default: return { type: 'Static', color };
   }
 }
@@ -342,9 +357,16 @@ async function checkForUpdates() {
       pill.textContent = `${t('updateAvailable')} (${rel.tag_name})`;
       pill.href = rel.html_url || 'https://github.com/Ohannesburger/rgb4all/releases/latest';
       pill.hidden = false;
+      const updBtn = $('btn-update-now');
+      if (updBtn) {
+        updBtn.textContent = t('updateNow');
+        updBtn.hidden = false;
+      }
     } else {
       latestUpdateTag = null;
       $('update-pill').hidden = true;
+      const updBtn = $('btn-update-now');
+      if (updBtn) updBtn.hidden = true;
     }
   } catch {
     // Offline or rate-limited: remain silent
@@ -400,6 +422,8 @@ function computeTargetForDevice(d, masterOn, tSec, lhm) {
     const c1 = eff.cold_color || { r: 0, g: 200, b: 255 };
     const c2 = eff.hot_color || { r: 255, g: 40, b: 20 };
     base = { r: c1.r + (c2.r - c1.r) * ratio, g: c1.g + (c2.g - c1.g) * ratio, b: c1.b + (c2.b - c1.b) * ratio };
+  } else if (eff.type === 'ScreenAmbience') {
+    base = d.current_color || { r: 0, g: 160, b: 255 };
   } else if (eff.type === 'Static' && eff.color) {
     base = eff.color;
   }
@@ -808,6 +832,7 @@ function render(data) {
           <option value="Rainbow" ${effType === 'Rainbow' ? 'selected' : ''}>${t('eff_Rainbow')}</option>
           <option value="Wave" ${effType === 'Wave' ? 'selected' : ''}>${t('eff_Wave')}</option>
           <option value="TempReactive" ${effType === 'TempReactive' ? 'selected' : ''}>${t('eff_TempReactive')}</option>
+          <option value="ScreenAmbience" ${effType === 'ScreenAmbience' ? 'selected' : ''}>${t('eff_ScreenAmbience')}</option>
           <option value="Off" ${effType === 'Off' ? 'selected' : ''}>${t('eff_Off')}</option>
         </select>
         <button class="btn btn-sm dev-toggle">${d.state.enabled ? t('devOn') : t('devOff')}</button>
@@ -1017,6 +1042,27 @@ $('token-form').onsubmit = (e) => {
   $('token-overlay').hidden = true;
   refresh().then(connectWs);
 };
+
+// One-click Auto Updater
+const btnUpdateNow = $('btn-update-now');
+if (btnUpdateNow) {
+  btnUpdateNow.onclick = async () => {
+    btnUpdateNow.disabled = true;
+    btnUpdateNow.textContent = t('updating');
+    try {
+      const res = await api('/api/update/apply', 'POST');
+      btnUpdateNow.textContent = t('updateRestarting');
+      if (res?.updated_to) {
+        $('update-pill').textContent = `${res.updated_to}`;
+      }
+      setTimeout(() => location.reload(), 3500);
+    } catch (e) {
+      alert(`${t('updateErr')} ${e.message || e}`);
+      btnUpdateNow.disabled = false;
+      btnUpdateNow.textContent = t('updateNow');
+    }
+  };
+}
 
 // Entrance animations via motion
 if (MotionAPI?.animate) {

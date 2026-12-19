@@ -1,3 +1,4 @@
+pub mod ambience;
 pub mod device;
 pub mod engine;
 pub mod lhm;

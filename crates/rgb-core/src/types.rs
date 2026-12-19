@@ -93,6 +93,10 @@ pub enum Effect {
         cold_color: RgbColor,
         hot_color: RgbColor,
     },
+    ScreenAmbience {
+        #[serde(default = "default_speed")]
+        speed: f32,
+    },
 }
 
 fn default_speed() -> f32 {

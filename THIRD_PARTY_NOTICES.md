@@ -23,6 +23,8 @@ All Rust crate dependencies are used unmodified under their respective permissiv
 | `serde` / `serde_json` | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
 | `toml` | MIT OR Apache-2.0 | https://github.com/toml-rs/toml |
 | `reqwest` | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest |
+| `sha2` | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes |
+| `zip` | MIT | https://github.com/zip-rs/zip2 |
 | `tracing` / `tracing-subscriber` | MIT | https://github.com/tokio-rs/tracing |
 | `anyhow` | MIT OR Apache-2.0 | https://github.com/dtolnay/anyhow |
 | `winresource` *(build-only)* | MIT | https://github.com/mxre/winres |
@@ -47,7 +49,7 @@ Full MIT license notice applies to each unmodified upstream distribution bundle 
 
 `rgb4all` does **not** bundle or redistribute third-party kernel drivers or proprietary SDK binaries:
 
-1. **PawnIO (`PawnIOLib.dll` & `SmbusI801.bin`)** — Copyright © `namazso`, licensed under **LGPL-2.1-or-later** (https://github.com/namazso/PawnIO / https://github.com/namazso/PawnIO.Modules). Loaded dynamically via `LoadLibrary` only if installed on the host Windows system.
+1. **PawnIO (`PawnIOLib.dll`, `SmbusI801.bin` [Intel], & `SmbusPIIX4.bin` [AMD])** — Copyright © `namazso`, licensed under **LGPL-2.1-or-later** (https://github.com/namazso/PawnIO / https://github.com/namazso/PawnIO.Modules). Loaded dynamically via `LoadLibrary` only if installed on the host Windows system.
 2. **NVIDIA NVAPI (`nvapi64.dll`)** — Resolved dynamically from the host system's installed NVIDIA display driver (`System32`).
 3. **Protocol Research Acknowledgement** — Hardware wire-protocol interoperability research acknowledges the open-source [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) community (`GPL-2.0-or-later`).
 

@@ -36,6 +36,7 @@ pub struct AppState {
     pub automation: Arc<AutomationManager>,
     pub lan_enabled: bool,
     pub api_token: Option<String>,
+    pub no_tray: bool,
 }
 
 #[derive(Serialize)]
@@ -152,6 +153,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/profiles/import", post(post_import_profiles))
         .route("/api/profiles/:name", delete(delete_profile))
         .route("/api/profiles/:name/apply", post(post_apply_profile))
+        .route("/api/update/check", get(get_update_check))
+        .route("/api/update/apply", post(post_update_apply))
         .route("/ws", get(ws_handler))
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
@@ -406,6 +409,66 @@ async fn post_apply_profile(
     } else {
         Err(StatusCode::NOT_FOUND)
     }
+}
+
+async fn get_update_check() -> Result<Json<crate::updater::UpdateCheckResult>, (StatusCode, Json<serde_json::Value>)> {
+    match crate::updater::check_latest_release().await {
+        Ok(res) => Ok(Json(res)),
+        Err(e) => Err((
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        )),
+    }
+}
+
+async fn post_update_apply(
+    State(st): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let (new_ver, exe_bytes) = match crate::updater::download_and_verify_latest().await {
+        Ok(v) => v,
+        Err(e) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            ));
+        }
+    };
+    let cur_exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            ));
+        }
+    };
+    if let Err(e) = crate::updater::replace_executable_with_backup(&cur_exe, &exe_bytes) {
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        ));
+    }
+    st.engine.record_history(
+        "system",
+        format!("Updated to {new_ver}, restarting..."),
+        format!("{new_ver} sürümüne güncellendi, yeniden başlatılıyor..."),
+    );
+    let no_tray = st.no_tray;
+    if let Err(e) = crate::updater::schedule_clean_restart(&cur_exe, no_tray) {
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "error": e.to_string() })),
+        ));
+    }
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        std::process::exit(0);
+    });
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "updated_to": new_ver,
+        "restarting": true
+    })))
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, State(st): State<AppState>) -> impl IntoResponse {

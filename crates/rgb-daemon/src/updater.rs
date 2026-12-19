@@ -1,0 +1,360 @@
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::io::{Cursor, Read};
+use std::path::Path;
+
+pub const GITHUB_LATEST_API: &str = "https://api.github.com/repos/Ohannesburger/rgb4all/releases/latest";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitHubAsset {
+    pub name: String,
+    pub browser_download_url: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GitHubRelease {
+    pub tag_name: String,
+    pub html_url: String,
+    #[serde(default)]
+    pub assets: Vec<GitHubAsset>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_url: String,
+    pub zip_url: Option<String>,
+    pub zip_name: Option<String>,
+    pub sha256_url: Option<String>,
+}
+
+pub fn current_version_tag() -> String {
+    format!("v{}", env!("CARGO_PKG_VERSION"))
+}
+
+pub fn parse_semver(tag: &str) -> (u64, u64, u64) {
+    let clean = tag.trim().trim_start_matches(['v', 'V']);
+    let main = clean.split('-').next().unwrap_or(clean);
+    let mut parts = main.split('.').map(|s| s.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+pub fn is_newer_semver(remote: &str, local: &str) -> bool {
+    parse_semver(remote) > parse_semver(local)
+}
+
+pub fn parse_sha256sums(txt: &str, target_filename: &str) -> Option<String> {
+    let clean = txt.trim_start_matches('\u{feff}');
+    let target_base = Path::new(target_filename)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(target_filename);
+
+    for line in clean.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut split = line.splitn(2, char::is_whitespace);
+        let Some(hash) = split.next() else { continue };
+        let Some(rest) = split.next() else { continue };
+        let file = rest.trim().trim_start_matches('*');
+        let file_base = Path::new(file)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or(file);
+        if (file.eq_ignore_ascii_case(target_filename) || file_base.eq_ignore_ascii_case(target_base))
+            && hash.len() == 64
+            && hash.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            return Some(hash.to_lowercase());
+        }
+    }
+    None
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<()> {
+    let actual = sha256_hex(bytes);
+    let expected = expected_hex.trim().to_lowercase();
+    if actual != expected {
+        bail!("SHA-256 mismatch: expected {expected}, got {actual}");
+    }
+    Ok(())
+}
+
+pub fn extract_exe_from_zip(zip_bytes: &[u8]) -> Result<Vec<u8>> {
+    let reader = Cursor::new(zip_bytes);
+    let mut archive = zip::ZipArchive::new(reader).context("Invalid release zip archive")?;
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i)?;
+        if file.is_dir() {
+            continue;
+        }
+        let name = file.name().replace('\\', "/");
+        if name.eq_ignore_ascii_case("rgb4all.exe") || name.to_ascii_lowercase().ends_with("/rgb4all.exe") {
+            let mut buf = Vec::with_capacity(file.size() as usize);
+            file.read_to_end(&mut buf)?;
+            if buf.is_empty() {
+                bail!("Extracted rgb4all.exe from zip is empty");
+            }
+            return Ok(buf);
+        }
+    }
+    bail!("rgb4all.exe not found inside release zip archive")
+}
+
+fn http_client() -> Result<reqwest::Client> {
+    Ok(reqwest::Client::builder()
+        .user_agent(format!("rgb4all/{}", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(60))
+        .build()?)
+}
+
+pub async fn check_latest_release() -> Result<UpdateCheckResult> {
+    let client = http_client()?;
+    let rel: GitHubRelease = client
+        .get(GITHUB_LATEST_API)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .context("Failed to query GitHub releases/latest")?
+        .error_for_status()
+        .context("GitHub releases/latest returned error status")?
+        .json()
+        .await
+        .context("Failed to parse GitHub release JSON")?;
+
+    let current = current_version_tag();
+    let zip_asset = rel
+        .assets
+        .iter()
+        .find(|a| a.name.to_ascii_lowercase().ends_with("-windows-x86_64.zip"));
+    let sha_asset = rel.assets.iter().find(|a| {
+        let low = a.name.to_ascii_lowercase();
+        low == "sha256sums.txt" || (low.starts_with("sha256sums") && low.ends_with(".txt"))
+    });
+
+    Ok(UpdateCheckResult {
+        update_available: is_newer_semver(&rel.tag_name, &current),
+        current_version: current,
+        latest_version: rel.tag_name,
+        release_url: rel.html_url,
+        zip_url: zip_asset.map(|a| a.browser_download_url.clone()),
+        zip_name: zip_asset.map(|a| a.name.clone()),
+        sha256_url: sha_asset.map(|a| a.browser_download_url.clone()),
+    })
+}
+
+pub async fn download_and_verify_latest() -> Result<(String, Vec<u8>)> {
+    let info = check_latest_release().await?;
+    if !info.update_available {
+        bail!(
+            "Already running latest version {} (remote: {})",
+            info.current_version,
+            info.latest_version
+        );
+    }
+    let Some(zip_url) = info.zip_url else {
+        bail!("Release {} has no windows-x86_64.zip asset", info.latest_version);
+    };
+    let Some(zip_name) = info.zip_name else {
+        bail!("Missing zip filename");
+    };
+    let Some(sha_url) = info.sha256_url else {
+        bail!("Release {} has no SHA256SUMS.txt for verification", info.latest_version);
+    };
+
+    let client = http_client()?;
+    let sha_txt = client
+        .get(&sha_url)
+        .send()
+        .await?
+        .error_for_status()?
+        .text()
+        .await?;
+    let expected_zip_hash = parse_sha256sums(&sha_txt, &zip_name)
+        .with_context(|| format!("No SHA-256 entry found for {zip_name} in SHA256SUMS.txt"))?;
+
+    let zip_bytes = client
+        .get(&zip_url)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+    verify_sha256(&zip_bytes, &expected_zip_hash)
+        .context("Downloaded release zip failed SHA-256 verification")?;
+
+    let exe_bytes = extract_exe_from_zip(&zip_bytes)?;
+    if let Some(expected_exe_hash) = parse_sha256sums(&sha_txt, "rgb4all.exe") {
+        verify_sha256(&exe_bytes, &expected_exe_hash)
+            .context("Extracted rgb4all.exe failed SHA-256 verification")?;
+    }
+
+    Ok((info.latest_version, exe_bytes))
+}
+
+/// Atomically swap the running executable using a `.bak` backup so Windows allows replacing an active binary.
+pub fn replace_executable_with_backup(current_exe: &Path, new_exe_bytes: &[u8]) -> Result<()> {
+    let parent = current_exe.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = current_exe
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("rgb4all.exe");
+    let new_path = parent.join(format!("{file_name}.new"));
+    let bak_path = parent.join(format!("{file_name}.bak"));
+
+    std::fs::write(&new_path, new_exe_bytes).context("Failed to write staging executable")?;
+
+    if bak_path.exists() {
+        let _ = std::fs::remove_file(&bak_path);
+    }
+    if let Err(e) = std::fs::rename(current_exe, &bak_path) {
+        let _ = std::fs::remove_file(&new_path);
+        return Err(e).context("Failed to move current executable to .bak");
+    }
+    if let Err(e) = std::fs::rename(&new_path, current_exe) {
+        // Attempt rollback
+        let _ = std::fs::rename(&bak_path, current_exe);
+        let _ = std::fs::remove_file(&new_path);
+        return Err(e).context("Failed to move new executable into place (rolled back)");
+    }
+    Ok(())
+}
+
+/// Spawn a detached helper that waits for this PID to exit (releasing single-instance mutex & :7878),
+/// then launches the updated executable cleanly.
+pub fn schedule_clean_restart(exe_path: &Path, no_tray: bool) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let pid = std::process::id();
+        let exe_s = exe_path.display().to_string().replace('\'', "''");
+        let arg = if no_tray { "serve --no-tray" } else { "serve" };
+        let ps = format!(
+            "Wait-Process -Id {pid} -Timeout 10 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 350; Start-Process -FilePath '{exe_s}' -ArgumentList '{arg}'"
+        );
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+            .spawn()?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (exe_path, no_tray);
+        Ok(())
+    }
+}
+
+pub fn run_update_cli(args: &[String]) -> Result<()> {
+    let apply = args.iter().any(|a| a == "--apply");
+    let check_only = args.iter().any(|a| a == "--check") || !apply;
+
+    let rt = tokio::runtime::Runtime::new()?;
+    if check_only && !apply {
+        let info = rt.block_on(check_latest_release())?;
+        println!("Current version : {}", info.current_version);
+        println!("Latest release  : {}", info.latest_version);
+        println!(
+            "Status          : {}",
+            if info.update_available {
+                "Update available! Run 'rgb4all update --apply' to install."
+            } else {
+                "Up to date."
+            }
+        );
+        return Ok(());
+    }
+
+    println!("Checking GitHub Releases for latest rgb4all build...");
+    let (new_ver, exe_bytes) = rt.block_on(download_and_verify_latest())?;
+    println!("Verified SHA-256 for {new_ver} ({} bytes).", exe_bytes.len());
+
+    let cur_exe = std::env::current_exe()?;
+    replace_executable_with_backup(&cur_exe, &exe_bytes)?;
+    println!("Updated {} -> {new_ver} (previous binary saved as .bak).", cur_exe.display());
+    println!("Restarting rgb4all daemon cleanly...");
+    schedule_clean_restart(&cur_exe, false)?;
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    std::process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn semver_comparison_works() {
+        assert!(is_newer_semver("v0.4.1", "v0.4.0"));
+        assert!(is_newer_semver("v1.0.0", "v0.4.0"));
+        assert!(!is_newer_semver("v0.4.0", "v0.4.0"));
+        assert!(!is_newer_semver("v0.3.9", "v0.4.0"));
+    }
+
+    #[test]
+    fn parse_sha256sums_handles_bom_and_star() {
+        let hash_exe = "a".repeat(64);
+        let hash_zip = "b".repeat(64);
+        let txt = format!("\u{feff}{hash_exe}  rgb4all.exe\r\n{hash_zip} *rgb4all-v0.4.0-windows-x86_64.zip\r\n");
+        assert_eq!(parse_sha256sums(&txt, "rgb4all.exe"), Some(hash_exe));
+        assert_eq!(
+            parse_sha256sums(&txt, "rgb4all-v0.4.0-windows-x86_64.zip"),
+            Some(hash_zip)
+        );
+        assert_eq!(parse_sha256sums(&txt, "missing.zip"), None);
+    }
+
+    #[test]
+    fn verify_sha256_and_zip_extract_roundtrip() {
+        let payload = b"MZ-fake-rgb4all-exe";
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("rgb4all-v0.4.0-windows-x86_64/rgb4all.exe", opts)
+                .unwrap();
+            zw.write_all(payload).unwrap();
+            zw.finish().unwrap();
+        }
+        let zip_bytes = cursor.into_inner();
+        let expected = sha256_hex(&zip_bytes);
+        verify_sha256(&zip_bytes, &expected).unwrap();
+        let extracted = extract_exe_from_zip(&zip_bytes).unwrap();
+        assert_eq!(extracted, payload);
+    }
+
+    #[test]
+    fn replace_executable_creates_bak_and_swaps() {
+        let dir = std::env::temp_dir().join(format!("rgb4all-upd-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("rgb4all.exe");
+        std::fs::write(&exe, b"old-bin").unwrap();
+        replace_executable_with_backup(&exe, b"new-bin").unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new-bin");
+        assert_eq!(std::fs::read(dir.join("rgb4all.exe.bak")).unwrap(), b"old-bin");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
