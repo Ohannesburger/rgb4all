@@ -1,0 +1,351 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang {
+    En,
+    Tr,
+}
+
+impl Lang {
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::En => "en",
+            Lang::Tr => "tr",
+        }
+    }
+
+    pub fn from_code(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "tr" | "tr-tr" => Some(Lang::Tr),
+            "en" | "en-us" | "en-gb" => Some(Lang::En),
+            _ => None,
+        }
+    }
+}
+
+/// Detect the user's preferred OS/locale language (Turkish if Windows UI language or LANG starts with `tr`).
+pub fn detect_default_lang() -> Lang {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetUserDefaultUILanguage() -> u16;
+        }
+        // Primary language ID for Turkish (LANG_TURKISH = 0x1F)
+        let lang_id = unsafe { GetUserDefaultUILanguage() };
+        if (lang_id & 0x03FF) == 0x1F {
+            return Lang::Tr;
+        }
+    }
+
+    for var in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        if let Ok(val) = std::env::var(var) {
+            if val.to_ascii_lowercase().starts_with("tr") {
+                return Lang::Tr;
+            }
+        }
+    }
+    Lang::En
+}
+
+pub fn tr(lang: Lang, key: &str) -> &'static str {
+    match (lang, key) {
+        (Lang::En, "subtitle") => "Unified Multi-Vendor Rust RGB Controller",
+        (Lang::Tr, "subtitle") => "Çok Markalı Yerel Rust RGB Kontrolcüsü",
+
+        (Lang::En, "perf_pill") => "~5 MB RAM · 0% Idle CPU",
+        (Lang::Tr, "perf_pill") => "~5 MB RAM · %0 Boşta CPU",
+
+        (Lang::En, "daemon_online") => "Daemon Live",
+        (Lang::Tr, "daemon_online") => "Daemon Aktif",
+
+        (Lang::En, "daemon_offline") => "Daemon Offline",
+        (Lang::Tr, "daemon_offline") => "Daemon Kapalı",
+
+        (Lang::En, "daemon_offline_hint") => {
+            "Background rgb4all daemon (:7878) is not reachable. Start it locally or check the URL/token."
+        }
+        (Lang::Tr, "daemon_offline_hint") => {
+            "Arka plandaki rgb4all servisine (:7878) ulaşılamıyor. Yerelden başlatın veya adres/token bilgisini kontrol edin."
+        }
+
+        (Lang::En, "btn_start_daemon") => "Start Daemon",
+        (Lang::Tr, "btn_start_daemon") => "Daemon Başlat",
+
+        (Lang::En, "chk_auto_start_daemon") => "Auto-start daemon when offline",
+        (Lang::Tr, "chk_auto_start_daemon") => "Kapalıysa daemon'ı otomatik başlat",
+
+        (Lang::En, "blackout") => "Blackout",
+        (Lang::Tr, "blackout") => "Karart",
+
+        (Lang::En, "power_on") => "Power: ON",
+        (Lang::Tr, "power_on") => "Güç: Açık",
+
+        (Lang::En, "power_off") => "Power: OFF",
+        (Lang::Tr, "power_off") => "Güç: Kapalı",
+
+        (Lang::En, "hdr_preview") => "Live Hardware Preview",
+        (Lang::Tr, "hdr_preview") => "Canlı Donanım Önizlemesi",
+
+        (Lang::En, "preview_active") => "Live",
+        (Lang::Tr, "preview_active") => "Canlı",
+
+        (Lang::En, "preview_off") => "Blackout",
+        (Lang::Tr, "preview_off") => "Karartıldı",
+
+        (Lang::En, "rig_hint") => "Hover or click a component to highlight it",
+        (Lang::Tr, "rig_hint") => "Vurgulamak için bir bileşenin üzerine gel veya tıkla",
+
+        (Lang::En, "hdr_profiles") => "Profiles",
+        (Lang::Tr, "hdr_profiles") => "Profiller",
+
+        (Lang::En, "btn_new_profile") => "+ New",
+        (Lang::Tr, "btn_new_profile") => "+ Yeni",
+
+        (Lang::En, "btn_export") => "Export",
+        (Lang::Tr, "btn_export") => "Dışa Aktar",
+
+        (Lang::En, "btn_import") => "Import",
+        (Lang::Tr, "btn_import") => "İçe Aktar",
+
+        (Lang::En, "btn_save") => "Save",
+        (Lang::Tr, "btn_save") => "Kaydet",
+
+        (Lang::En, "btn_cancel") => "Cancel",
+        (Lang::Tr, "btn_cancel") => "İptal",
+
+        (Lang::En, "prof_name_ph") => "Scenario name",
+        (Lang::Tr, "prof_name_ph") => "Senaryo adı",
+
+        (Lang::En, "hdr_master") => "Master Control (All Devices)",
+        (Lang::Tr, "hdr_master") => "Genel Kontrol (Tüm Cihazlar)",
+
+        (Lang::En, "lbl_color") => "Color",
+        (Lang::Tr, "lbl_color") => "Renk",
+
+        (Lang::En, "lbl_brightness") => "Brightness",
+        (Lang::Tr, "lbl_brightness") => "Parlaklık",
+
+        (Lang::En, "lbl_effect") => "Effect",
+        (Lang::Tr, "lbl_effect") => "Efekt",
+
+        (Lang::En, "apply_all") => "Apply to All",
+        (Lang::Tr, "apply_all") => "Tümüne Uygula",
+
+        (Lang::En, "hdr_automation") => "Smart Automation (Default: OFF)",
+        (Lang::Tr, "hdr_automation") => "Akıllı Otomasyon (Varsayılan: KAPALI)",
+
+        (Lang::En, "auto_cpu_note") => "0 extra threads when off",
+        (Lang::Tr, "auto_cpu_note") => "Kapalıyken 0 ek thread",
+
+        (Lang::En, "auto_active_note") => "Watcher active (low CPU)",
+        (Lang::Tr, "auto_active_note") => "İzleyici aktif (düşük CPU)",
+
+        (Lang::En, "lbl_auto_switch") => "Process Auto-Switch",
+        (Lang::Tr, "lbl_auto_switch") => "Otomatik Süreç Geçişi",
+
+        (Lang::En, "desc_auto_switch") => "DCS.exe, FlightSimulator.exe, vlc.exe",
+        (Lang::Tr, "desc_auto_switch") => "DCS.exe, FlightSimulator.exe, vlc.exe",
+
+        (Lang::En, "lbl_hotkeys") => "Global Hotkeys",
+        (Lang::Tr, "lbl_hotkeys") => "Global Kısayollar",
+
+        (Lang::En, "desc_hotkeys") => "Ctrl+Alt+Shift+0..4 (Power & Profiles)",
+        (Lang::Tr, "desc_hotkeys") => "Ctrl+Alt+Shift+0..4 (Güç & Profiller)",
+
+        (Lang::En, "lbl_lock_blackout") => "Lock / Sleep Auto-Blackout",
+        (Lang::Tr, "lbl_lock_blackout") => "Kilit / Uyku Otomatik Karartma",
+
+        (Lang::En, "desc_lock_blackout") => "Dim on Win+L / sleep, restore on wake",
+        (Lang::Tr, "desc_lock_blackout") => "Win+L / uykuda karart, uyanınca aç",
+
+        (Lang::En, "lbl_hw_offload") => "Hardware Offload (0% RF / CPU)",
+        (Lang::Tr, "lbl_hw_offload") => "Donanım İçi Efektler (%0 RF / CPU)",
+
+        (Lang::En, "desc_hw_offload") => "Upload Breathing & Rainbow to Logitech 0x8071 chip",
+        (Lang::Tr, "desc_hw_offload") => {
+            "Breathing & Rainbow efektlerini Logitech 0x8071 çipine yükle"
+        }
+
+        (Lang::En, "hw_offload_badge") => "HW Chip",
+        (Lang::Tr, "hw_offload_badge") => "Donanım Çipi",
+
+        (Lang::En, "on") => "ON",
+        (Lang::Tr, "on") => "AÇIK",
+
+        (Lang::En, "off") => "OFF",
+        (Lang::Tr, "off") => "KAPALI",
+
+        (Lang::En, "hdr_devices") => "Connected Hardware",
+        (Lang::Tr, "hdr_devices") => "Bağlı Donanımlar",
+
+        (Lang::En, "lbl_refresh") => "Force Refresh",
+        (Lang::Tr, "lbl_refresh") => "Yeniden Tara",
+
+        (Lang::En, "filter_all") => "All",
+        (Lang::Tr, "filter_all") => "Tümü",
+
+        (Lang::En, "zones") => "zone(s)",
+        (Lang::Tr, "zones") => "bölge",
+
+        (Lang::En, "dev_on") => "On",
+        (Lang::Tr, "dev_on") => "Açık",
+
+        (Lang::En, "dev_off") => "Off",
+        (Lang::Tr, "dev_off") => "Kapalı",
+
+        (Lang::En, "no_devices") => "No RGB devices detected yet.",
+        (Lang::Tr, "no_devices") => "Henüz RGB cihazı algılanmadı.",
+
+        (Lang::En, "hdr_history") => "Process History (Last 5)",
+        (Lang::Tr, "hdr_history") => "İşlem Geçmişi (Son 5)",
+
+        (Lang::En, "history_empty") => "No activity yet.",
+        (Lang::Tr, "history_empty") => "Henüz işlem kaydı yok.",
+
+        (Lang::En, "conflict_prefix") => "Conflict:",
+        (Lang::Tr, "conflict_prefix") => "Çakışma:",
+
+        (Lang::En, "sec_local") => "Local Only",
+        (Lang::Tr, "sec_local") => "Yalnızca Yerel",
+
+        (Lang::En, "sec_lan") => "LAN (No Token)",
+        (Lang::Tr, "sec_lan") => "LAN (Token Yok)",
+
+        (Lang::En, "sec_token") => "Token Auth",
+        (Lang::Tr, "sec_token") => "Token Korumalı",
+
+        (Lang::En, "eff_Static") => "Static",
+        (Lang::Tr, "eff_Static") => "Sabit (Static)",
+
+        (Lang::En, "eff_Breathing") => "Breathing",
+        (Lang::Tr, "eff_Breathing") => "Nefes (Breathing)",
+
+        (Lang::En, "eff_Rainbow") => "Rainbow",
+        (Lang::Tr, "eff_Rainbow") => "Gökkuşağı (Rainbow)",
+
+        (Lang::En, "eff_Wave") => "Wave",
+        (Lang::Tr, "eff_Wave") => "Dalga (Wave)",
+
+        (Lang::En, "eff_TempReactive") => "Temp Reactive (LHM)",
+        (Lang::Tr, "eff_TempReactive") => "Sıcaklık Reaktif (LHM)",
+
+        (Lang::En, "eff_ScreenAmbience") => "Screen Ambience (DXGI)",
+        (Lang::Tr, "eff_ScreenAmbience") => "Ekran Ambiyansı (DXGI)",
+
+        (Lang::En, "eff_Off") => "Off",
+        (Lang::Tr, "eff_Off") => "Kapalı (Off)",
+
+        (Lang::En, "sig_roadmap") => {
+            "Open-source multi-vendor Rust RGB controller · v0.5.0-dev Native Desktop UI"
+        }
+        (Lang::Tr, "sig_roadmap") => {
+            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.5.0-dev Native Masaüstü Arayüzü"
+        }
+
+        (Lang::En, "check_updates") => "Check Updates",
+        (Lang::Tr, "check_updates") => "Güncelleme Kontrol",
+
+        (Lang::En, "up_to_date") => "Up to date",
+        (Lang::Tr, "up_to_date") => "Güncel",
+
+        (Lang::En, "update_available") => "New update available",
+        (Lang::Tr, "update_available") => "Yeni güncelleme mevcut",
+
+        (Lang::En, "update_now") => "Update Now",
+        (Lang::Tr, "update_now") => "Şimdi Güncelle",
+
+        (Lang::En, "updating") => "Updating...",
+        (Lang::Tr, "updating") => "Güncelleniyor...",
+
+        (Lang::En, "tok_title") => "API Token Required",
+        (Lang::Tr, "tok_title") => "API Token Gerekli",
+
+        (Lang::En, "tok_desc") => "Enter the configured rgb4all API token to unlock control.",
+        (Lang::Tr, "tok_desc") => {
+            "Kontrol panelini açmak için yapılandırılmış rgb4all API token değerini girin."
+        }
+
+        (Lang::En, "tok_unlock") => "Unlock",
+        (Lang::Tr, "tok_unlock") => "Kilidi Aç",
+
+        (Lang::En, "tok_btn") => "API Token",
+        (Lang::Tr, "tok_btn") => "API Token",
+
+        (Lang::En, "import_title") => "Import / Export Profiles (JSON)",
+        (Lang::Tr, "import_title") => "Profilleri İçe / Dışa Aktar (JSON)",
+
+        (Lang::En, "import_apply") => "Import JSON",
+        (Lang::Tr, "import_apply") => "JSON İçe Aktar",
+
+        (Lang::En, "export_save_file") => "Save rgb4all-profiles.json",
+        (Lang::Tr, "export_save_file") => "rgb4all-profiles.json Kaydet",
+
+        (Lang::En, "load_from_file") => "Load from rgb4all-profiles.json",
+        (Lang::Tr, "load_from_file") => "rgb4all-profiles.json Yükle",
+
+        _ => "?",
+    }
+}
+
+pub fn localize_profile_name<'a>(lang: Lang, name: &'a str) -> &'a str {
+    match (lang, name) {
+        (Lang::Tr, "Work") => "Çalışma (Work)",
+        (Lang::Tr, "Gaming") => "Oyun (Gaming)",
+        (Lang::Tr, "Cinema") => "Sinema (Cinema)",
+        (Lang::Tr, "AI Load") => "AI Yükü (AI Load)",
+        (Lang::Tr, "Night") => "Gece (Night)",
+        (Lang::Tr, "Off") => "Kapalı (Off)",
+        _ => name,
+    }
+}
+
+pub fn localize_history_kind(lang: Lang, kind: &str) -> String {
+    match (lang, kind.to_ascii_lowercase().as_str()) {
+        (Lang::Tr, "device") => "CİHAZ".into(),
+        (Lang::Tr, "profile") => "PROFİL".into(),
+        (Lang::Tr, "effect") => "EFEKT".into(),
+        (Lang::Tr, "power") => "GÜÇ".into(),
+        (Lang::Tr, "refresh") => "YENİLE".into(),
+        (Lang::Tr, "automation") => "OTOM.".into(),
+        (Lang::Tr, "system") => "SİSTEM".into(),
+        (_, other) => other.to_ascii_uppercase(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tr_and_en_keys_resolve_cleanly() {
+        let keys = [
+            "subtitle",
+            "daemon_online",
+            "daemon_offline",
+            "btn_start_daemon",
+            "hdr_preview",
+            "hdr_profiles",
+            "hdr_master",
+            "hdr_automation",
+            "hdr_devices",
+            "hdr_history",
+            "eff_ScreenAmbience",
+            "update_now",
+            "tok_title",
+        ];
+        for k in keys {
+            assert_ne!(tr(Lang::En, k), "?", "missing EN key {k}");
+            assert_ne!(tr(Lang::Tr, k), "?", "missing TR key {k}");
+        }
+    }
+
+    #[test]
+    fn lang_from_code_parses_variants() {
+        assert_eq!(Lang::from_code("tr"), Some(Lang::Tr));
+        assert_eq!(Lang::from_code("TR-tr"), Some(Lang::Tr));
+        assert_eq!(Lang::from_code("en"), Some(Lang::En));
+        assert_eq!(Lang::from_code("fr"), None);
+    }
+}

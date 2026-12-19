@@ -200,6 +200,7 @@ cargo build --release
 .\target\release\rgb4all.exe serve                # Silent background daemon + Tray + Web UI (:7878)
 .\target\release\rgb4all.exe serve --no-tray      # Headless daemon mode
 .\target\release\rgb4all.exe --version            # Print version & author signature
+.\target\release\rgb4all-ui.exe                   # Launch v0.5.0-dev native Rust desktop UI (feat/v0.5-native-ui)
 ```
 
 ### REST & WebSocket API (`:7878`)
@@ -230,7 +231,7 @@ cargo build --release
 - **`v0.2.0` *(UI & Smart Automation)*:** Unified glassmorphism **Web UI & `rgb4all.com`** powered by offline-bundled **`ola`**, **`motion`**, and **`two.js`** (interactive live rig preview), **Process History (Last 5)**, **Force Device Refresh**, brand filters, per-device brightness, profile create/delete + JSON `Export`/`Import`, persistent `EN/TR` preference, vendor conflict warning badge, **Process Auto-Switch**, **Global Hotkeys**, and **Lock/Sleep (`Win+L`) Auto-Blackout** (all strictly **default OFF**, zero threads when off), optional **LAN / API token** auth, GitHub icon, and passive SemVer Update Checker.
 - **`v0.3.0` *(Auto Setup & Hardware Offload)*:** **Hardware Effect Offload** (`RgbDevice::offload_effect`, Logitech `0x8071` Breathing/Rainbow chip offload for 0% RF/CPU), **`rgb4all setup`** CLI + interactive wizard (`--install`, `--uninstall`, `--startup-on`, `--fix-conflicts`, `packaging/setup.ps1`), **`winget` manifest** (`packaging/winget/`), and **schema v2 `diag --export`**.
 - **`v0.4.0` *(Auto Updater & Screen Ambience — Current)*:** **DXGI Desktop Duplication** `ScreenAmbience` effect (with lightweight 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI one-click **Update Now** (`SHA256SUMS.txt` verified `.bak` swap + clean restart), and full docs & site synchronization across Intel + AMD SMBus platforms.
-- **`v0.5.0` *(Native Windows UI — Next)*:** Dedicated lightweight native Windows desktop application paired with the daemon.
+- **`v0.5.0-dev` *(Native Windows UI — `feat/v0.5-native-ui`)*:** Dedicated lightweight native Rust desktop application (`crates/rgb-ui` → `rgb4all-ui.exe`, built on `eframe` / `egui` — zero Electron/WebView2) paired with the daemon's `:7878` REST API, featuring glassmorphism theme, interactive `Painter` rig preview, TR/EN switching, DXGI `ScreenAmbience`, Smart Automation toggles, Process History, offline daemon launcher, and integrated Update Checker.
 - **Low Priority / Backlog:** Extended Home Assistant MQTT Auto-Discovery & HACS integration (REST + WebSocket APIs already available).
 
 ---

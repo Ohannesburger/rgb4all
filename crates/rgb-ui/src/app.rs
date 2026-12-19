@@ -1,0 +1,1816 @@
+use crate::api::{
+    build_effect, normalize_base_url, open_external_url, ApiCommand, ApiEvent, ApiWorker,
+    AutomationPatch, EffectKind, StatusResponse, UiSettings, UpdateCheckResult,
+};
+use crate::i18n::{detect_default_lang, localize_history_kind, localize_profile_name, tr, Lang};
+use crate::rig_preview::RigPreviewState;
+use crate::theme::{
+    apply_theme, danger_button, github_icon_button, glass_frame, glass_subcard, gradient_button,
+    load_logo_texture, paint_ambient_background, paint_brand_title, pill_badge, BG_BASE,
+    BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT, SURFACE_DEEP, SURFACE_ELEVATED,
+    TEXT_MUTED, TEXT_PRIMARY, VIOLET_SOFT, WARN_SOFT,
+};
+use eframe::egui::{
+    self, Align, Color32, ComboBox, CornerRadius, Frame, Layout, Margin, Rect, RichText,
+    ScrollArea, Stroke, TextureHandle, Ui, Vec2,
+};
+use rgb_core::{DeviceBrand, DeviceKind, DeviceSnapshot, DeviceState, Effect, Profile, RgbColor};
+use std::collections::{BTreeSet, HashMap};
+use std::time::{Duration, Instant};
+
+pub const UI_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+const BUILTIN_PROFILES: [&str; 6] = ["Work", "Gaming", "Cinema", "AI Load", "Night", "Off"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BrandFilter {
+    All,
+    Brand(DeviceBrand),
+}
+
+impl BrandFilter {
+    fn label(self, lang: Lang, count: usize) -> String {
+        match self {
+            BrandFilter::All => format!("{} ({count})", tr(lang, "filter_all")),
+            BrandFilter::Brand(b) => format!("{b:?} ({count})"),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct DeviceEditDraft {
+    color: [u8; 3],
+    effect: EffectKind,
+    brightness: u8,
+}
+
+pub struct RgbUiApp {
+    settings: UiSettings,
+    lang: Lang,
+    lang_synced_from_server: bool,
+
+    worker: ApiWorker,
+    status: Option<StatusResponse>,
+    daemon_online: bool,
+    last_error: Option<String>,
+    last_poll: Instant,
+    start_ts: Instant,
+    last_frame_ts: Instant,
+    auto_start_attempted: bool,
+    refreshing_devices: bool,
+
+    logo_tex: Option<TextureHandle>,
+    rig: RigPreviewState,
+
+    // Topbar / connection controls
+    url_input: String,
+    show_conn_bar: bool,
+
+    // Token modal
+    show_token_modal: bool,
+    token_input: String,
+    remember_token: bool,
+
+    // Profiles UI
+    show_new_profile: bool,
+    new_prof_name: String,
+    new_prof_color: [u8; 3],
+    new_prof_bri: u8,
+    new_prof_eff: EffectKind,
+
+    // Profiles Import/Export modal
+    show_json_modal: bool,
+    json_modal_buf: String,
+    json_modal_msg: Option<String>,
+
+    // Master Controls
+    master_color: [u8; 3],
+    master_hex: String,
+    master_brightness: u8,
+    master_effect: EffectKind,
+    initial_color_synced: bool,
+
+    // Devices
+    brand_filter: BrandFilter,
+    highlighted_kind: Option<DeviceKind>,
+    device_drafts: HashMap<String, DeviceEditDraft>,
+
+    // Updater
+    update_info: Option<UpdateCheckResult>,
+    update_checking: bool,
+    update_applying: bool,
+    update_status_msg: Option<String>,
+}
+
+impl RgbUiApp {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        apply_theme(&cc.egui_ctx);
+        let logo_tex = load_logo_texture(&cc.egui_ctx);
+
+        let settings = UiSettings::load();
+        let lang = settings.language.unwrap_or_else(detect_default_lang);
+        let base_url = normalize_base_url(&settings.daemon_url);
+        let token = settings.api_token.clone();
+
+        let worker = ApiWorker::spawn(base_url.clone(), token.clone());
+        worker.send(ApiCommand::FetchStatus);
+        worker.send(ApiCommand::CheckUpdates);
+
+        let now = Instant::now();
+        Self {
+            url_input: base_url,
+            token_input: token.clone().unwrap_or_default(),
+            remember_token: token.is_some(),
+            settings,
+            lang,
+            lang_synced_from_server: false,
+            worker,
+            status: None,
+            daemon_online: false,
+            last_error: None,
+            last_poll: now,
+            start_ts: now,
+            last_frame_ts: now,
+            auto_start_attempted: false,
+            refreshing_devices: false,
+            logo_tex,
+            rig: RigPreviewState::default(),
+            show_conn_bar: false,
+            show_token_modal: false,
+            show_new_profile: false,
+            new_prof_name: String::new(),
+            new_prof_color: [0, 180, 255],
+            new_prof_bri: 100,
+            new_prof_eff: EffectKind::Static,
+            show_json_modal: false,
+            json_modal_buf: String::new(),
+            json_modal_msg: None,
+            master_color: [0, 180, 255],
+            master_hex: "#00B4FF".into(),
+            master_brightness: 100,
+            master_effect: EffectKind::Static,
+            initial_color_synced: false,
+            brand_filter: BrandFilter::All,
+            highlighted_kind: None,
+            device_drafts: HashMap::new(),
+            update_info: None,
+            update_checking: true,
+            update_applying: false,
+            update_status_msg: None,
+        }
+    }
+
+    fn drain_events(&mut self) {
+        while let Some(evt) = self.worker.try_recv() {
+            match evt {
+                ApiEvent::Status(st) => {
+                    self.daemon_online = true;
+                    self.refreshing_devices = false;
+                    self.show_token_modal = false;
+                    self.last_error = None;
+
+                    if !self.lang_synced_from_server && self.settings.language.is_none() {
+                        if let Some(ref srv_lang) = st.language {
+                            if let Some(parsed) = Lang::from_code(srv_lang) {
+                                self.lang = parsed;
+                            }
+                        }
+                    }
+                    self.lang_synced_from_server = true;
+
+                    if !self.initial_color_synced {
+                        if let Some(first) = st.devices.first() {
+                            let c = first.current_color;
+                            if (c.r, c.g, c.b) != (0, 0, 0) {
+                                self.master_color = [c.r, c.g, c.b];
+                                self.master_hex = format_hex(self.master_color);
+                            }
+                            self.master_brightness = first.state.brightness;
+                            self.master_effect = EffectKind::from_effect(&first.state.effect);
+                        }
+                        self.initial_color_synced = true;
+                    }
+
+                    // Sync device edit drafts from server state
+                    for d in &st.devices {
+                        let c = effect_or_current_color(d);
+                        self.device_drafts.insert(
+                            d.info.id.clone(),
+                            DeviceEditDraft {
+                                color: [c.r, c.g, c.b],
+                                effect: EffectKind::from_effect(&d.state.effect),
+                                brightness: d.state.brightness,
+                            },
+                        );
+                    }
+
+                    self.status = Some(st);
+                }
+                ApiEvent::AuthRequired => {
+                    self.daemon_online = true;
+                    self.refreshing_devices = false;
+                    self.show_token_modal = true;
+                }
+                ApiEvent::DaemonOffline(msg) => {
+                    self.daemon_online = false;
+                    self.refreshing_devices = false;
+                    self.last_error = Some(msg);
+                    if self.settings.auto_start_daemon && !self.auto_start_attempted {
+                        self.auto_start_attempted = true;
+                        self.worker.send(ApiCommand::StartLocalDaemon);
+                    }
+                }
+                ApiEvent::UpdateChecked(res) => {
+                    self.update_checking = false;
+                    self.update_info = Some(res);
+                }
+                ApiEvent::UpdateApplied { updated_to } => {
+                    self.update_applying = false;
+                    self.update_status_msg = Some(format!("Updated to {updated_to}"));
+                    self.worker.send(ApiCommand::FetchStatus);
+                }
+                ApiEvent::UpdateError(err) => {
+                    self.update_checking = false;
+                    self.update_applying = false;
+                    self.update_status_msg = Some(err);
+                }
+                ApiEvent::DaemonStarted => {
+                    self.last_error = None;
+                    self.last_poll = Instant::now() - Duration::from_millis(900);
+                }
+                ApiEvent::ActionError(err) => {
+                    self.refreshing_devices = false;
+                    self.last_error = Some(err);
+                }
+            }
+        }
+    }
+
+    fn set_lang(&mut self, lang: Lang) {
+        self.lang = lang;
+        self.settings.language = Some(lang);
+        self.settings.save();
+        if self.daemon_online {
+            self.worker
+                .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                    language: Some(lang.code().to_string()),
+                    ..Default::default()
+                }));
+        }
+    }
+
+    fn has_active_animations(&self) -> bool {
+        let Some(ref st) = self.status else {
+            return true; // Gentle idle preview when offline
+        };
+        st.master_power
+            && st.devices.iter().any(|d| {
+                d.state.enabled
+                    && !matches!(d.state.effect, Effect::Off | Effect::Static { .. })
+            })
+    }
+
+    fn draw_topbar(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        glass_frame().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                // Brand logo + title
+                if let Some(ref tex) = self.logo_tex {
+                    ui.image((tex.id(), Vec2::splat(38.0)));
+                }
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.horizontal(|ui| {
+                        paint_brand_title(ui);
+                        pill_badge(
+                            ui,
+                            UI_VERSION,
+                            CYAN_SOFT,
+                            Color32::from_rgba_unmultiplied(0, 180, 255, 36),
+                            Color32::from_rgba_unmultiplied(0, 180, 255, 100),
+                        );
+
+                        let (dot_col, status_txt) = if self.daemon_online {
+                            let dver = self
+                                .status
+                                .as_ref()
+                                .map(|s| s.version.as_str())
+                                .filter(|v| !v.is_empty())
+                                .unwrap_or("daemon");
+                            (
+                                EMERALD,
+                                format!("{} ({dver})", tr(lang, "daemon_online")),
+                            )
+                        } else {
+                            (DANGER, tr(lang, "daemon_offline").to_string())
+                        };
+                        let (dot_rect, _) =
+                            ui.allocate_exact_size(Vec2::splat(10.0), egui::Sense::hover());
+                        ui.painter().circle_filled(dot_rect.center(), 4.5, dot_col);
+                        ui.label(RichText::new(status_txt).size(11.5).color(TEXT_MUTED));
+                    });
+                    ui.label(
+                        RichText::new(tr(lang, "subtitle"))
+                            .size(11.5)
+                            .color(TEXT_MUTED),
+                    );
+                });
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 7.0;
+
+                    // Power ON / OFF
+                    let master_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(false);
+                    let power_lbl = if master_on {
+                        tr(lang, "power_on")
+                    } else {
+                        tr(lang, "power_off")
+                    };
+                    let power_resp = if master_on {
+                        gradient_button(ui, power_lbl)
+                    } else {
+                        ui.add(
+                            egui::Button::new(RichText::new(power_lbl).size(12.5).strong())
+                                .min_size(Vec2::new(84.0, 30.0)),
+                        )
+                    };
+                    if power_resp.clicked() {
+                        self.worker.send(ApiCommand::SetPower(!master_on));
+                    }
+
+                    // Blackout
+                    if danger_button(ui, tr(lang, "blackout")).clicked() {
+                        self.worker.send(ApiCommand::SetPower(false));
+                    }
+
+                    // Force Refresh
+                    let refresh_lbl = if self.refreshing_devices {
+                        format!("↻ {}...", tr(lang, "lbl_refresh"))
+                    } else {
+                        format!("↻ {}", tr(lang, "lbl_refresh"))
+                    };
+                    if ui
+                        .add_enabled(
+                            self.daemon_online && !self.refreshing_devices,
+                            egui::Button::new(RichText::new(refresh_lbl).size(12.0))
+                                .min_size(Vec2::new(92.0, 30.0)),
+                        )
+                        .clicked()
+                    {
+                        self.refreshing_devices = true;
+                        self.worker.send(ApiCommand::RefreshDevices);
+                    }
+
+                    // Language Switch EN | TR
+                    Frame::NONE
+                        .fill(SURFACE_ELEVATED)
+                        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                        .corner_radius(CornerRadius::same(255))
+                        .inner_margin(Margin::symmetric(3, 2))
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for (code, target) in [("TR", Lang::Tr), ("EN", Lang::En)] {
+                                let active = self.lang == target;
+                                let btn = egui::Button::new(
+                                    RichText::new(code)
+                                        .size(11.5)
+                                        .strong()
+                                        .color(if active {
+                                            Color32::from_rgb(5, 17, 29)
+                                        } else {
+                                            TEXT_MUTED
+                                        }),
+                                )
+                                .fill(if active { CYAN } else { Color32::TRANSPARENT })
+                                .stroke(Stroke::NONE)
+                                .corner_radius(CornerRadius::same(255))
+                                .min_size(Vec2::new(30.0, 22.0));
+                                if ui.add(btn).clicked() && !active {
+                                    self.set_lang(target);
+                                }
+                            }
+                        });
+
+                    // GPU / CPU Temp Pill
+                    let (gpu_s, cpu_s) = if let Some(ref st) = self.status {
+                        (
+                            st.lhm
+                                .gpu_temp_c
+                                .map(|t| format!("{t:.0}°C"))
+                                .unwrap_or_else(|| "--°C".into()),
+                            st.lhm
+                                .cpu_temp_c
+                                .map(|t| format!("{t:.0}°C"))
+                                .unwrap_or_else(|| "--°C".into()),
+                        )
+                    } else {
+                        ("--°C".into(), "--°C".into())
+                    };
+                    pill_badge(
+                        ui,
+                        &format!("GPU {gpu_s} · CPU {cpu_s}"),
+                        TEXT_MUTED,
+                        SURFACE_ELEVATED,
+                        BORDER_SUBTLE,
+                    );
+
+                    // Perf Pill
+                    pill_badge(
+                        ui,
+                        tr(lang, "perf_pill"),
+                        EMERALD_SOFT,
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 22),
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 85),
+                    );
+
+                    // Security / LAN / Token badge (clickable to open connection/token settings)
+                    let sec_lbl = if let Some(ref st) = self.status {
+                        if st.auth_required {
+                            tr(lang, "sec_token")
+                        } else if st.lan_enabled {
+                            tr(lang, "sec_lan")
+                        } else {
+                            tr(lang, "sec_local")
+                        }
+                    } else {
+                        tr(lang, "tok_btn")
+                    };
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(sec_lbl).size(11.5).strong().color(VIOLET_SOFT),
+                            )
+                            .fill(Color32::from_rgba_unmultiplied(139, 92, 246, 26))
+                            .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(139, 92, 246, 90)))
+                            .corner_radius(CornerRadius::same(255)),
+                        )
+                        .clicked()
+                    {
+                        self.show_conn_bar = !self.show_conn_bar;
+                    }
+
+                    // Conflict warning badge
+                    if let Some(ref st) = self.status {
+                        if !st.conflicts.is_empty() {
+                            pill_badge(
+                                ui,
+                                &format!(
+                                    "⚠ {} {}",
+                                    tr(lang, "conflict_prefix"),
+                                    st.conflicts.join(", ")
+                                ),
+                                WARN_SOFT,
+                                Color32::from_rgba_unmultiplied(245, 158, 11, 35),
+                                Color32::from_rgba_unmultiplied(245, 158, 11, 130),
+                            );
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    fn draw_offline_or_conn_bar(&mut self, ui: &mut Ui) {
+        if self.daemon_online && !self.show_conn_bar {
+            return;
+        }
+        let lang = self.lang;
+        let border_col = if self.daemon_online {
+            BORDER_SUBTLE
+        } else {
+            Color32::from_rgba_unmultiplied(245, 158, 11, 130)
+        };
+        Frame::NONE
+            .fill(Color32::from_rgba_unmultiplied(20, 27, 45, 235))
+            .stroke(Stroke::new(1.0, border_col))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if !self.daemon_online {
+                        ui.label(
+                            RichText::new(format!("⚠ {}", tr(lang, "daemon_offline_hint")))
+                                .size(12.5)
+                                .color(WARN_SOFT),
+                        );
+                    }
+
+                    if gradient_button(ui, tr(lang, "btn_start_daemon")).clicked() {
+                        self.worker.send(ApiCommand::StartLocalDaemon);
+                    }
+
+                    if ui
+                        .checkbox(
+                            &mut self.settings.auto_start_daemon,
+                            tr(lang, "chk_auto_start_daemon"),
+                        )
+                        .changed()
+                    {
+                        self.settings.save();
+                    }
+
+                    ui.separator();
+                    ui.label(RichText::new("URL:").size(12.0).color(TEXT_MUTED));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.url_input)
+                            .desired_width(175.0)
+                            .hint_text("http://127.0.0.1:7878"),
+                    );
+                    if ui.button(tr(lang, "btn_save")).clicked() {
+                        let norm = normalize_base_url(&self.url_input);
+                        self.url_input = norm.clone();
+                        self.settings.daemon_url = norm.clone();
+                        self.settings.save();
+                        self.worker.send(ApiCommand::Configure {
+                            base_url: norm,
+                            token: self.settings.api_token.clone(),
+                        });
+                        self.worker.send(ApiCommand::FetchStatus);
+                    }
+                    if ui.button(tr(lang, "tok_btn")).clicked() {
+                        self.show_token_modal = true;
+                    }
+                });
+            });
+    }
+
+    fn draw_rig_preview_panel(&mut self, ui: &mut Ui, t_sec: f32, dt: f32) {
+        let lang = self.lang;
+        glass_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tr(lang, "hdr_preview").to_uppercase())
+                        .size(12.5)
+                        .strong()
+                        .color(TEXT_MUTED),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let is_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(true);
+                    pill_badge(
+                        ui,
+                        tr(lang, if is_on { "preview_active" } else { "preview_off" }),
+                        if is_on { CYAN_SOFT } else { TEXT_MUTED },
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 30),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 90),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+
+            let mc = RgbColor::new(self.master_color[0], self.master_color[1], self.master_color[2]);
+            if let Some(clicked_kind) =
+                self.rig
+                    .update_and_draw(ui, self.status.as_ref(), mc, t_sec, dt, lang)
+            {
+                self.highlighted_kind = Some(clicked_kind);
+                self.brand_filter = BrandFilter::All;
+            }
+        });
+    }
+
+    fn draw_profiles_panel(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        glass_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tr(lang, "hdr_profiles").to_uppercase())
+                        .size(12.5)
+                        .strong()
+                        .color(TEXT_MUTED),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .small_button(tr(lang, "btn_import"))
+                        .clicked()
+                    {
+                        self.json_modal_buf = self
+                            .status
+                            .as_ref()
+                            .and_then(|s| serde_json::to_string_pretty(&s.profiles).ok())
+                            .unwrap_or_else(|| "[]".into());
+                        self.json_modal_msg = None;
+                        self.show_json_modal = true;
+                    }
+                    if ui
+                        .small_button(tr(lang, "btn_export"))
+                        .clicked()
+                    {
+                        self.json_modal_buf = self
+                            .status
+                            .as_ref()
+                            .and_then(|s| serde_json::to_string_pretty(&s.profiles).ok())
+                            .unwrap_or_else(|| "[]".into());
+                        self.json_modal_msg = None;
+                        self.show_json_modal = true;
+                    }
+                    if ui
+                        .small_button(tr(lang, "btn_new_profile"))
+                        .clicked()
+                    {
+                        self.show_new_profile = !self.show_new_profile;
+                    }
+                });
+            });
+            ui.add_space(6.0);
+
+            let profiles: Vec<Profile> = self
+                .status
+                .as_ref()
+                .map(|s| s.profiles.clone())
+                .unwrap_or_else(default_offline_profiles);
+            let active_profile = self
+                .status
+                .as_ref()
+                .and_then(|s| s.active_profile.clone());
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for p in &profiles {
+                    let is_active = active_profile.as_deref() == Some(p.name.as_str());
+                    let is_builtin = BUILTIN_PROFILES.contains(&p.name.as_str());
+                    let disp = localize_profile_name(lang, &p.name);
+
+                    Frame::NONE
+                        .fill(if is_active {
+                            Color32::from_rgba_unmultiplied(0, 180, 255, 52)
+                        } else {
+                            SURFACE_ELEVATED
+                        })
+                        .stroke(Stroke::new(
+                            1.0,
+                            if is_active { CYAN } else { BORDER_SUBTLE },
+                        ))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(4, 2))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                let btn = egui::Button::new(
+                                    RichText::new(disp)
+                                        .size(12.5)
+                                        .color(TEXT_PRIMARY),
+                                )
+                                .fill(Color32::TRANSPARENT)
+                                .stroke(Stroke::NONE);
+                                if ui.add(btn).clicked() && self.daemon_online {
+                                    self.worker.send(ApiCommand::ApplyProfile(p.name.clone()));
+                                }
+                                if !is_builtin {
+                                    let del = egui::Button::new(
+                                        RichText::new("×").size(13.0).color(TEXT_MUTED),
+                                    )
+                                    .fill(Color32::TRANSPARENT)
+                                    .stroke(Stroke::NONE);
+                                    if ui.add(del).clicked() && self.daemon_online {
+                                        self.worker
+                                            .send(ApiCommand::DeleteProfile(p.name.clone()));
+                                    }
+                                }
+                            });
+                        });
+                }
+            });
+
+            if self.show_new_profile {
+                ui.add_space(8.0);
+                Frame::NONE
+                    .fill(SURFACE_DEEP)
+                    .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::same(9))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.new_prof_name)
+                                    .desired_width(130.0)
+                                    .hint_text(tr(lang, "prof_name_ph")),
+                            );
+                            ui.color_edit_button_srgb(&mut self.new_prof_color);
+                            ui.add(
+                                egui::DragValue::new(&mut self.new_prof_bri)
+                                    .range(0..=100)
+                                    .suffix("%"),
+                            );
+                            ComboBox::from_id_salt("new_prof_eff")
+                                .selected_text(tr(lang, self.new_prof_eff.i18n_key()))
+                                .show_ui(ui, |ui| {
+                                    for kind in EffectKind::ALL {
+                                        ui.selectable_value(
+                                            &mut self.new_prof_eff,
+                                            kind,
+                                            tr(lang, kind.i18n_key()),
+                                        );
+                                    }
+                                });
+                            if gradient_button(ui, tr(lang, "btn_save")).clicked() {
+                                let name = self.new_prof_name.trim().to_string();
+                                if !name.is_empty() && self.daemon_online {
+                                    let col = RgbColor::new(
+                                        self.new_prof_color[0],
+                                        self.new_prof_color[1],
+                                        self.new_prof_color[2],
+                                    );
+                                    self.worker.send(ApiCommand::UpsertProfile(Profile {
+                                        name,
+                                        brightness: self.new_prof_bri,
+                                        effect: build_effect(self.new_prof_eff, col),
+                                        overrides: HashMap::new(),
+                                    }));
+                                    self.new_prof_name.clear();
+                                    self.show_new_profile = false;
+                                }
+                            }
+                            if ui.button(tr(lang, "btn_cancel")).clicked() {
+                                self.show_new_profile = false;
+                            }
+                        });
+                    });
+            }
+        });
+    }
+
+    fn draw_master_panel(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        glass_frame().show(ui, |ui| {
+            ui.label(
+                RichText::new(tr(lang, "hdr_master").to_uppercase())
+                    .size(12.5)
+                    .strong()
+                    .color(TEXT_MUTED),
+            );
+            ui.add_space(6.0);
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
+
+                // Color picker + hex + quick swatches
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(tr(lang, "lbl_color")).size(11.5).color(TEXT_MUTED));
+                    ui.horizontal(|ui| {
+                        if ui.color_edit_button_srgb(&mut self.master_color).changed() {
+                            self.master_hex = format_hex(self.master_color);
+                        }
+                        let hex_resp = ui.add(
+                            egui::TextEdit::singleline(&mut self.master_hex)
+                                .desired_width(72.0)
+                                .font(egui::TextStyle::Monospace),
+                        );
+                        if hex_resp.changed() {
+                            if let Some(parsed) = parse_hex(&self.master_hex) {
+                                self.master_color = parsed;
+                            }
+                        }
+                    });
+                });
+
+                // Brightness slider
+                ui.vertical(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}: {}%",
+                            tr(lang, "lbl_brightness"),
+                            self.master_brightness
+                        ))
+                        .size(11.5)
+                        .color(TEXT_MUTED),
+                    );
+                    ui.add(
+                        egui::Slider::new(&mut self.master_brightness, 0..=100)
+                            .show_value(false)
+                            .suffix("%"),
+                    );
+                });
+
+                // Effect selector
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(tr(lang, "lbl_effect")).size(11.5).color(TEXT_MUTED));
+                    ComboBox::from_id_salt("master_effect_cb")
+                        .width(175.0)
+                        .selected_text(tr(lang, self.master_effect.i18n_key()))
+                        .show_ui(ui, |ui| {
+                            for kind in EffectKind::ALL {
+                                ui.selectable_value(
+                                    &mut self.master_effect,
+                                    kind,
+                                    tr(lang, kind.i18n_key()),
+                                );
+                            }
+                        });
+                });
+
+                // Apply to All button
+                ui.vertical(|ui| {
+                    ui.add_space(16.0);
+                    if gradient_button(ui, tr(lang, "apply_all")).clicked() && self.daemon_online {
+                        let col = RgbColor::new(
+                            self.master_color[0],
+                            self.master_color[1],
+                            self.master_color[2],
+                        );
+                        self.worker.send(ApiCommand::SetAllEffect {
+                            effect: build_effect(self.master_effect, col),
+                            brightness: self.master_brightness,
+                        });
+                    }
+                });
+            });
+
+            // Smooth indicator bar
+            ui.add_space(6.0);
+            let track_w = ui.available_width().max(60.0);
+            let (track_rect, _) = ui.allocate_exact_size(Vec2::new(track_w, 4.5), egui::Sense::hover());
+            if ui.is_rect_visible(track_rect) {
+                let p = ui.painter();
+                p.rect_filled(
+                    track_rect,
+                    CornerRadius::same(3),
+                    Color32::from_rgba_unmultiplied(148, 163, 184, 36),
+                );
+                let fill_w = track_w * (self.master_brightness as f32 / 100.0);
+                if fill_w > 1.0 {
+                    let fill_rect =
+                        Rect::from_min_size(track_rect.min, Vec2::new(fill_w, track_rect.height()));
+                    p.rect_filled(
+                        fill_rect,
+                        CornerRadius::same(3),
+                        self.rig.master.to_color32(0.95),
+                    );
+                }
+            }
+        });
+    }
+
+    fn draw_automation_panel(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        glass_frame().show(ui, |ui| {
+            let mut auto_sw = self
+                .status
+                .as_ref()
+                .map(|s| s.process_auto_switch_enabled)
+                .unwrap_or(false);
+            let mut hotkeys = self
+                .status
+                .as_ref()
+                .map(|s| s.global_hotkeys_enabled)
+                .unwrap_or(false);
+            let mut lock_bl = self
+                .status
+                .as_ref()
+                .map(|s| s.lock_screen_blackout_enabled)
+                .unwrap_or(false);
+            let mut hw_offload = self
+                .status
+                .as_ref()
+                .map(|s| s.hardware_offload)
+                .unwrap_or(true);
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tr(lang, "hdr_automation").to_uppercase())
+                        .size(12.5)
+                        .strong()
+                        .color(TEXT_MUTED),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let note = if auto_sw || hotkeys || lock_bl {
+                        tr(lang, "auto_active_note")
+                    } else {
+                        tr(lang, "auto_cpu_note")
+                    };
+                    ui.label(RichText::new(note).size(11.5).color(EMERALD_SOFT));
+                });
+            });
+            ui.add_space(6.0);
+
+            let online = self.daemon_online;
+            if draw_auto_row(
+                ui,
+                &mut auto_sw,
+                tr(lang, "lbl_auto_switch"),
+                tr(lang, "desc_auto_switch"),
+                lang,
+                online,
+            ) {
+                self.worker
+                    .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                        process_auto_switch_enabled: Some(auto_sw),
+                        ..Default::default()
+                    }));
+            }
+            if draw_auto_row(
+                ui,
+                &mut hotkeys,
+                tr(lang, "lbl_hotkeys"),
+                tr(lang, "desc_hotkeys"),
+                lang,
+                online,
+            ) {
+                self.worker
+                    .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                        global_hotkeys_enabled: Some(hotkeys),
+                        ..Default::default()
+                    }));
+            }
+            if draw_auto_row(
+                ui,
+                &mut lock_bl,
+                tr(lang, "lbl_lock_blackout"),
+                tr(lang, "desc_lock_blackout"),
+                lang,
+                online,
+            ) {
+                self.worker
+                    .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                        lock_screen_blackout_enabled: Some(lock_bl),
+                        ..Default::default()
+                    }));
+            }
+            if draw_auto_row(
+                ui,
+                &mut hw_offload,
+                tr(lang, "lbl_hw_offload"),
+                tr(lang, "desc_hw_offload"),
+                lang,
+                online,
+            ) {
+                self.worker
+                    .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                        hardware_offload: Some(hw_offload),
+                        ..Default::default()
+                    }));
+            }
+        });
+    }
+
+    fn draw_devices_panel(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        let devices: Vec<DeviceSnapshot> = self
+            .status
+            .as_ref()
+            .map(|s| s.devices.clone())
+            .unwrap_or_default();
+        let master_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(true);
+
+        glass_frame().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "{} ({})",
+                        tr(lang, "hdr_devices").to_uppercase(),
+                        devices.len()
+                    ))
+                    .size(12.5)
+                    .strong()
+                    .color(TEXT_MUTED),
+                );
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let refresh_lbl = format!("↻ {}", tr(lang, "lbl_refresh"));
+                    if ui
+                        .add_enabled(
+                            self.daemon_online && !self.refreshing_devices,
+                            egui::Button::new(RichText::new(refresh_lbl).size(12.0)),
+                        )
+                        .clicked()
+                    {
+                        self.refreshing_devices = true;
+                        self.worker.send(ApiCommand::RefreshDevices);
+                    }
+
+                    // Brand filters
+                    let mut brands_present = BTreeSet::new();
+                    for d in &devices {
+                        brands_present.insert(brand_sort_key(d.info.brand));
+                    }
+                    let mut filters = vec![BrandFilter::All];
+                    for key in brands_present {
+                        if let Some(b) = brand_from_sort_key(key) {
+                            filters.push(BrandFilter::Brand(b));
+                        }
+                    }
+                    if !filters.contains(&self.brand_filter) {
+                        self.brand_filter = BrandFilter::All;
+                    }
+
+                    for f in filters.into_iter().rev() {
+                        let count = match f {
+                            BrandFilter::All => devices.len(),
+                            BrandFilter::Brand(b) => {
+                                devices.iter().filter(|d| d.info.brand == b).count()
+                            }
+                        };
+                        let active = self.brand_filter == f;
+                        let pill = egui::Button::new(
+                            RichText::new(f.label(lang, count))
+                                .size(11.5)
+                                .strong()
+                                .color(if active { CYAN_SOFT } else { TEXT_MUTED }),
+                        )
+                        .fill(if active {
+                            Color32::from_rgba_unmultiplied(0, 180, 255, 45)
+                        } else {
+                            Color32::from_rgba_unmultiplied(148, 163, 184, 20)
+                        })
+                        .stroke(Stroke::new(
+                            1.0,
+                            if active { CYAN } else { BORDER_SUBTLE },
+                        ))
+                        .corner_radius(CornerRadius::same(255));
+                        if ui.add(pill).clicked() {
+                            self.brand_filter = f;
+                        }
+                    }
+                });
+            });
+
+            ui.add_space(8.0);
+
+            let filtered: Vec<&DeviceSnapshot> = devices
+                .iter()
+                .filter(|d| match self.brand_filter {
+                    BrandFilter::All => true,
+                    BrandFilter::Brand(b) => d.info.brand == b,
+                })
+                .collect();
+
+            if filtered.is_empty() {
+                ui.label(
+                    RichText::new(tr(lang, "no_devices"))
+                        .size(12.5)
+                        .color(TEXT_MUTED),
+                );
+                return;
+            }
+
+            let avail_w = ui.available_width();
+            let cols = if avail_w >= 1040.0 {
+                3
+            } else if avail_w >= 640.0 {
+                2
+            } else {
+                1
+            };
+            let spacing = 10.0;
+            let card_w = ((avail_w - spacing * ((cols - 1) as f32)) / (cols as f32)).max(240.0);
+
+            for chunk in filtered.chunks(cols) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = spacing;
+                    for d in chunk {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(card_w, 0.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                self.draw_device_card(ui, d, master_on);
+                            },
+                        );
+                    }
+                });
+                ui.add_space(8.0);
+            }
+        });
+    }
+
+    fn draw_device_card(&mut self, ui: &mut Ui, d: &DeviceSnapshot, master_on: bool) {
+        let lang = self.lang;
+        let is_highlighted = self.highlighted_kind == Some(d.info.kind);
+        let id = d.info.id.clone();
+        let draft = self.device_drafts.entry(id.clone()).or_insert_with(|| {
+            let c = effect_or_current_color(d);
+            DeviceEditDraft {
+                color: [c.r, c.g, c.b],
+                effect: EffectKind::from_effect(&d.state.effect),
+                brightness: d.state.brightness,
+            }
+        });
+        let mut color_rgb = draft.color;
+        let mut eff_kind = draft.effect;
+        let mut bri = draft.brightness;
+
+        glass_subcard(is_highlighted).show(ui, |ui| {
+            // Top 3px accent bar
+            let bar_w = ui.available_width();
+            let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(bar_w, 3.0), egui::Sense::hover());
+            if ui.is_rect_visible(bar_rect) {
+                let p = ui.painter();
+                let active_lit = d.state.enabled && master_on && !matches!(d.state.effect, Effect::Off);
+                if active_lit && matches!(d.state.effect, Effect::Rainbow { .. }) {
+                    let mut mesh = egui::Mesh::default();
+                    let stops = [
+                        Color32::from_rgb(255, 89, 94),
+                        Color32::from_rgb(255, 202, 58),
+                        Color32::from_rgb(138, 201, 38),
+                        Color32::from_rgb(25, 130, 196),
+                        Color32::from_rgb(139, 92, 246),
+                    ];
+                    let seg_w = bar_rect.width() / ((stops.len() - 1) as f32);
+                    for i in 0..(stops.len() - 1) {
+                        let x0 = bar_rect.left() + (i as f32) * seg_w;
+                        let x1 = x0 + seg_w;
+                        let idx = mesh.vertices.len() as u32;
+                        mesh.colored_vertex(egui::pos2(x0, bar_rect.top()), stops[i]);
+                        mesh.colored_vertex(egui::pos2(x1, bar_rect.top()), stops[i + 1]);
+                        mesh.colored_vertex(egui::pos2(x1, bar_rect.bottom()), stops[i + 1]);
+                        mesh.colored_vertex(egui::pos2(x0, bar_rect.bottom()), stops[i]);
+                        mesh.add_triangle(idx, idx + 1, idx + 2);
+                        mesh.add_triangle(idx, idx + 2, idx + 3);
+                    }
+                    p.add(egui::Shape::mesh(mesh));
+                } else {
+                    let bar_col = if active_lit {
+                        Color32::from_rgb(
+                            d.current_color.r,
+                            d.current_color.g,
+                            d.current_color.b,
+                        )
+                    } else {
+                        Color32::from_rgba_unmultiplied(148, 163, 184, 56)
+                    };
+                    p.rect_filled(bar_rect, CornerRadius::same(2), bar_col);
+                }
+            }
+            ui.add_space(5.0);
+
+            // Header row: Swatch + Name + Badges
+            ui.horizontal(|ui| {
+                let (sw_rect, _) = ui.allocate_exact_size(Vec2::splat(11.0), egui::Sense::hover());
+                ui.painter().circle_filled(
+                    sw_rect.center(),
+                    5.0,
+                    Color32::from_rgb(d.current_color.r, d.current_color.g, d.current_color.b),
+                );
+                ui.label(
+                    RichText::new(&d.info.name)
+                        .size(13.5)
+                        .strong()
+                        .color(TEXT_PRIMARY),
+                );
+            });
+
+            if let Some(ref note) = d.info.note {
+                if !note.is_empty() {
+                    ui.label(RichText::new(note).size(11.0).color(TEXT_MUTED));
+                }
+            }
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if d.offloaded {
+                    pill_badge(
+                        ui,
+                        tr(lang, "hw_offload_badge"),
+                        EMERALD_SOFT,
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 40),
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 95),
+                    );
+                }
+                let zones = d.info.zones.len().max(1);
+                pill_badge(
+                    ui,
+                    &format!("{zones} {}", tr(lang, "zones")),
+                    Color32::from_rgb(165, 180, 252),
+                    Color32::from_rgba_unmultiplied(99, 102, 241, 36),
+                    Color32::from_rgba_unmultiplied(99, 102, 241, 80),
+                );
+                pill_badge(
+                    ui,
+                    &format!("{:?}", d.info.brand),
+                    TEXT_MUTED,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 20),
+                    BORDER_SUBTLE,
+                );
+            });
+
+            ui.add_space(4.0);
+
+            // Controls: Color + Effect + Toggle
+            let mut push_needed = false;
+            ui.horizontal(|ui| {
+                if ui.color_edit_button_srgb(&mut color_rgb).changed() {
+                    push_needed = true;
+                }
+                let prev_eff = eff_kind;
+                ComboBox::from_id_salt(("dev_eff", &id))
+                    .width(132.0)
+                    .selected_text(tr(lang, eff_kind.i18n_key()))
+                    .show_ui(ui, |ui| {
+                        for k in EffectKind::ALL {
+                            ui.selectable_value(&mut eff_kind, k, tr(lang, k.i18n_key()));
+                        }
+                    });
+                if eff_kind != prev_eff {
+                    push_needed = true;
+                }
+
+                let toggle_lbl = if d.state.enabled {
+                    tr(lang, "dev_on")
+                } else {
+                    tr(lang, "dev_off")
+                };
+                if ui.button(toggle_lbl).clicked() && self.daemon_online {
+                    let mut next = d.state.clone();
+                    next.enabled = !d.state.enabled;
+                    self.worker.send(ApiCommand::SetDeviceState {
+                        id: id.clone(),
+                        state: next,
+                    });
+                }
+            });
+
+            // Brightness row
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr(lang, "lbl_brightness")).size(11.5).color(TEXT_MUTED));
+                let slider_resp = ui.add(
+                    egui::Slider::new(&mut bri, 0..=100)
+                        .show_value(false)
+                        .suffix("%"),
+                );
+                ui.label(RichText::new(format!("{bri}%")).size(11.5).strong());
+                if slider_resp.drag_stopped() || (slider_resp.changed() && !slider_resp.dragged()) {
+                    push_needed = true;
+                }
+            });
+
+            if let Some(slot) = self.device_drafts.get_mut(&id) {
+                slot.color = color_rgb;
+                slot.effect = eff_kind;
+                slot.brightness = bri;
+            }
+
+            if push_needed && self.daemon_online {
+                let c = RgbColor::new(color_rgb[0], color_rgb[1], color_rgb[2]);
+                self.worker.send(ApiCommand::SetDeviceState {
+                    id,
+                    state: DeviceState {
+                        enabled: d.state.enabled,
+                        brightness: bri,
+                        effect: build_effect(eff_kind, c),
+                    },
+                });
+            }
+        });
+    }
+
+    fn draw_history_panel(&self, ui: &mut Ui) {
+        let lang = self.lang;
+        let hist = self
+            .status
+            .as_ref()
+            .map(|s| &s.history[..s.history.len().min(5)])
+            .unwrap_or(&[]);
+
+        glass_frame().show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tr(lang, "hdr_history").to_uppercase())
+                        .size(12.5)
+                        .strong()
+                        .color(TEXT_MUTED),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new(format!("{}/5", hist.len()))
+                            .size(11.5)
+                            .monospace()
+                            .color(TEXT_MUTED),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+
+            if hist.is_empty() {
+                ui.label(
+                    RichText::new(tr(lang, "history_empty"))
+                        .size(12.0)
+                        .color(TEXT_MUTED),
+                );
+                return;
+            }
+
+            for h in hist {
+                Frame::NONE
+                    .fill(SURFACE_DEEP)
+                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(148, 163, 184, 24)))
+                    .corner_radius(CornerRadius::same(8))
+                    .inner_margin(Margin::symmetric(9, 5))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let ts_short = format_ts_hhmmss(&h.ts);
+                            ui.label(
+                                RichText::new(ts_short)
+                                    .size(11.5)
+                                    .monospace()
+                                    .color(TEXT_MUTED),
+                            );
+                            let (fg, bg) = history_kind_colors(&h.kind);
+                            pill_badge(
+                                ui,
+                                &localize_history_kind(lang, &h.kind),
+                                fg,
+                                bg,
+                                Color32::TRANSPARENT,
+                            );
+                            let msg = match lang {
+                                Lang::Tr => {
+                                    if h.message_tr.is_empty() {
+                                        &h.message_en
+                                    } else {
+                                        &h.message_tr
+                                    }
+                                }
+                                Lang::En => {
+                                    if h.message_en.is_empty() {
+                                        &h.message_tr
+                                    } else {
+                                        &h.message_en
+                                    }
+                                }
+                            };
+                            ui.label(RichText::new(msg).size(12.0).color(TEXT_PRIMARY));
+                        });
+                    });
+            }
+        });
+    }
+
+    fn draw_footer(&mut self, ui: &mut Ui) {
+        let lang = self.lang;
+        glass_frame().show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("rgb4all {UI_VERSION}"))
+                                .size(13.0)
+                                .strong()
+                                .color(TEXT_PRIMARY),
+                        );
+                        if let Some(ref info) = self.update_info {
+                            if info.update_available {
+                                let txt = format!(
+                                    "{} ({})",
+                                    tr(lang, "update_available"),
+                                    info.latest_version
+                                );
+                                let btn = egui::Button::new(
+                                    RichText::new(txt).size(11.5).strong().color(WARN_SOFT),
+                                )
+                                .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 30))
+                                .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(245, 158, 11, 115)))
+                                .corner_radius(CornerRadius::same(255));
+                                if ui.add(btn).clicked() {
+                                    open_external_url(&info.release_url);
+                                }
+
+                                let upd_lbl = if self.update_applying {
+                                    tr(lang, "updating")
+                                } else {
+                                    tr(lang, "update_now")
+                                };
+                                if ui
+                                    .add_enabled(
+                                        self.daemon_online && !self.update_applying,
+                                        egui::Button::new(
+                                            RichText::new(upd_lbl)
+                                                .size(11.5)
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                        )
+                                        .fill(Color32::from_rgb(2, 132, 199)),
+                                    )
+                                    .clicked()
+                                {
+                                    self.update_applying = true;
+                                    self.worker.send(ApiCommand::ApplyUpdate);
+                                }
+                            } else {
+                                pill_badge(
+                                    ui,
+                                    &format!("✓ {} ({})", tr(lang, "up_to_date"), info.latest_version),
+                                    EMERALD_SOFT,
+                                    Color32::from_rgba_unmultiplied(34, 197, 94, 22),
+                                    Color32::from_rgba_unmultiplied(34, 197, 94, 75),
+                                );
+                            }
+                        }
+                        if let Some(ref msg) = self.update_status_msg {
+                            ui.label(RichText::new(msg).size(11.5).color(WARN_SOFT));
+                        }
+                    });
+                    ui.label(
+                        RichText::new(tr(lang, "sig_roadmap"))
+                            .size(11.5)
+                            .color(TEXT_MUTED),
+                    );
+                });
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if github_icon_button(ui, "GitHub — https://github.com/Ohannesburger").clicked()
+                    {
+                        open_external_url("https://github.com/Ohannesburger");
+                    }
+
+                    pill_badge(
+                        ui,
+                        "GPL-2.0-or-later",
+                        TEXT_MUTED,
+                        SURFACE_ELEVATED,
+                        BORDER_SUBTLE,
+                    );
+
+                    if ui
+                        .add_enabled(
+                            !self.update_checking,
+                            egui::Button::new(
+                                RichText::new(tr(lang, "check_updates")).size(11.5),
+                            ),
+                        )
+                        .clicked()
+                    {
+                        self.update_checking = true;
+                        self.update_status_msg = None;
+                        self.worker.send(ApiCommand::CheckUpdates);
+                    }
+                });
+            });
+        });
+    }
+
+    fn draw_modals(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        if self.show_token_modal {
+            egui::Window::new(tr(lang, "tok_title"))
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ui.label(RichText::new(tr(lang, "tok_desc")).size(12.5).color(TEXT_MUTED));
+                    ui.add_space(6.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.token_input)
+                            .password(true)
+                            .desired_width(260.0)
+                            .hint_text("Bearer / API token"),
+                    );
+                    ui.checkbox(&mut self.remember_token, "Save in rgb4all-ui.json");
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if gradient_button(ui, tr(lang, "tok_unlock")).clicked() {
+                            let tok = self.token_input.trim().to_string();
+                            let tok_opt = if tok.is_empty() { None } else { Some(tok) };
+                            if self.remember_token {
+                                self.settings.api_token = tok_opt.clone();
+                            } else {
+                                self.settings.api_token = None;
+                            }
+                            self.settings.save();
+                            self.worker.send(ApiCommand::Configure {
+                                base_url: self.settings.daemon_url.clone(),
+                                token: tok_opt,
+                            });
+                            self.worker.send(ApiCommand::FetchStatus);
+                            self.show_token_modal = false;
+                        }
+                        if ui.button(tr(lang, "btn_cancel")).clicked() {
+                            self.show_token_modal = false;
+                        }
+                    });
+                });
+        }
+
+        if self.show_json_modal {
+            egui::Window::new(tr(lang, "import_title"))
+                .collapsible(false)
+                .default_width(480.0)
+                .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                .show(ctx, |ui| {
+                    ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.json_modal_buf)
+                                .desired_width(f32::INFINITY)
+                                .font(egui::TextStyle::Monospace),
+                        );
+                    });
+                    if let Some(ref m) = self.json_modal_msg {
+                        ui.label(RichText::new(m).size(11.5).color(CYAN_SOFT));
+                    }
+                    ui.add_space(6.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if gradient_button(ui, tr(lang, "import_apply")).clicked()
+                            && self.daemon_online
+                        {
+                            match parse_profiles_json(&self.json_modal_buf) {
+                                Ok(list) => {
+                                    self.worker.send(ApiCommand::ImportProfiles(list));
+                                    self.show_json_modal = false;
+                                }
+                                Err(e) => {
+                                    self.json_modal_msg = Some(e);
+                                }
+                            }
+                        }
+                        if ui.button(tr(lang, "export_save_file")).clicked() {
+                            let path = default_profiles_export_path();
+                            match std::fs::write(&path, &self.json_modal_buf) {
+                                Ok(()) => {
+                                    self.json_modal_msg = Some(format!("Saved: {}", path.display()));
+                                }
+                                Err(e) => {
+                                    self.json_modal_msg = Some(e.to_string());
+                                }
+                            }
+                        }
+                        if ui.button(tr(lang, "load_from_file")).clicked() {
+                            let path = default_profiles_export_path();
+                            match std::fs::read_to_string(&path) {
+                                Ok(txt) => {
+                                    self.json_modal_buf = txt;
+                                    self.json_modal_msg = Some(format!("Loaded: {}", path.display()));
+                                }
+                                Err(e) => {
+                                    self.json_modal_msg = Some(e.to_string());
+                                }
+                            }
+                        }
+                        if ui.button(tr(lang, "btn_cancel")).clicked() {
+                            self.show_json_modal = false;
+                        }
+                    });
+                });
+        }
+    }
+}
+
+impl eframe::App for RgbUiApp {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let now = Instant::now();
+        let dt = (now - self.last_frame_ts).as_secs_f32().clamp(0.001, 0.1);
+        self.last_frame_ts = now;
+        let t_sec = (now - self.start_ts).as_secs_f32();
+
+        self.drain_events();
+
+        if now.duration_since(self.last_poll) >= Duration::from_millis(1200) {
+            self.last_poll = now;
+            self.worker.send(ApiCommand::FetchStatus);
+        }
+
+        if self.has_active_animations() {
+            ui.ctx().request_repaint_after(Duration::from_millis(33));
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
+        }
+
+        egui::CentralPanel::default()
+            .frame(Frame::NONE.fill(BG_BASE).inner_margin(Margin::same(14)))
+            .show(ui, |ui| {
+                paint_ambient_background(ui.painter(), ui.max_rect());
+
+                ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 12.0;
+
+                    self.draw_topbar(ui);
+                    self.draw_offline_or_conn_bar(ui);
+
+                    // Hero 2-column grid (Live Rig Preview | Profiles + Master + Automation)
+                    let avail_w = ui.available_width();
+                    if avail_w >= 820.0 {
+                        let gap = 12.0;
+                        let left_w = ((avail_w - gap) * 0.42).clamp(310.0, 520.0);
+                        let right_w = (avail_w - gap - left_w).max(360.0);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(left_w, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    self.draw_rig_preview_panel(ui, t_sec, dt);
+                                },
+                            );
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(right_w, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.y = 12.0;
+                                    self.draw_profiles_panel(ui);
+                                    self.draw_master_panel(ui);
+                                    self.draw_automation_panel(ui);
+                                },
+                            );
+                        });
+                    } else {
+                        self.draw_rig_preview_panel(ui, t_sec, dt);
+                        self.draw_profiles_panel(ui);
+                        self.draw_master_panel(ui);
+                        self.draw_automation_panel(ui);
+                    }
+
+                    self.draw_devices_panel(ui);
+                    self.draw_history_panel(ui);
+                    self.draw_footer(ui);
+                });
+            });
+
+        self.draw_modals(ui.ctx());
+    }
+}
+
+fn draw_auto_row(
+    ui: &mut Ui,
+    val: &mut bool,
+    title: &str,
+    desc: &str,
+    lang: Lang,
+    enabled: bool,
+) -> bool {
+    let mut changed = false;
+    Frame::NONE
+        .fill(SURFACE_ELEVATED)
+        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(enabled, |ui| {
+                    if ui.checkbox(val, "").changed() {
+                        changed = true;
+                    }
+                });
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.label(RichText::new(title).size(12.5).strong().color(TEXT_PRIMARY));
+                    ui.label(RichText::new(desc).size(11.0).color(TEXT_MUTED));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if *val {
+                        pill_badge(
+                            ui,
+                            tr(lang, "on"),
+                            EMERALD_SOFT,
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 42),
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 95),
+                        );
+                    } else {
+                        pill_badge(
+                            ui,
+                            tr(lang, "off"),
+                            TEXT_MUTED,
+                            Color32::from_rgba_unmultiplied(148, 163, 184, 34),
+                            BORDER_SUBTLE,
+                        );
+                    }
+                });
+            });
+        });
+    changed
+}
+
+fn effect_or_current_color(d: &DeviceSnapshot) -> RgbColor {
+    match d.state.effect {
+        Effect::Static { color } | Effect::Breathing { color, .. } => color,
+        _ => {
+            if (d.current_color.r, d.current_color.g, d.current_color.b) == (0, 0, 0) {
+                RgbColor::new(0, 180, 255)
+            } else {
+                d.current_color
+            }
+        }
+    }
+}
+
+fn format_hex(c: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+fn parse_hex(raw: &str) -> Option<[u8; 3]> {
+    let h = raw.trim().trim_start_matches('#');
+    if h.len() != 6 {
+        return None;
+    }
+    let r = u8::from_str_radix(&h[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&h[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&h[4..6], 16).ok()?;
+    Some([r, g, b])
+}
+
+fn format_ts_hhmmss(ts: &str) -> String {
+    if let Some((_, time_part)) = ts.split_once('T') {
+        let clean = time_part.trim_end_matches('Z');
+        if clean.len() >= 8 {
+            return clean[..8].to_string();
+        }
+    }
+    ts.to_string()
+}
+
+fn history_kind_colors(kind: &str) -> (Color32, Color32) {
+    match kind.to_ascii_lowercase().as_str() {
+        "power" => (
+            Color32::from_rgb(252, 165, 165),
+            Color32::from_rgba_unmultiplied(239, 68, 68, 38),
+        ),
+        "profile" => (
+            VIOLET_SOFT,
+            Color32::from_rgba_unmultiplied(139, 92, 246, 46),
+        ),
+        "refresh" | "device" => (
+            EMERALD_SOFT,
+            Color32::from_rgba_unmultiplied(34, 197, 94, 38),
+        ),
+        "automation" => (
+            WARN_SOFT,
+            Color32::from_rgba_unmultiplied(245, 158, 11, 42),
+        ),
+        _ => (
+            CYAN_SOFT,
+            Color32::from_rgba_unmultiplied(56, 189, 248, 36),
+        ),
+    }
+}
+
+fn brand_sort_key(b: DeviceBrand) -> u8 {
+    match b {
+        DeviceBrand::Logitech => 0,
+        DeviceBrand::Nzxt => 1,
+        DeviceBrand::Colorful => 2,
+        DeviceBrand::Corsair => 3,
+        DeviceBrand::Amd => 4,
+        DeviceBrand::Msi => 5,
+        DeviceBrand::Razer => 6,
+        DeviceBrand::SteelSeries => 7,
+    }
+}
+
+fn brand_from_sort_key(k: u8) -> Option<DeviceBrand> {
+    match k {
+        0 => Some(DeviceBrand::Logitech),
+        1 => Some(DeviceBrand::Nzxt),
+        2 => Some(DeviceBrand::Colorful),
+        3 => Some(DeviceBrand::Corsair),
+        4 => Some(DeviceBrand::Amd),
+        5 => Some(DeviceBrand::Msi),
+        6 => Some(DeviceBrand::Razer),
+        7 => Some(DeviceBrand::SteelSeries),
+        _ => None,
+    }
+}
+
+fn default_profiles_export_path() -> std::path::PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("rgb4all-profiles.json")))
+        .unwrap_or_else(|| std::path::PathBuf::from("rgb4all-profiles.json"))
+}
+
+pub fn parse_profiles_json(raw: &str) -> std::result::Result<Vec<Profile>, String> {
+    #[derive(serde::Deserialize)]
+    struct Wrapped {
+        profiles: Vec<Profile>,
+    }
+    if let Ok(list) = serde_json::from_str::<Vec<Profile>>(raw) {
+        return Ok(list);
+    }
+    if let Ok(w) = serde_json::from_str::<Wrapped>(raw) {
+        return Ok(w.profiles);
+    }
+    Err("Invalid JSON profile list".into())
+}
+
+fn default_offline_profiles() -> Vec<Profile> {
+    rgb_core::AppConfig::default().profiles
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_roundtrip_and_validation() {
+        assert_eq!(parse_hex("#00B4FF"), Some([0, 180, 255]));
+        assert_eq!(parse_hex("ff00aa"), Some([255, 0, 170]));
+        assert_eq!(parse_hex("#12345"), None);
+        assert_eq!(format_hex([0, 180, 255]), "#00B4FF");
+    }
+
+    #[test]
+    fn offline_profiles_include_tam_kirmizi_tam_beyaz_and_rainbow() {
+        let profs = default_offline_profiles();
+        assert!(profs.iter().any(|p| p.name == "Tam Kırmızı"));
+        assert!(profs.iter().any(|p| p.name == "Tam Beyaz"));
+        assert!(profs.iter().any(|p| p.name == "Rainbow"));
+    }
+
+    #[test]
+    fn profiles_json_accepts_array_and_wrapped_formats() {
+        let arr = r#"[{"name":"Custom","brightness":90,"effect":{"type":"Static","color":{"r":255,"g":0,"b":0}}}]"#;
+        let wrapped = r#"{"profiles":[{"name":"Custom","brightness":90,"effect":{"type":"Rainbow","speed":1.0}}]}"#;
+        assert_eq!(parse_profiles_json(arr).unwrap().len(), 1);
+        assert_eq!(parse_profiles_json(wrapped).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn timestamp_formats_iso_to_hhmmss() {
+        assert_eq!(format_ts_hhmmss("2026-12-19T23:45:12Z"), "23:45:12");
+        assert_eq!(format_ts_hhmmss("23:45:12"), "23:45:12");
+    }
+}

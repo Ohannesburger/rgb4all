@@ -12,6 +12,7 @@ members = [
     "crates/driver-razer",
     "crates/driver-steelseries",
     "crates/rgb-daemon",
+    "crates/rgb-ui",
 ]
 
 [workspace.package]

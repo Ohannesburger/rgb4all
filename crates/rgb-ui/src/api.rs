@@ -1,0 +1,735 @@
+use crate::i18n::Lang;
+use anyhow::{bail, Context, Result};
+use rgb_core::{
+    DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule, Profile, RgbColor,
+};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::time::Duration;
+
+pub const DEFAULT_DAEMON_URL: &str = "http://127.0.0.1:7878";
+pub const GITHUB_LATEST_API: &str =
+    "https://api.github.com/repos/Ohannesburger/rgb4all/releases/latest";
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct StatusResponse {
+    #[serde(default)]
+    pub app: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub master_power: bool,
+    #[serde(default)]
+    pub active_profile: Option<String>,
+    #[serde(default)]
+    pub lhm: LhmSnapshot,
+    #[serde(default)]
+    pub profiles: Vec<Profile>,
+    #[serde(default)]
+    pub devices: Vec<DeviceSnapshot>,
+    #[serde(default)]
+    pub history: Vec<HistoryEntry>,
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+    #[serde(default)]
+    pub process_auto_switch_enabled: bool,
+    #[serde(default)]
+    pub global_hotkeys_enabled: bool,
+    #[serde(default)]
+    pub lock_screen_blackout_enabled: bool,
+    #[serde(default = "default_true")]
+    pub hardware_offload: bool,
+    #[serde(default)]
+    pub process_rules: Vec<ProcessRule>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub lan_enabled: bool,
+    #[serde(default)]
+    pub auth_required: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: String,
+    pub update_available: bool,
+    pub release_url: String,
+    #[serde(default)]
+    pub zip_url: Option<String>,
+    #[serde(default)]
+    pub zip_name: Option<String>,
+    #[serde(default)]
+    pub sha256_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EffectKind {
+    Static,
+    Breathing,
+    Rainbow,
+    Wave,
+    TempReactive,
+    ScreenAmbience,
+    Off,
+}
+
+impl EffectKind {
+    pub const ALL: [EffectKind; 7] = [
+        EffectKind::Static,
+        EffectKind::Breathing,
+        EffectKind::Rainbow,
+        EffectKind::Wave,
+        EffectKind::TempReactive,
+        EffectKind::ScreenAmbience,
+        EffectKind::Off,
+    ];
+
+    pub fn from_effect(eff: &Effect) -> Self {
+        match eff {
+            Effect::Static { .. } => Self::Static,
+            Effect::Breathing { .. } => Self::Breathing,
+            Effect::Rainbow { .. } => Self::Rainbow,
+            Effect::Wave { .. } => Self::Wave,
+            Effect::TempReactive { .. } => Self::TempReactive,
+            Effect::ScreenAmbience { .. } => Self::ScreenAmbience,
+            Effect::Off => Self::Off,
+        }
+    }
+
+    pub fn i18n_key(self) -> &'static str {
+        match self {
+            Self::Static => "eff_Static",
+            Self::Breathing => "eff_Breathing",
+            Self::Rainbow => "eff_Rainbow",
+            Self::Wave => "eff_Wave",
+            Self::TempReactive => "eff_TempReactive",
+            Self::ScreenAmbience => "eff_ScreenAmbience",
+            Self::Off => "eff_Off",
+        }
+    }
+}
+
+pub fn build_effect(kind: EffectKind, color: RgbColor) -> Effect {
+    match kind {
+        EffectKind::Off => Effect::Off,
+        EffectKind::Static => Effect::Static { color },
+        EffectKind::Breathing => Effect::Breathing { color, speed: 1.0 },
+        EffectKind::Rainbow => Effect::Rainbow { speed: 1.0 },
+        EffectKind::Wave => Effect::Wave {
+            colors: vec![
+                color,
+                RgbColor::new(160, 40, 255),
+                RgbColor::new(0, 255, 180),
+            ],
+            speed: 0.8,
+        },
+        EffectKind::TempReactive => Effect::TempReactive {
+            source: "GPU".into(),
+            low_c: 40.0,
+            high_c: 80.0,
+            cold_color: RgbColor::new(0, 200, 255),
+            hot_color: RgbColor::new(255, 40, 20),
+        },
+        EffectKind::ScreenAmbience => Effect::ScreenAmbience { speed: 1.0 },
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UiSettings {
+    #[serde(default = "default_url")]
+    pub daemon_url: String,
+    #[serde(default)]
+    pub auto_start_daemon: bool,
+    #[serde(default)]
+    pub language: Option<Lang>,
+    #[serde(default)]
+    pub api_token: Option<String>,
+}
+
+fn default_url() -> String {
+    DEFAULT_DAEMON_URL.to_string()
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            daemon_url: default_url(),
+            auto_start_daemon: false,
+            language: None,
+            api_token: None,
+        }
+    }
+}
+
+impl UiSettings {
+    pub fn settings_path() -> PathBuf {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("rgb4all-ui.json")))
+            .unwrap_or_else(|| PathBuf::from("rgb4all-ui.json"))
+    }
+
+    pub fn load() -> Self {
+        let p = Self::settings_path();
+        if let Ok(raw) = std::fs::read_to_string(&p) {
+            if let Ok(cfg) = serde_json::from_str::<Self>(&raw) {
+                return cfg;
+            }
+        }
+        Self::default()
+    }
+
+    pub fn save(&self) {
+        let p = Self::settings_path();
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(p, json);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AutomationPatch {
+    pub process_auto_switch_enabled: Option<bool>,
+    pub global_hotkeys_enabled: Option<bool>,
+    pub lock_screen_blackout_enabled: Option<bool>,
+    pub hardware_offload: Option<bool>,
+    pub language: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub enum ApiCommand {
+    Configure {
+        base_url: String,
+        token: Option<String>,
+    },
+    FetchStatus,
+    RefreshDevices,
+    SetPower(bool),
+    SetAllEffect {
+        effect: Effect,
+        brightness: u8,
+    },
+    SetDeviceState {
+        id: String,
+        state: DeviceState,
+    },
+    UpdateAutomation(AutomationPatch),
+    ApplyProfile(String),
+    UpsertProfile(Profile),
+    DeleteProfile(String),
+    ImportProfiles(Vec<Profile>),
+    CheckUpdates,
+    ApplyUpdate,
+    StartLocalDaemon,
+}
+
+#[derive(Debug, Clone)]
+pub enum ApiEvent {
+    Status(StatusResponse),
+    AuthRequired,
+    DaemonOffline(String),
+    UpdateChecked(UpdateCheckResult),
+    UpdateApplied { updated_to: String },
+    UpdateError(String),
+    DaemonStarted,
+    ActionError(String),
+}
+
+pub struct ApiWorker {
+    tx: Sender<ApiCommand>,
+    rx: Receiver<ApiEvent>,
+}
+
+impl ApiWorker {
+    pub fn spawn(base_url: String, token: Option<String>) -> Self {
+        let (cmd_tx, cmd_rx) = mpsc::channel::<ApiCommand>();
+        let (evt_tx, evt_rx) = mpsc::channel::<ApiEvent>();
+
+        std::thread::Builder::new()
+            .name("rgb-ui-api".into())
+            .spawn(move || {
+                let mut client = DaemonHttp::new(base_url, token);
+                while let Ok(cmd) = cmd_rx.recv() {
+                    match cmd {
+                        ApiCommand::Configure { base_url, token } => {
+                            client.base_url = normalize_base_url(&base_url);
+                            client.token = token.filter(|t| !t.trim().is_empty());
+                        }
+                        ApiCommand::FetchStatus => match client.get_status() {
+                            Ok(st) => {
+                                let _ = evt_tx.send(ApiEvent::Status(st));
+                            }
+                            Err(HttpErr::Unauthorized) => {
+                                let _ = evt_tx.send(ApiEvent::AuthRequired);
+                            }
+                            Err(HttpErr::Offline(msg)) => {
+                                let _ = evt_tx.send(ApiEvent::DaemonOffline(msg));
+                            }
+                            Err(HttpErr::Other(msg)) => {
+                                let _ = evt_tx.send(ApiEvent::ActionError(msg));
+                            }
+                        },
+                        ApiCommand::RefreshDevices => {
+                            client.emit_status_result(client.post_empty("/api/devices/refresh"), &evt_tx);
+                        }
+                        ApiCommand::SetPower(on) => {
+                            client.emit_status_result(
+                                client.post_json("/api/power", &serde_json::json!({ "on": on })),
+                                &evt_tx,
+                            );
+                        }
+                        ApiCommand::SetAllEffect { effect, brightness } => {
+                            client.emit_status_result(
+                                client.post_json(
+                                    "/api/all/effect",
+                                    &serde_json::json!({ "effect": effect, "brightness": brightness }),
+                                ),
+                                &evt_tx,
+                            );
+                        }
+                        ApiCommand::SetDeviceState { id, state } => {
+                            let path = format!("/api/devices/{}/state", url_encode_segment(&id));
+                            client.emit_status_result(client.post_json(&path, &state), &evt_tx);
+                        }
+                        ApiCommand::UpdateAutomation(patch) => {
+                            let body = serde_json::json!({
+                                "process_auto_switch_enabled": patch.process_auto_switch_enabled,
+                                "global_hotkeys_enabled": patch.global_hotkeys_enabled,
+                                "lock_screen_blackout_enabled": patch.lock_screen_blackout_enabled,
+                                "hardware_offload": patch.hardware_offload,
+                                "language": patch.language,
+                            });
+                            client.emit_status_result(
+                                client.post_json("/api/automation", &body),
+                                &evt_tx,
+                            );
+                        }
+                        ApiCommand::ApplyProfile(name) => {
+                            let path =
+                                format!("/api/profiles/{}/apply", url_encode_segment(&name));
+                            client.emit_status_result(client.post_empty(&path), &evt_tx);
+                        }
+                        ApiCommand::UpsertProfile(prof) => {
+                            match client.post_json_raw::<_, Vec<Profile>>("/api/profiles", &prof) {
+                                Ok(_) => client.emit_status_result(client.get_status(), &evt_tx),
+                                Err(HttpErr::Unauthorized) => {
+                                    let _ = evt_tx.send(ApiEvent::AuthRequired);
+                                }
+                                Err(HttpErr::Offline(m)) => {
+                                    let _ = evt_tx.send(ApiEvent::DaemonOffline(m));
+                                }
+                                Err(HttpErr::Other(m)) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(m));
+                                }
+                            }
+                        }
+                        ApiCommand::DeleteProfile(name) => {
+                            let path = format!("/api/profiles/{}", url_encode_segment(&name));
+                            client.emit_status_result(client.delete_status(&path), &evt_tx);
+                        }
+                        ApiCommand::ImportProfiles(profiles) => {
+                            client.emit_status_result(
+                                client.post_json("/api/profiles/import", &profiles),
+                                &evt_tx,
+                            );
+                        }
+                        ApiCommand::CheckUpdates => match client.check_updates() {
+                            Ok(res) => {
+                                let _ = evt_tx.send(ApiEvent::UpdateChecked(res));
+                            }
+                            Err(e) => {
+                                let _ = evt_tx.send(ApiEvent::UpdateError(e.to_string()));
+                            }
+                        },
+                        ApiCommand::ApplyUpdate => match client.apply_update() {
+                            Ok(ver) => {
+                                let _ = evt_tx.send(ApiEvent::UpdateApplied { updated_to: ver });
+                            }
+                            Err(e) => {
+                                let _ = evt_tx.send(ApiEvent::UpdateError(e.to_string()));
+                            }
+                        },
+                        ApiCommand::StartLocalDaemon => match spawn_local_daemon() {
+                            Ok(()) => {
+                                let _ = evt_tx.send(ApiEvent::DaemonStarted);
+                            }
+                            Err(e) => {
+                                let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                            }
+                        },
+                    }
+                }
+            })
+            .expect("spawn rgb-ui API worker thread");
+
+        Self {
+            tx: cmd_tx,
+            rx: evt_rx,
+        }
+    }
+
+    pub fn send(&self, cmd: ApiCommand) {
+        let _ = self.tx.send(cmd);
+    }
+
+    pub fn try_recv(&self) -> Option<ApiEvent> {
+        self.rx.try_recv().ok()
+    }
+}
+
+enum HttpErr {
+    Unauthorized,
+    Offline(String),
+    Other(String),
+}
+
+struct DaemonHttp {
+    base_url: String,
+    token: Option<String>,
+    short: reqwest::blocking::Client,
+    long: reqwest::blocking::Client,
+}
+
+impl DaemonHttp {
+    fn new(base_url: String, token: Option<String>) -> Self {
+        let short = reqwest::blocking::Client::builder()
+            .user_agent(concat!("rgb4all-ui/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(3))
+            .build()
+            .expect("build short reqwest client");
+        let long = reqwest::blocking::Client::builder()
+            .user_agent(concat!("rgb4all-ui/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(60))
+            .build()
+            .expect("build long reqwest client");
+        Self {
+            base_url: normalize_base_url(&base_url),
+            token: token.filter(|t| !t.trim().is_empty()),
+            short,
+            long,
+        }
+    }
+
+    fn apply_auth(
+        &self,
+        req: reqwest::blocking::RequestBuilder,
+    ) -> reqwest::blocking::RequestBuilder {
+        if let Some(ref tok) = self.token {
+            req.header("Authorization", format!("Bearer {tok}"))
+                .header("X-API-Token", tok)
+        } else {
+            req
+        }
+    }
+
+    fn emit_status_result(&self, res: std::result::Result<StatusResponse, HttpErr>, tx: &Sender<ApiEvent>) {
+        match res {
+            Ok(st) => {
+                let _ = tx.send(ApiEvent::Status(st));
+            }
+            Err(HttpErr::Unauthorized) => {
+                let _ = tx.send(ApiEvent::AuthRequired);
+            }
+            Err(HttpErr::Offline(m)) => {
+                let _ = tx.send(ApiEvent::DaemonOffline(m));
+            }
+            Err(HttpErr::Other(m)) => {
+                let _ = tx.send(ApiEvent::ActionError(m));
+            }
+        }
+    }
+
+    fn get_status(&self) -> std::result::Result<StatusResponse, HttpErr> {
+        let url = format!("{}/api/status", self.base_url);
+        let resp = self
+            .apply_auth(self.short.get(&url))
+            .send()
+            .map_err(|e| HttpErr::Offline(e.to_string()))?;
+        parse_status_response(resp)
+    }
+
+    fn post_empty(&self, path: &str) -> std::result::Result<StatusResponse, HttpErr> {
+        let url = format!("{}{path}", self.base_url);
+        let client = if path.contains("refresh") {
+            &self.long
+        } else {
+            &self.short
+        };
+        let resp = self
+            .apply_auth(client.post(&url))
+            .send()
+            .map_err(|e| HttpErr::Offline(e.to_string()))?;
+        parse_status_response(resp)
+    }
+
+    fn post_json<T: Serialize>(
+        &self,
+        path: &str,
+        body: &T,
+    ) -> std::result::Result<StatusResponse, HttpErr> {
+        self.post_json_raw(path, body)
+    }
+
+    fn post_json_raw<T: Serialize, R: for<'de> Deserialize<'de>>(
+        &self,
+        path: &str,
+        body: &T,
+    ) -> std::result::Result<R, HttpErr> {
+        let url = format!("{}{path}", self.base_url);
+        let resp = self
+            .apply_auth(self.short.post(&url).json(body))
+            .send()
+            .map_err(|e| HttpErr::Offline(e.to_string()))?;
+        parse_json_response(resp)
+    }
+
+    fn delete_status(&self, path: &str) -> std::result::Result<StatusResponse, HttpErr> {
+        let url = format!("{}{path}", self.base_url);
+        let resp = self
+            .apply_auth(self.short.delete(&url))
+            .send()
+            .map_err(|e| HttpErr::Offline(e.to_string()))?;
+        parse_status_response(resp)
+    }
+
+    fn check_updates(&self) -> Result<UpdateCheckResult> {
+        // Prefer daemon's /api/update/check when online; fall back to direct GitHub query when daemon is offline.
+        let daemon_url = format!("{}/api/update/check", self.base_url);
+        if let Ok(resp) = self.apply_auth(self.long.get(&daemon_url)).send() {
+            if resp.status().is_success() {
+                if let Ok(parsed) = resp.json::<UpdateCheckResult>() {
+                    return Ok(parsed);
+                }
+            }
+        }
+
+        #[derive(Deserialize)]
+        struct GhRel {
+            tag_name: String,
+            html_url: String,
+        }
+        let rel: GhRel = self
+            .long
+            .get(GITHUB_LATEST_API)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .context("Failed to query GitHub releases/latest")?
+            .error_for_status()
+            .context("GitHub releases/latest returned error")?
+            .json()
+            .context("Failed to parse GitHub release")?;
+
+        let current = concat!("v", env!("CARGO_PKG_VERSION")).to_string();
+        Ok(UpdateCheckResult {
+            update_available: is_newer_semver(&rel.tag_name, &current),
+            current_version: current,
+            latest_version: rel.tag_name,
+            release_url: rel.html_url,
+            zip_url: None,
+            zip_name: None,
+            sha256_url: None,
+        })
+    }
+
+    fn apply_update(&self) -> Result<String> {
+        #[derive(Deserialize)]
+        struct ApplyResp {
+            #[serde(default)]
+            updated_to: String,
+            #[serde(default)]
+            error: Option<String>,
+        }
+        let url = format!("{}/api/update/apply", self.base_url);
+        let resp = self
+            .apply_auth(self.long.post(&url))
+            .send()
+            .context("Daemon unreachable for update")?;
+        let status = resp.status();
+        let body: ApplyResp = resp.json().unwrap_or(ApplyResp {
+            updated_to: String::new(),
+            error: Some(format!("HTTP {status}")),
+        });
+        if !status.is_success() {
+            bail!(body.error.unwrap_or_else(|| format!("HTTP {status}")));
+        }
+        Ok(body.updated_to)
+    }
+}
+
+fn parse_status_response(resp: reqwest::blocking::Response) -> std::result::Result<StatusResponse, HttpErr> {
+    parse_json_response(resp)
+}
+
+fn parse_json_response<R: for<'de> Deserialize<'de>>(
+    resp: reqwest::blocking::Response,
+) -> std::result::Result<R, HttpErr> {
+    let status = resp.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(HttpErr::Unauthorized);
+    }
+    if !status.is_success() {
+        return Err(HttpErr::Other(format!("HTTP {status}")));
+    }
+    resp.json::<R>().map_err(|e| HttpErr::Other(e.to_string()))
+}
+
+pub fn normalize_base_url(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        DEFAULT_DAEMON_URL.to_string()
+    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        format!("http://{trimmed}")
+    }
+}
+
+pub fn url_encode_segment(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.as_bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char);
+            }
+            _ => {
+                use std::fmt::Write;
+                let _ = write!(&mut out, "%{b:02X}");
+            }
+        }
+    }
+    out
+}
+
+pub fn parse_semver(tag: &str) -> (u64, u64, u64) {
+    let clean = tag.trim().trim_start_matches(['v', 'V']);
+    let main = clean.split('-').next().unwrap_or(clean);
+    let mut parts = main.split('.').map(|s| s.parse::<u64>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+pub fn is_newer_semver(remote: &str, local: &str) -> bool {
+    parse_semver(remote) > parse_semver(local)
+}
+
+pub fn find_daemon_executable() -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) { "rgb4all.exe" } else { "rgb4all" };
+    if let Ok(cur) = std::env::current_exe() {
+        if let Some(dir) = cur.parent() {
+            let sibling = dir.join(exe_name);
+            if sibling.exists() {
+                return Some(sibling);
+            }
+        }
+    }
+    let cwd_candidate = PathBuf::from(exe_name);
+    if cwd_candidate.exists() {
+        return Some(cwd_candidate);
+    }
+    None
+}
+
+pub fn spawn_local_daemon() -> Result<()> {
+    let bin = find_daemon_executable().unwrap_or_else(|| {
+        PathBuf::from(if cfg!(windows) { "rgb4all.exe" } else { "rgb4all" })
+    });
+    let mut cmd = std::process::Command::new(&bin);
+    cmd.arg("serve");
+    if let Some(parent) = bin.parent().filter(|p| !p.as_os_str().is_empty()) {
+        cmd.current_dir(parent);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
+    }
+    cmd.spawn()
+        .with_context(|| format!("Failed to start daemon '{}'", bin.display()))?;
+    Ok(())
+}
+
+pub fn open_external_url(url: &str) {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let target: Vec<u16> = OsStr::new(url).encode_wide().chain(Some(0)).collect();
+        unsafe {
+            ShellExecuteW(
+                null_mut(),
+                op.as_ptr(),
+                target.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL as i32,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_response_defaults_match_safety_policy() {
+        let raw = r#"{
+            "app": "rgb4all",
+            "version": "v0.4.0",
+            "master_power": true,
+            "lhm": {"cpu_temp_c": 45.0, "gpu_temp_c": 51.0},
+            "profiles": [],
+            "devices": [],
+            "history": [],
+            "conflicts": []
+        }"#;
+        let parsed: StatusResponse = serde_json::from_str(raw).expect("parse StatusResponse");
+        assert!(parsed.master_power);
+        assert!(parsed.hardware_offload);
+        assert!(!parsed.process_auto_switch_enabled);
+        assert!(!parsed.global_hotkeys_enabled);
+        assert!(!parsed.lock_screen_blackout_enabled);
+    }
+
+    #[test]
+    fn build_effect_covers_all_seven_modes() {
+        let c = RgbColor::new(0, 180, 255);
+        for kind in EffectKind::ALL {
+            let eff = build_effect(kind, c);
+            let json = serde_json::to_string(&eff).expect("serialize effect");
+            assert!(!json.is_empty());
+        }
+        assert!(matches!(
+            build_effect(EffectKind::ScreenAmbience, c),
+            Effect::ScreenAmbience { .. }
+        ));
+    }
+
+    #[test]
+    fn semver_and_url_helpers_work() {
+        assert!(is_newer_semver("v0.5.1", "v0.5.0-dev"));
+        assert!(!is_newer_semver("v0.4.0", "v0.5.0-dev"));
+        assert_eq!(normalize_base_url("127.0.0.1:7878/"), "http://127.0.0.1:7878");
+        assert_eq!(url_encode_segment("Tam Kırmızı"), "Tam%20K%C4%B1rm%C4%B1z%C4%B1");
+    }
+}

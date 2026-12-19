@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.5.0-dev] - 2026-12-19 (`feat/v0.5-native-ui`)
+
+### Native Windows Desktop UI (`crates/rgb-ui` / `rgb4all-ui.exe`)
+- **Pure Rust Native Desktop App (`eframe` / `egui`, Zero Electron / Zero WebView2):** Added `crates/rgb-ui` producing standalone `rgb4all-ui.exe` with embedded Win32 icon (`assets/rgb4all.ico`) and dark glassmorphism styling (`#070b14` backdrop, `#111827` translucent cards, `#00b4ff` cyan / `#8b5cf6` violet / `#22c55e` emerald accents).
+- **Full v0.4.0 Daemon REST Parity (`http://127.0.0.1:7878/api/*`):** Bilingual instant `TR / EN` toggle, topbar (`v0.5.0-dev` badge, GPU/CPU LHM temps, `Power ON/OFF`, `Blackout`, `Force Refresh`, conflict & security pills), interactive `egui::Painter` live rig preview (Case + AIO + RAM + GPU + KB + Mouse with click-to-highlight), Profiles (`Tam Kırmızı`, `Tam Beyaz`, `Rainbow`, custom create/delete, JSON Import/Export), Master Color/Brightness/Effect (`ScreenAmbience` DXGI included), Smart Automation toggles (`hardware_offload` default ON; Process Auto-Switch, Global Hotkeys, Lock-Screen Blackout strictly default OFF), Connected Hardware cards with brand filters & `HW Chip` badge, Last 5 Process History, and Footer (`GPL-2.0-or-later`, GitHub `Ohannesburger`, Update Checker + one-click Update Now).
+- **Offline Daemon Launcher & Token Auth:** Detects offline `:7878` daemon and offers **Start Daemon** (`rgb4all.exe serve`) + **Auto-start** preference alongside optional Bearer/`X-API-Token` unlock modal.
+
 ## [v0.4.0] - 2026-12-19
 
 ### Auto Updater, DXGI Screen Ambience & Full Docs/Site Sync
