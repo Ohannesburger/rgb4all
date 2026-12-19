@@ -21,7 +21,7 @@ fn attach_parent_console() {
 fn attach_parent_console() {}
 
 const APP_NAME: &str = "rgb4all";
-const APP_VERSION: &str = "v0.1.2";
+const APP_VERSION: &str = "v0.1.3";
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 #[cfg(windows)]
@@ -104,11 +104,11 @@ fn main() -> Result<()> {
 
     if matches!(cmd, "--version" | "-V" | "version" | "--help" | "-h" | "help") {
         attach_parent_console();
-        println!("{APP_NAME} {APP_VERSION} (0.1.2)");
-        println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | g915-diag | version]");
+        println!("{APP_NAME} {APP_VERSION} (0.1.3)");
+        println!("Usage: rgb4all [serve [--no-tray] | scan [--probe] | diag [--export] | g915-diag | version]");
         return Ok(());
     }
-    if cmd == "scan" || cmd == "g915-diag" {
+    if cmd == "scan" || cmd == "diag" || cmd == "g915-diag" {
         attach_parent_console();
     }
     if cmd == "g915-diag" {
@@ -127,8 +127,10 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| PathBuf::from("config.toml"));
     let cfg = AppConfig::load_or_default(&cfg_path);
 
+    let has_export = args.iter().any(|a| a == "--export");
     match cmd {
         "scan" => cmd_scan(has_probe, &cfg),
+        "diag" => cmd_diag(has_export, &cfg),
         "serve" => cmd_serve(cfg, cfg_path, no_tray),
         other => {
             attach_parent_console();
@@ -194,6 +196,64 @@ fn cmd_scan(probe: bool, cfg: &AppConfig) -> Result<()> {
                 info.note.as_deref().unwrap_or("-")
             );
         }
+    }
+    Ok(())
+}
+
+fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {
+    let devs = rgb_hid::enumerate_hid_devices();
+    let hid_summary: Vec<serde_json::Value> = devs
+        .iter()
+        .filter(|d| matches!(d.vid, 0x046D | 0x1E71 | 0x2F4C | 0x1B1C | 0x1462 | 0x1532 | 0x1038 | 0x0B05 | 0x048D))
+        .map(|d| {
+            serde_json::json!({
+                "vid": format!("0x{:04X}", d.vid),
+                "pid": format!("0x{:04X}", d.pid),
+                "usage_page": format!("0x{:04X}", d.usage_page),
+                "usage": format!("0x{:04X}", d.usage),
+                "in_len": d.input_report_len,
+                "out_len": d.output_report_len,
+                "feat_len": d.feature_report_len,
+                "product": d.product_string,
+            })
+        })
+        .collect();
+
+    let rgb_devs = discover_all(cfg);
+    let discovered: Vec<serde_json::Value> = rgb_devs
+        .iter()
+        .map(|d| {
+            let info = d.info();
+            serde_json::json!({
+                "id": info.id,
+                "name": info.name,
+                "brand": format!("{:?}", info.brand),
+                "kind": format!("{:?}", info.kind),
+                "connected": info.connected,
+                "note": info.note,
+            })
+        })
+        .collect();
+
+    // Strictly anonymized hardware report: no IP, MAC, hostname, username, serial, or paths.
+    let report = serde_json::json!({
+        "app": APP_NAME,
+        "version": APP_VERSION,
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "hid_interfaces": hid_summary,
+        "discovered_controllers": discovered,
+    });
+    let pretty = serde_json::to_string_pretty(&report)?;
+    if export {
+        let out_path = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.join("rgb4all-diag.json")))
+            .unwrap_or_else(|| PathBuf::from("rgb4all-diag.json"));
+        std::fs::write(&out_path, &pretty)?;
+        println!("Anonymized hardware diagnostic report written to: rgb4all-diag.json");
+    } else {
+        println!("{pretty}");
     }
     Ok(())
 }

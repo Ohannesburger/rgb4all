@@ -58,10 +58,12 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 | :--- | :--- | :--- |
 | **Background Processes / Services** | 15+ processes & kernel services | **1 silent `.exe`** (`windows_subsystem`) |
 | **Disk / Binary Size** | ~3.5+ GB installed | **`2.89 MB`** single standalone binary |
-| **Settled Idle RAM (Working Set)** | ~1,500 – 2,500 MB | **`4.85 MB`** *(Private: `6.45 MB`)* |
-| **Warmed Peak RAM (HTTP + WS + 20 FPS)** | ~1,800 – 2,800 MB | **`17.34 MB`** Working Set |
+| **Settled Idle RAM (Working Set)** | ~1.5 – 2.5 GB | **`4.85 MB`** *(Private: `6.45 MB`)* |
+| **Warmed Peak RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
 | **Idle CPU Usage (Static / Off)** | 1.5% – 6.0% continuous | **`0.0%`** (`tokio::Notify` zero-spin sleep) |
 | **75-Cycle Stress & Handle Leak Test** | — | **`238 → 238` handles (`Δ = 0`, zero leak)** |
+
+<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further.*</sub>
 
 ---
 
@@ -103,17 +105,18 @@ flowchart TD
         LHM["LibreHardwareMonitor JSON (:8085)"]
     end
 
-    subgraph Core["rgb4all v0.1 Core (Rust)"]
+    subgraph Core["rgb4all v0.1.3 Core (Rust)"]
         Axum["Axum HTTP & WS Server (server.rs)"]
-        Engine["RgbEngine (0% Idle Notify / 20 FPS Animator / Keepalive)"]
-        Cfg["TOML Profiles & Config (config.toml)"]
+        Engine["RgbEngine (0% Idle Notify / Animator / Keepalive)"]
+        Cfg["config.toml & atomic state.json"]
+        Diag["CLI diag --export (zero-PII JSON)"]
     end
 
     subgraph Drivers["Native Hardware Drivers"]
-        Logi["driver-logitech (HID++ 2.0)"]
-        Nzxt["driver-nzxt (USB HID 512B)"]
-        Color["driver-colorful (HID 0xFF01 + NVAPI I2C)"]
-        Cors["driver-corsair (DDR5 SMBus CRC-8)"]
+        Logi["driver-logitech (Dynamic HID++ 2.0)"]
+        Nzxt["driver-nzxt (Direct2024Plus + Hue2)"]
+        Color["driver-colorful (2F4C:* HID + NVAPI I2C)"]
+        Cors["driver-corsair (DDR4/DDR5 SMBus CRC-8)"]
         Hid["rgb-hid (Win32 Overlapped HID)"]
     end
 
@@ -140,12 +143,12 @@ flowchart TD
 | :--- | :--- | :--- | :--- |
 | `tokio` | `1.x` | MIT | Async runtime, timers, and zero-CPU `Notify` idle loop |
 | `axum` | `0.7` | MIT | Embedded HTTP server, REST API, and `/ws` WebSocket push |
-| `windows-sys` | `0.59` | MIT / Apache-2.0 | Direct Win32 FFI (`SetupDi*`, `HidD_*`, overlapped I/O, `ShellExecuteW`) |
-| `tray-icon` | `0.19` | MIT / Apache-2.0 | Native Windows System Tray icon & quick-profile menu |
+| `windows-sys` | `0.59` | MIT / Apache-2.0 | Direct Win32 FFI (`SetupDi*`, `HidD_*`, overlapped I/O, `CreateMutexW` single-instance lock, `ShellExecuteW`) |
+| `tray-icon` | `0.19` | MIT / Apache-2.0 | Native Windows System Tray icon & dynamic profile menu |
 | `libloading` | `0.8` | ISC | Runtime dynamic loading of `nvapi64.dll` and `PawnIOLib.dll` |
-| `serde` / `serde_json` / `toml` | `1.x` / `0.8` | MIT / Apache-2.0 | `config.toml` profile persistence & JSON API serialization |
+| `serde` / `serde_json` / `toml` | `1.x` / `0.8` | MIT / Apache-2.0 | `config.toml` profiles, atomic `state.json` persistence, `diag --export`, and JSON API |
 | `reqwest` | `0.12` | MIT / Apache-2.0 | Optional temperature polling from LibreHardwareMonitor (`:8085`) |
-| `tracing` / `tracing-subscriber` | `0.1` / `0.3` | MIT | Structured logging to `rgb4all.log` |
+| `tracing` / `tracing-subscriber` | `0.1` / `0.3` | MIT | Structured logging to `rgb4all.log` with `5 MB` rotation (`rgb4all.log.old`) |
 
 ---
 
@@ -185,13 +188,24 @@ cargo build --release
 ## Roadmap (`v0.1.x` → `v0.5.0`)
 
 - **`v0.1.2` *(Minor)*:** System Tray shortcut & Exit fix, 3 example user scenarios (*Full Red*, *Full White*, *Rainbow*), footer/tray branding cleanup with GitHub profile icon (`Ohannesburger`), passive **Update Checker** in UI footer (*"New update available"* against GitHub Releases), **Single Instance** lock, and **log rotation** (max file size).
-- **`v0.1.3` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) and **MSI Mystic Light** (`VID 1462` USB HID) drivers.
-- **`v0.1.4` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + CRC) and **SteelSeries** (`VID 1038` USB HID) drivers.
+- **`v0.1.3` *(Minor — Current)*:** Universal discovery for existing 4 brands (Logitech dynamic HID++ 2.0 + `0x0005` name probe, NZXT Direct2024Plus + Hue2 family handlers, Colorful `2F4C:1000..1003` + `0x7377` GPU) and anonymized **`rgb4all diag --export`** JSON report.
+- **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) and **MSI Mystic Light** (`VID 1462` USB HID) drivers.
+- **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + CRC) and **SteelSeries** (`VID 1038` USB HID) drivers.
 - **`v0.2.0` *(UI & Smart Automation)*:** Ground-up **Web UI redesign** powered by offline-bundled **`ola`** (60 FPS smooth RGB transitions), **`motion`** vanilla JS (fluid buttons & navigation), and **`two.js`** (live reactive hardware preview canvas), plus device grouping, per-zone editing, custom scenario editor, persistent `EN/TR` language & profile `Import/Export`, **Force Device Refresh** button/API, **USB hot-plug** detection, **sleep / lock-screen (`Win+L`)** auto-blackout & restore, game/simulator **process auto-switch** (`DCS.exe`, `FlightSimulator.exe`), **global Windows hotkeys**, vendor conflict warning badge, and optional **LAN toggle / API token**.
 - **`v0.3.0` *(Auto Setup)*:** Installer wizard, Windows startup toggle, guided PawnIO & conflicting-service check, clean uninstaller, anonymized diagnostic bundle export, and `winget` readiness (alongside SignPath Foundation signing).
 - **`v0.4.0` *(Auto Updater)*:** Download latest release, verify `SHA256SUMS.txt` & signature, atomic backup/replace, and safe restart.
 - **`v0.5.0` *(Native Windows UI)*:** Dedicated lightweight native Windows desktop application paired with the daemon.
 - **Low Priority / Backlog:** Extended Home Assistant MQTT Auto-Discovery & HACS integration (REST + WebSocket APIs already available).
+
+---
+
+## Help Make `rgb4all` Universal *(Community Hardware Support)*
+
+`rgb4all` is a solo open-source project and I don't own every RGB device on the market — **your hardware reports directly help expand support for everyone.**
+
+1. **Scan your devices (zero personal data):** Run `.\rgb4all.exe scan --probe` in PowerShell *(an anonymized `diag --export` JSON report is coming in `v0.1.5`)*.
+2. **Open a GitHub Issue:** Go to [**Issues → New Issue**](https://github.com/Ohannesburger/rgb4all/issues/new) and share your exact **brand/model**, the `scan --probe` output (VID/PID & UsagePage), and whether it is wired or wireless.
+3. **Test or submit a PR:** If you're a Rust developer, feel free to open a Pull Request — even simple "works / doesn't work" test confirmations on new models are hugely helpful!
 
 ---
 

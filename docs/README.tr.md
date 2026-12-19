@@ -58,10 +58,12 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 | :--- | :--- | :--- |
 | **Arka Plan Süreç / Servis Sayısı** | 15+ süreç ve servis | **Tek sessiz `.exe`** (`windows_subsystem`) |
 | **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **`2.89 MB`** tek taşınabilir dosya |
-| **Boşta (Idle) RAM Tüketimi** | ~1.500 – 2.500 MB | **`4.85 MB`** Working Set *(Private: `6.45 MB`)* |
-| **Yoğun Kullanım Tepe RAM (HTTP + WS + 20 FPS)** | ~1.800 – 2.800 MB | **`17.34 MB`** Working Set |
+| **Boşta (Idle) RAM Tüketimi** | ~1.5 – 2.5 GB | **`4.85 MB`** Working Set *(Private: `6.45 MB`)* |
+| **Yoğun Kullanım Tepe RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
 | **Boşta CPU Kullanımı (Sabit / Kapalı)** | %1.5 – %6.0 sürekli | **`%0.0`** (`tokio::Notify` sıfır döngü uyku) |
 | **75 Döngülük Stres & Sızıntı (Leak) Testi** | — | **`238 → 238` handle (`Δ = 0`, sıfır sızıntı)** |
+
+<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır.*</sub>
 
 ---
 
@@ -106,13 +108,24 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 ## Yol Haritası (`v0.1.x` → `v0.5.0`)
 
 - **`v0.1.2` *(Minor)*:** Görev çubuğu kısayol & Çıkış (`Exit`) düzeltmesi, 3 örnek kullanıcı senaryosu (*Tam Kırmızı*, *Tam Beyaz*, *Rainbow*), Tray/UI isim & e-posta temizliği ve sağ altta **GitHub profil ikonu (`Ohannesburger`)**, alt çubukta pasif **Update Checker** (GitHub Releases karşılaştırması — *"New update available"*), **tekil örnek kilidi (Single Instance)** ve **log rotasyonu**.
-- **`v0.1.3` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) ve **MSI Mystic Light** (`VID 1462` USB HID) desteği.
-- **`v0.1.4` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + CRC) ve **SteelSeries** (`VID 1038` USB HID) desteği.
+- **`v0.1.3` *(Minor — Güncel)*:** Mevcut 4 marka için universal keşif (Logitech dinamik HID++ 2.0 + `0x0005` cihaz adı okuma, NZXT Direct2024Plus + Hue2 aile handler'ları, Colorful `2F4C:1000..1003` + `0x7377` GPU) ve kişisel verisiz **`rgb4all diag --export`** JSON raporu.
+- **`v0.1.4` *(Minor)*:** **AMD** AM4/AM5 SMBus (`SmbusPIIX4.bin`) ve **MSI Mystic Light** (`VID 1462` USB HID) desteği.
+- **`v0.1.5` *(Minor)*:** **Razer Chroma** (`VID 1532` 90B HID + CRC) ve **SteelSeries** (`VID 1038` USB HID) desteği.
 - **`v0.2.0` *(UI & Akıllı Otomasyon)*:** Sıfırdan **Web UI** tasarımı — yerel gömülü **`ola`** (60 FPS yumuşak RGB geçişleri), **`motion`** vanilla JS (modern buton/navigasyon animasyonları) ve **`two.js`** (aktif renk profilini canlı gösteren reaktif donanım önizleme sahnesi) — ayrıca cihaz gruplama, bölgesel renk, senaryo editörü, kalıcı `TR/EN` dil tercihi ve profil `Import/Export`, **Force Device Refresh** (tek tıkla yeniden donanım tarama), **USB tak-çıkar (Hot-Plug)** algılama, **uyku / kilit ekranı (`Win+L`)** karartma & geri yükleme, oyun/simülatör **süreç algılama** (`DCS.exe`, `FlightSimulator.exe`), **global kısayollar**, üretici yazılımı çakışma uyarısı ve opsiyonel **LAN / API token**.
 - **`v0.3.0` *(Auto Setup)*:** Kurulum sihirbazı, Windows başlangıç ayarı, isteğe bağlı PawnIO ve çakışan servis tespiti, temiz kaldırıcı (uninstaller), anonim teşhis raporu dışa aktarma ve `winget` hazırlığı (SignPath Foundation imzasıyla birlikte).
 - **`v0.4.0` *(Auto Updater)*:** Yeni sürümü indirme, `SHA256SUMS.txt` ve imza doğrulama, yedekli güncelleme ve otomatik yeniden başlatma.
 - **`v0.5.0` *(Yerel Windows UI)*:** Arka plan servisiyle entegre, hafif ve yerel Windows masaüstü uygulaması.
 - **Düşük Öncelikli:** Gelişmiş Home Assistant MQTT Auto-Discovery & HACS eklentisi *(mevcut REST + WebSocket API zaten aktiftir)*.
+
+---
+
+## Topluluk Desteği: `rgb4all`'ı Birlikte Evrensel Yapalım
+
+`rgb4all` bireysel olarak geliştirilen açık kaynak bir projedir ve piyasadaki tüm RGB donanımlara fiziksel erişimim yok — **paylaşacağınız donanım raporları desteği herkes için büyütmemizi sağlar.**
+
+1. **Cihazlarınızı tarayın (kişisel veri içermez):** PowerShell'de `.\rgb4all.exe scan --probe` komutunu çalıştırın *(`v0.1.5` ile tek dosyalı anonim `diag --export` JSON raporu eklenecektir)*.
+2. **GitHub Issue açın:** [**Issues → New Issue**](https://github.com/Ohannesburger/rgb4all/issues/new) üzerinden cihazın **tam marka/modelini**, `scan --probe` çıktısını (VID/PID & UsagePage) ve kablolu/kablosuz bilgisini paylaşın.
+3. **Test edin veya PR gönderin:** Rust geliştiricisiyseniz doğrudan Pull Request açabilir, ya da yeni sürümlerin kendi cihazınızda çalışıp çalışmadığını bildirebilirsiniz.
 
 ---
 

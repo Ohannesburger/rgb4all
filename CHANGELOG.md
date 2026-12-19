@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.1.3] - 2026-12-19
+
+### Universal Existing Brand Support & Anonymized Diagnostics
+- **Logitech HID++ 2.0 Auto-Discovery (`driver-logitech`):** Replaced the 4-PID whitelist with dynamic discovery across all `046D:*` `UP=0xFF00` 20-byte HID++ interfaces. Unknown Logitech devices are probed for RGB features (`0x8071`/`0x8070`) and queried for their real name via `0x0005`, while preserving exact behavior for G915 TKL and G903.
+- **NZXT Family Handlers (`driver-nzxt`):** Added protocol-family dispatch covering 2024+ Kraken Elite/Plus (`0x26 0x14` 512B) as well as Kraken Z/X3 and Smart Device V2 / RGB & Fan Controller families (`0x22` 64B Hue2 direct).
+- **Colorful Motherboard PID Expansion (`driver-colorful`):** Expanded `2F4C:*` motherboard ARGB discovery (`0x1000..=0x1003`) alongside universal PCI Subsys `0x7377` iGame GPU control.
+- **Anonymized Diagnostic Export (`rgb4all diag --export`):** Exports a zero-PII `rgb4all-diag.json` report (VID/PID, UsagePage, report lengths, and discovered controllers only) for crowdsourced hardware support issues.
+- **Documentation:** Updated resource footprint table to `GB` scale, added 5th/6th vendor app note, and added a crowdsourced hardware contribution guide.
+
 ## [v0.1.2] - 2026-12-19
 
 ### Fixes & Improvements

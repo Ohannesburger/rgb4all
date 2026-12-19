@@ -134,18 +134,27 @@ pub fn discover(hid_devices: &[HidDeviceInfo], cfg: &ColorfulDriverConfig) -> Ve
     // 1. Motherboard USB HID controller (2F4C:1000, UsagePage 0xFF01 = real COLORFUL controller; 0xFF00 is decoy)
     let mut mb_candidates: Vec<&HidDeviceInfo> = hid_devices
         .iter()
-        .filter(|d| d.vid == COLORFUL_VID && d.pid == COLORFUL_MB_PID && d.usage_page >= 0xFF00)
+        .filter(|d| {
+            d.vid == COLORFUL_VID
+                && matches!(d.pid, COLORFUL_MB_PID | 0x1001 | 0x1002 | 0x1003)
+                && d.usage_page >= 0xFF00
+        })
         .collect();
     mb_candidates.sort_by_key(|d| (d.usage_page != 0xFF01, std::cmp::Reverse(d.output_report_len)));
 
     if let Some(info) = mb_candidates.first() {
+        let mb_name = info
+            .product_string
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "Colorful BATTLE-AX Z790M-PLUS D5 (ARGB)".to_string());
         match HidDevice::open((*info).clone()) {
             Ok(hid) => {
                 out.push(Box::new(ColorfulMotherboardDevice {
                     id: "colorful-z790m-argb".to_string(),
                     info: DeviceInfo {
                         id: "colorful-z790m-argb".to_string(),
-                        name: "Colorful BATTLE-AX Z790M-PLUS D5 (ARGB)".to_string(),
+                        name: mb_name,
                         brand: DeviceBrand::Colorful,
                         kind: DeviceKind::Motherboard,
                         zones: vec![ZoneInfo {
@@ -155,14 +164,14 @@ pub fn discover(hid_devices: &[HidDeviceInfo], cfg: &ColorfulDriverConfig) -> Ve
                         }],
                         connected: true,
                         note: Some(format!(
-                            "USB HID 2F4C:1000 UP=0x{:04X} (out={}B, keepalive)",
-                            info.usage_page, info.output_report_len
+                            "USB HID {:04X}:{:04X} UP=0x{:04X} (out={}B, keepalive)",
+                            info.vid, info.pid, info.usage_page, info.output_report_len
                         )),
                     },
                     hid,
                 }));
             }
-            Err(e) => tracing::warn!("Could not open Colorful 2F4C:1000: {}", e),
+            Err(e) => tracing::warn!("Could not open Colorful {:04X}:{:04X}: {}", info.vid, info.pid, e),
         }
     }
 

@@ -144,7 +144,7 @@ async function api(path, method = 'GET', body = null) {
 
 let stateCache = null;
 let latestUpdateTag = null;
-const CURRENT_VERSION = 'v0.1.2';
+const CURRENT_VERSION = 'v0.1.3';
 
 function normVer(v) {
   return String(v || '').trim().replace(/^v/i, '');

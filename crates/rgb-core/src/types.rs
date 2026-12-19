@@ -130,6 +130,7 @@ pub enum DeviceKind {
     Motherboard,
     Gpu,
     Memory,
+    Other,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

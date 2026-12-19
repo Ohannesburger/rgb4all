@@ -16,6 +16,7 @@ const HIDPP_LONG_REPORT_ID: u8 = 0x11;
 const HIDPP_LONG_LEN: usize = 20;
 const HIDPP_TIMEOUT_MS: u32 = 450;
 
+const FEAT_DEVICE_NAME: u16 = 0x0005;
 const FEAT_WIRELESS_STATUS: u16 = 0x1D4B;
 const FEAT_G915_4522: u16 = 0x4522;
 const FEAT_BRIGHTNESS_CONTROL: u16 = 0x8040;
@@ -183,6 +184,24 @@ impl LogitechDevice {
         } else {
             Ok(None)
         }
+    }
+
+    fn query_device_name(&mut self) -> Option<String> {
+        let idx = self.query_feature_index(FEAT_DEVICE_NAME, 250).ok().flatten()?;
+        let len_resp = self.hidpp_tx_timeout(idx, 0x00, &[], 250).ok()?;
+        let total_len = len_resp[4] as usize;
+        if total_len == 0 || total_len > 64 {
+            return None;
+        }
+        let mut name_bytes = Vec::with_capacity(total_len);
+        while name_bytes.len() < total_len {
+            let offset = name_bytes.len() as u8;
+            let chunk = self.hidpp_tx_timeout(idx, 0x10, &[offset], 250).ok()?;
+            let avail = (total_len - name_bytes.len()).min(16);
+            name_bytes.extend_from_slice(&chunk[4..4 + avail]);
+        }
+        let s = String::from_utf8_lossy(&name_bytes).trim_matches('\0').trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
     }
 
     fn init_features(&mut self) {
@@ -497,45 +516,63 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     let mut out: Vec<rgb_core::BoxedDevice> = Vec::new();
     let mut seen_ids = HashSet::new();
 
-    // Select UsagePage 0xFF00, Usage 0x0002 (20-byte Long HID++ 0x11)
-    // Prefer wired USB PIDs over wireless receivers when charging cable is connected.
+    // Select UsagePage 0xFF00, Usage 0x0002 (20-byte Long HID++ 0x11) across ALL Logitech devices.
+    // Prefer wired USB PIDs over wireless receivers when a charging cable is connected.
     let mut candidates: Vec<&HidDeviceInfo> = hid_devices
         .iter()
         .filter(|d| {
             d.vid == LOGITECH_VID
                 && d.usage_page == HIDPP_USAGE_PAGE
                 && d.output_report_len == HIDPP_LONG_LEN as u16
-                && matches!(
-                    d.pid,
-                    PID_G903 | PID_G903_WIRED | PID_G915_TKL | PID_G915_TKL_WIRED
-                )
         })
         .collect();
 
     candidates.sort_by_key(|d| {
+        let is_known = matches!(
+            d.pid,
+            PID_G903 | PID_G903_WIRED | PID_G915_TKL | PID_G915_TKL_WIRED
+        );
         let is_wireless = matches!(d.pid, PID_G903 | PID_G915_TKL);
-        (d.usage != HIDPP_LONG_USAGE, is_wireless)
+        (!is_known, d.usage != HIDPP_LONG_USAGE, is_wireless, d.pid)
     });
 
     for info in candidates {
-        let (id, name, kind, leds, is_g915, dev_idx) = match info.pid {
-            PID_G915_TKL_WIRED => ("logitech-g915-tkl", "Logitech G915 TKL", DeviceKind::Keyboard, 95, true, 0xFF),
-            PID_G915_TKL => ("logitech-g915-tkl", "Logitech G915 TKL", DeviceKind::Keyboard, 95, true, 0x01),
-            PID_G903_WIRED => ("logitech-g903", "Logitech G903 Lightspeed", DeviceKind::Mouse, 2, false, 0xFF),
-            PID_G903 => ("logitech-g903", "Logitech G903 Lightspeed", DeviceKind::Mouse, 2, false, 0x01),
-            _ => continue,
+        let known = match info.pid {
+            PID_G915_TKL_WIRED => Some(("logitech-g915-tkl".to_string(), "Logitech G915 TKL".to_string(), DeviceKind::Keyboard, 95, true, 0xFF)),
+            PID_G915_TKL => Some(("logitech-g915-tkl".to_string(), "Logitech G915 TKL".to_string(), DeviceKind::Keyboard, 95, true, 0x01)),
+            PID_G903_WIRED => Some(("logitech-g903".to_string(), "Logitech G903 Lightspeed".to_string(), DeviceKind::Mouse, 2, false, 0xFF)),
+            PID_G903 => Some(("logitech-g903".to_string(), "Logitech G903 Lightspeed".to_string(), DeviceKind::Mouse, 2, false, 0x01)),
+            _ => None,
         };
-        if !seen_ids.insert(id) {
+
+        let (id, name, kind, leds, is_g915, dev_idx, is_generic) = match known {
+            Some((id, name, kind, leds, is_g915, dev_idx)) => {
+                (id, name, kind, leds, is_g915, dev_idx, false)
+            }
+            None => (
+                format!("logitech-{:04x}", info.pid),
+                info.product_string
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| format!("Logitech RGB (0x{:04X})", info.pid)),
+                DeviceKind::Other,
+                4,
+                false,
+                0x01,
+                true,
+            ),
+        };
+        if !seen_ids.insert(id.clone()) {
             continue;
         }
 
         match HidDevice::open(info.clone()) {
             Ok(hid) => {
                 let mut dev = LogitechDevice {
-                    id: id.to_string(),
+                    id: id.clone(),
                     info: DeviceInfo {
-                        id: id.to_string(),
-                        name: name.to_string(),
+                        id,
+                        name,
                         brand: DeviceBrand::Logitech,
                         kind,
                         zones: vec![ZoneInfo {
@@ -545,8 +582,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                         }],
                         connected: true,
                         note: Some(format!(
-                            "HID++ 2.0 UP=0x{:04X} U=0x{:04X} (20B, dev=0x{:02X})",
-                            info.usage_page, info.usage, dev_idx
+                            "HID++ 2.0 {:04X}:{:04X} UP=0x{:04X} U=0x{:04X} (20B, dev=0x{:02X})",
+                            info.vid, info.pid, info.usage_page, info.usage, dev_idx
                         )),
                     },
                     is_g915,
@@ -567,7 +604,36 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     last_idle_poll: Instant::now(),
                     tx_err_count: 0,
                 };
-                dev.init_features();
+                if is_generic {
+                    // For unknown Logitech PIDs, probe wired (0xFF) then wireless slot 1 (0x01)
+                    // and accept ONLY devices that genuinely advertise HID++ 0x8071 or 0x8070.
+                    let mut matched = false;
+                    for probe_idx in [0xFFu8, 0x01u8] {
+                        dev.dev_idx = probe_idx;
+                        dev.last_wake_fail = None;
+                        dev.init_features();
+                        if dev.rgb_feature_idx.is_some() {
+                            matched = true;
+                            if let Some(real_name) = dev.query_device_name() {
+                                dev.info.name = format!("Logitech {}", real_name);
+                            }
+                            dev.info.note = Some(format!(
+                                "HID++ 2.0 {:04X}:{:04X} feat=0x{:04X} (auto, dev=0x{:02X})",
+                                info.vid, info.pid, dev.rgb_feature_id, probe_idx
+                            ));
+                            break;
+                        }
+                    }
+                    if !matched {
+                        tracing::debug!(
+                            "Skipping Logitech {:04X}:{:04X} (no HID++ RGB feature 0x8070/0x8071)",
+                            info.vid, info.pid
+                        );
+                        continue;
+                    }
+                } else {
+                    dev.init_features();
+                }
                 out.push(Box::new(dev));
             }
             Err(e) => {
