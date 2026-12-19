@@ -39,6 +39,14 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 
 ---
 
+## Vizyon: Masaüstünden Odaya ve Tüm Eve
+
+**`rgb4all`** ile temel hedefim, **masaüstü ve dizüstü (laptop) bilgisayarlarda** kullanılan farklı markalara ait RGB donanımların **mümkün olan en düşük kaynak tüketimiyle** (sıfır bloatware, sıfır telemetri) tam bir ahenk içinde çalışmasını sağlamaktır.
+
+Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve yaymak yer alıyor: PC aydınlatmasını **Nanoleaf**, **Philips Hue**, **Govee** gibi farklı üreticilerin akıllı ışık ekosistemleriyle olabildiğince basit bir arayüzde buluşturup tek tıkla ve otomasyonlarla yönetebilmek.
+
+---
+
 ## Neler Yapabilirsiniz? (`v0.1`)
 
 - **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR5 RAM aydınlatmasını tek tıkla senkron veya cihaz bazlı yönetin.

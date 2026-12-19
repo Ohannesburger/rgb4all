@@ -39,6 +39,14 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 
 ---
 
+## Vision: From Desk to Whole Home
+
+My long-term goal with **`rgb4all`** is to keep multi-brand RGB hardware on **desktop and laptop PCs** working in harmony using the **lowest possible system resources** — zero bloatware, zero telemetry.
+
+Beyond the PC itself, the vision extends to the **entire room and home via Home Assistant**: connecting PC peripherals, cases, and smart-home lighting ecosystems such as **Nanoleaf**, **Philips Hue**, **Govee**, and more into one simple, effortless, automated lighting experience.
+
+---
+
 ## What you can do (`v0.1`)
 
 - **One panel for multiple brands** — Control keyboard, mouse, AIO cooler, motherboard/case ARGB fans, GPU, and DDR5 memory simultaneously or individually.
