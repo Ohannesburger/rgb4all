@@ -178,7 +178,7 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  document.getElementById('hero-shot').src = lang === 'tr' ? 'assets/hero-v0.2-tr.png' : 'assets/hero-v0.2-en.png';
+  document.getElementById('hero-shot').src = lang === 'tr' ? 'assets/hero-v0.2-tr.png?v=0.2.1' : 'assets/hero-v0.2-en.png?v=0.2.1';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];
@@ -231,9 +231,16 @@ function rgbCss(c, a = 1) {
 function initSiteRig() {
   const stage = document.getElementById('site-rig-stage');
   if (!stage || !window.Two) return;
-  const W = Math.max(320, stage.clientWidth || 780);
+  const W = 540;
   const H = 290;
-  const two = new window.Two({ type: window.Two.Types.canvas, width: W, height: H, autostart: true }).appendTo(stage);
+  const two = new window.Two({ type: window.Two.Types.svg, width: W, height: H, autostart: true }).appendTo(stage);
+  const svg = stage.querySelector('svg');
+  if (svg) {
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.style.width = '100%';
+    svg.style.height = '100%';
+  }
 
   const smooth = typeof window.Ola === 'function'
     ? window.Ola({ r: 0, g: 180, b: 255, a: 1 }, 360)
