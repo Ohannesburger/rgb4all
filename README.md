@@ -30,7 +30,7 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 <sub><code>rgb4all v0.5.2</code> — 5.2s looping showcase featuring the native Rust Windows UI (<code>rgb4all-ui.exe</code>) controlling Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
 
 <p align="center"><img src="docs/promo-preview-strip.jpg" width="920" alt="rgb4all v0.5.2 preview strip: Intro, Native Windows UI, GIT it on GitHub"><br>
-<sub>Snapshot strip: <b>Intro</b> · <b>Native Windows UI (<code>rgb4all-ui.exe</code>)</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="docs/hero-v0.5-en.png">View Web UI Screenshot (EN)</a></sub></p>
+<sub>Snapshot strip: <b>Intro</b> · <b>Native Windows UI (<code>rgb4all-ui.exe</code>)</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="docs/hero-v0.5.2-en.png">View Web UI Screenshot (EN)</a></sub></p>
 
 ---
 
@@ -247,7 +247,7 @@ cargo build --release
 - **`v0.5.0` *(Native Windows UI)*:** Dedicated lightweight native Rust desktop application (`crates/rgb-ui` → `rgb4all-ui.exe`, `~6.04 MB`, built on `eframe` / `egui` — zero Electron/WebView2) paired with the daemon's `:7878` REST API, featuring glassmorphism theme, interactive `Painter` rig preview, TR/EN switching, DXGI `ScreenAmbience`, Smart Automation toggles, Process History, offline daemon launcher, integrated Update Checker, **Native GUI Setup & Uninstaller (`--setup` / `--uninstall`)**, and synchronized **`preferred_ui` tray interface toggle** (`Use Windows UI` / `Use Web UI`).
 - **`v0.5.1` *(Security & Robustness)*:** Loopback-by-default (`lan_enabled = false`), CSP/`nosniff`/`X-Frame-Options` headers, `constant_time_eq` token auth, updater `https` host allowlist + `50 MB` zip-bomb cap, poison-safe `lock_unpoisoned()` mutexes, `safeHex()`/`escapeHtml()` XSS hardening, and `http(s)`-only URL opening.
 - **`v0.5.2` *(Compactness & Refactor — Current)*:** Extracted shared **`crates/rgb-smbus`** (ProgramFiles-first `PawnIOLib.dll` lookup; `-650+` duplicate lines across `driver-corsair` & `driver-amd`) and reduced `rgb-ui` idle repaint to `1000 ms`.
-- **Onwards from `v0.5.0` *(In Planning)*:** **HA integration with full home support** — MQTT Auto-Discovery, HACS companion, and whole-room/whole-home lighting sync (Nanoleaf, Philips Hue, Govee, and more). REST + WebSocket APIs are already available today.
+- **`v0.6.0` *(Planned)*:** **HA integration with full home support** — MQTT Auto-Discovery, HACS companion, and whole-room/whole-home lighting sync (Nanoleaf, Philips Hue, Govee, and more). REST + WebSocket APIs are already available today.
 
 ---
 

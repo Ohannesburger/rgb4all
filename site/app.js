@@ -43,6 +43,7 @@ const I18N = {
     benchSub: 'Windows 11 Pro x64 üzerinde 6 fiziksel RGB kontrolcünün tamamı aktifken ölçülen gerçek değerler.',
     bVendors: '4 Üretici RGB Yazılımı (Toplam)',
     bWinUi: 'rgb4all v0.5.2 Windows UI (yalnızca pencere açıkken)',
+    bWinUiVal: '~55 – 60 MB RAM (kapalıyken 0 MB)',
     bIdle: 'rgb4all v0.5.2 (Boşta / HW Offload)',
     benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Native Windows UI (rgb4all-ui.exe) kapatıldığında arka planda 0 MB tüketir; 7/24 çalışan arka plan servisi yalnızca ~4.85–7 MB RAM kullanır.',
     hwEyebrow: 'Donanım & Yol Haritası',
@@ -68,7 +69,7 @@ const I18N = {
     rm040: 'Auto Updater (SHA256SUMS.txt + tek tık güncelleme &amp; .bak geri yükleme), DXGI Screen Ambience &amp; Intel/AMD doküman senkronizasyonu',
     rm050: 'Yerel Windows Masaüstü Arayüzü (<code>rgb4all-ui.exe</code>, sıfır Electron/WebView2), grafik Setup/Uninstaller &amp; Tray <code>preferred_ui</code> seçici',
     rm052: 'Güvenlik sertleştirmesi (CSP, loopback varsayılan, zip-bomb &amp; allowlist, poison-safe lock) &amp; ortak <code>rgb-smbus</code> refactor',
-    rmNext: 'Tam ev destekli Home Assistant entegrasyonu (planlamada) — Nanoleaf, Philips Hue, Govee &amp; tüm oda otomasyonu',
+    rmNext: 'Tam ev destekli Home Assistant entegrasyonu (planlandı) — Nanoleaf, Philips Hue, Govee &amp; tüm oda otomasyonu',
     archEyebrow: 'Mimari',
     archTitle: 'Modüler ve Sıfır-Şişkinlik Rust Katmanları',
     aLayer1: 'İstemciler & Otomasyon',
@@ -128,6 +129,7 @@ const I18N = {
     benchSub: 'Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously.',
     bVendors: '4 Vendor RGB Suites (Combined)',
     bWinUi: 'rgb4all v0.5.2 Windows UI (only while window is open)',
+    bWinUiVal: '~55 – 60 MB RAM (0 MB when closed)',
     bIdle: 'rgb4all v0.5.2 (Idle / HW Offload)',
     benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further. The optional native Windows UI (rgb4all-ui.exe) uses 0 MB when closed; the 24/7 background daemon stays at ~4.85–7 MB RAM.',
     hwEyebrow: 'Hardware & Roadmap',
@@ -153,7 +155,7 @@ const I18N = {
     rm040: 'Auto Updater (SHA256SUMS.txt + one-click update &amp; .bak swap), DXGI Screen Ambience &amp; Intel/AMD docs sync',
     rm050: 'Native Windows Desktop UI (<code>rgb4all-ui.exe</code>, zero Electron/WebView2), GUI Setup/Uninstaller &amp; Tray <code>preferred_ui</code> toggle',
     rm052: 'Security hardening (CSP, loopback default, zip-bomb &amp; allowlist, poison-safe locks) &amp; shared <code>rgb-smbus</code> refactor',
-    rmNext: 'HA integration with full home support (in planning) — Nanoleaf, Philips Hue, Govee &amp; whole-room automation',
+    rmNext: 'HA integration with full home support (planned) — Nanoleaf, Philips Hue, Govee &amp; whole-room automation',
     archEyebrow: 'Architecture',
     archTitle: 'Modular, Zero-Bloat Rust Layers',
     aLayer1: 'Clients & Automation',
@@ -188,10 +190,10 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  const shotSrc = lang === 'tr' ? 'assets/hero-v0.5-tr.png?v=0.5.2' : 'assets/hero-v0.5-en.png?v=0.5.2';
+  const shotSrc = lang === 'tr' ? 'assets/hero-v0.5.2-tr.png?v=0.5.2' : 'assets/hero-v0.5.2-en.png?v=0.5.2';
   document.getElementById('hero-shot').src = shotSrc;
   const webLink = document.getElementById('link-web-shot');
-  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.5-tr.png' : 'assets/hero-v0.5-en.png';
+  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.5.2-tr.png' : 'assets/hero-v0.5.2-en.png';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];

@@ -30,7 +30,7 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 <sub><code>rgb4all v0.5.2</code> — 5.2 saniyelik döngülü tanıtım: native Rust Windows UI (<code>rgb4all-ui.exe</code>) ile Logitech, NZXT, Colorful ve Corsair kontrolü.</sub></p>
 
 <p align="center"><img src="promo-preview-strip.jpg" width="920" alt="rgb4all v0.5.2 önizleme şeridi: Giriş, Native Windows UI, GIT it on GitHub"><br>
-<sub>Önizleme şeridi: <b>Giriş</b> · <b>Native Windows UI (<code>rgb4all-ui.exe</code>)</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="hero-v0.5-tr.png">Web UI Ekran Görüntüsü (TR)</a></sub></p>
+<sub>Önizleme şeridi: <b>Giriş</b> · <b>Native Windows UI (<code>rgb4all-ui.exe</code>)</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="hero-v0.5.2-tr.png">Web UI Ekran Görüntüsü (TR)</a></sub></p>
 
 ---
 
@@ -144,7 +144,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.5.0` *(Yerel Windows UI)*:** `eframe`/`egui` tabanlı (sıfır Electron/WebView2) hafif native Rust masaüstü uygulaması (`rgb4all-ui.exe`, `~6.04 MB`), interaktif `Painter` önizleme, TR/EN, grafik arayüzlü Setup/Uninstaller (`--setup` / `--uninstall`) ve Web UI / Windows UI arasında senkronize görev çubuğu seçici (`preferred_ui`).
 - **`v0.5.1` *(Güvenlik & Sağlamlık)*:** Varsayılan loopback (`lan_enabled = false`), CSP/`nosniff`/`X-Frame-Options`, `constant_time_eq` token doğrulama, updater `https` host allowlist + `50 MB` zip-bomb sınırı, poison-safe `lock_unpoisoned()`, `safeHex()`/`escapeHtml()` ve `http(s)` URL doğrulaması.
 - **`v0.5.2` *(Kod Kompaktlığı & Refactor — Güncel)*:** Ortak **`crates/rgb-smbus`** crate'i (ProgramFiles öncelikli `PawnIOLib.dll` yükleme; `driver-corsair` ve `driver-amd` toplam `-650+` satır sadeleşme) ve boşta `1000 ms` `rgb-ui` çizim döngüsü.
-- **`v0.5.0` Sonrası *(Planlamada)*:** **Tam ev destekli Home Assistant entegrasyonu** — MQTT Auto-Discovery, HACS eklentisi ve Nanoleaf / Philips Hue / Govee gibi akıllı ev ışıklarıyla oda/ev geneli senkronizasyon *(mevcut REST + WebSocket API zaten aktiftir)*.
+- **`v0.6.0` *(Planlandı)*:** **Tam ev destekli Home Assistant entegrasyonu** — MQTT Auto-Discovery, HACS eklentisi ve Nanoleaf / Philips Hue / Govee gibi akıllı ev ışıklarıyla oda/ev geneli senkronizasyon *(mevcut REST + WebSocket API zaten aktiftir)*.
 
 ---
 
