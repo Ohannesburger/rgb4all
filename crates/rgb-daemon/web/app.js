@@ -70,7 +70,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Full Red',
     'prof_Tam Beyaz': 'Full White',
     prof_Rainbow: 'Rainbow',
-    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.5.0 Native Desktop UI',
+    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.5.2 Security & Refactor',
     updateAvailable: 'New update available',
     updateNow: 'Update Now',
     updating: 'Updating...',
@@ -151,7 +151,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Tam Kırmızı',
     'prof_Tam Beyaz': 'Tam Beyaz',
     prof_Rainbow: 'Gökkuşağı (Rainbow)',
-    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.5.0 Native Masaüstü Arayüzü',
+    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.5.2 Güvenlik & Refactor',
     updateAvailable: 'Yeni güncelleme mevcut',
     updateNow: 'Şimdi Güncelle',
     updating: 'Güncelleniyor...',
@@ -165,7 +165,7 @@ const I18N = {
   },
 };
 
-const CURRENT_VERSION = 'v0.5.0';
+const CURRENT_VERSION = 'v0.5.2';
 const BUILTIN_PROFILES = new Set(['Work', 'Gaming', 'Cinema', 'AI Load', 'Night', 'Off']);
 
 const urlLang = new URLSearchParams(location.search).get('lang');
@@ -207,6 +207,11 @@ function escapeHtml(s) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function safeHex(s, fallback = '#00B4FF') {
+  const v = String(s ?? '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toUpperCase() : fallback;
 }
 
 function setLang(lang, persistRemote = false) {
@@ -830,24 +835,30 @@ function render(data) {
       ? (effType === 'Rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : curHex)
       : 'rgba(148,163,184,0.22)';
 
+    const safeCurHex = safeHex(curHex, '#000000');
+    const safePickerHex = safeHex(pickerHex, '#00B4FF');
+    const safeAccentBg = d.state.enabled && data.master_power && effType !== 'Off'
+      ? (effType === 'Rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : safeCurHex)
+      : 'rgba(148,163,184,0.22)';
+
     card.innerHTML = `
-      <div class="dev-accent-bar" style="background:${accentBg}"></div>
+      <div class="dev-accent-bar" style="background:${safeAccentBg}"></div>
       <div class="dev-head">
         <div>
           <div class="dev-title">
-            <span class="swatch" style="background:${curHex};box-shadow:0 0 9px ${curHex}99"></span>
+            <span class="swatch" style="background:${safeCurHex};box-shadow:0 0 9px ${safeCurHex}99"></span>
             <span>${escapeHtml(d.info.name)}</span>
           </div>
           <div class="dev-note">${escapeHtml(d.info.note || '')}</div>
         </div>
         <div class="dev-badges">
-          ${d.offloaded ? `<span class="badge badge-offload">${t('hwOffloadBadge')}</span>` : ''}
-          <span class="badge badge-zone">${zoneCount} ${t('zones')}</span>
-          <span class="badge">${d.info.brand}</span>
+          ${d.offloaded ? `<span class="badge badge-offload">${escapeHtml(t('hwOffloadBadge'))}</span>` : ''}
+          <span class="badge badge-zone">${escapeHtml(zoneCount)} ${escapeHtml(t('zones'))}</span>
+          <span class="badge">${escapeHtml(d.info.brand)}</span>
         </div>
       </div>
       <div class="dev-controls">
-        <input type="color" class="dev-color" value="${pickerHex}" />
+        <input type="color" class="dev-color" value="${safePickerHex}" />
         <select class="dev-eff">
           <option value="Static" ${effType === 'Static' ? 'selected' : ''}>${t('eff_Static')}</option>
           <option value="Breathing" ${effType === 'Breathing' ? 'selected' : ''}>${t('eff_Breathing')}</option>

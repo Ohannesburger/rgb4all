@@ -9,7 +9,7 @@ fn main() {
             res.set("ProductName", "rgb4all");
             res.set(
                 "FileDescription",
-                "rgb4all v0.5.0 - Native Multi-Vendor RGB Desktop Controller",
+                "rgb4all v0.5.2 - Native Multi-Vendor RGB Desktop Controller",
             );
             res.set("CompanyName", "Berkan Ozkan");
             res.set(
@@ -17,8 +17,8 @@ fn main() {
                 "Copyright (C) 2026 Berkan Ozkan (berkanozkan@ymail.com)",
             );
             res.set("OriginalFilename", "rgb4all-ui.exe");
-            res.set("ProductVersion", "0.5.0");
-            res.set("FileVersion", "0.5.0");
+            res.set("ProductVersion", "0.5.2");
+            res.set("FileVersion", "0.5.2");
             if let Err(e) = res.compile() {
                 println!("cargo:warning=winresource icon embed warning: {e}");
             }

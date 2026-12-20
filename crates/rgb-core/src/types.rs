@@ -294,7 +294,7 @@ pub struct ServerConfig {
     pub fps: u32,
     #[serde(default = "default_lhm_url")]
     pub lhm_url: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub lan_enabled: bool,
     #[serde(default)]
     pub api_token: Option<String>,
@@ -338,7 +338,7 @@ impl Default for ServerConfig {
             bind: default_bind(),
             fps: default_fps(),
             lhm_url: default_lhm_url(),
-            lan_enabled: true,
+            lan_enabled: false,
             api_token: None,
         }
     }
@@ -653,8 +653,9 @@ mod tests {
     #[test]
     fn server_effective_bind_respects_lan_flag() {
         let mut s = ServerConfig::default();
-        assert_eq!(s.effective_bind(), "0.0.0.0:7878");
-        s.lan_enabled = false;
+        assert!(!s.lan_enabled);
         assert_eq!(s.effective_bind(), "127.0.0.1:7878");
+        s.lan_enabled = true;
+        assert_eq!(s.effective_bind(), "0.0.0.0:7878");
     }
 }

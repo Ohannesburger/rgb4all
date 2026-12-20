@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.5.0-00b4ff" alt="Sürüm v0.5.0">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.5.2-00b4ff" alt="Sürüm v0.5.2">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -138,7 +138,9 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.2.0` *(UI & Akıllı Otomasyon)*:** Ortak glassmorphism **Web UI & `rgb4all.com`** — yerel gömülü **`ola`**, **`motion`** ve **`two.js`** (canlı kasa/ekipman önizleme sahnesi) — **İşlem Geçmişi (Son 5)**, **Force Device Refresh**, marka filtreleri, cihaz bazlı parlaklık, profil oluşturma/silme + JSON `Export/Import`, kalıcı `TR/EN` dil tercihi, üretici yazılımı çakışma uyarısı, **Otomatik Süreç Geçişi**, **Global Kısayollar** ve **Kilit / Uyku (`Win+L`) Karartma** (varsayılan **KAPALI**, kapalıyken 0 ek thread), opsiyonel **LAN / API token**, GitHub ikonu ve pasif SemVer Update Checker.
 - **`v0.3.0` *(Auto Setup & Donanım İçi Efektler)*:** **Donanım İçi Efekt Yükleme** (`RgbDevice::offload_effect`, Logitech `0x8071` Breathing/Rainbow çip yükleme = %0 RF/CPU), **`rgb4all setup`** CLI + interaktif sihirbaz (`--install`, `--uninstall`, `--startup-on`, `--fix-conflicts`, `packaging/setup.ps1`), **`winget` manifesti** (`packaging/winget/`) ve **v2 `diag --export`**.
 - **`v0.4.0` *(Auto Updater & Ekran Ambiyansı)*:** **DXGI Desktop Duplication** `ScreenAmbience` efekti (ve 32×18 Win32 GDI fallback), **`rgb4all update --check/--apply`** + Web UI tek tık **Şimdi Güncelle** (`SHA256SUMS.txt` doğrulamalı `.bak` değişimi + temiz yeniden başlatma), Intel + AMD SMBus birlikteliği ve tam doküman/site senkronizasyonu.
-- **`v0.5.0` *(Yerel Windows UI — Güncel)*:** `eframe`/`egui` tabanlı (sıfır Electron/WebView2) hafif native Rust masaüstü uygulaması (`rgb4all-ui.exe`, `~6.04 MB`), interaktif `Painter` önizleme, TR/EN, grafik arayüzlü Setup/Uninstaller (`--setup` / `--uninstall`) ve Web UI / Windows UI arasında senkronize görev çubuğu seçici (`preferred_ui`).
+- **`v0.5.0` *(Yerel Windows UI)*:** `eframe`/`egui` tabanlı (sıfır Electron/WebView2) hafif native Rust masaüstü uygulaması (`rgb4all-ui.exe`, `~6.04 MB`), interaktif `Painter` önizleme, TR/EN, grafik arayüzlü Setup/Uninstaller (`--setup` / `--uninstall`) ve Web UI / Windows UI arasında senkronize görev çubuğu seçici (`preferred_ui`).
+- **`v0.5.1` *(Güvenlik & Sağlamlık)*:** Varsayılan loopback (`lan_enabled = false`), CSP/`nosniff`/`X-Frame-Options`, `constant_time_eq` token doğrulama, updater `https` host allowlist + `50 MB` zip-bomb sınırı, poison-safe `lock_unpoisoned()`, `safeHex()`/`escapeHtml()` ve `http(s)` URL doğrulaması.
+- **`v0.5.2` *(Kod Kompaktlığı & Refactor — Güncel)*:** Ortak **`crates/rgb-smbus`** crate'i (ProgramFiles öncelikli `PawnIOLib.dll` yükleme; `driver-corsair` ve `driver-amd` toplam `-650+` satır sadeleşme) ve boşta `1000 ms` `rgb-ui` çizim döngüsü.
 - **`v0.5.0` Sonrası *(Planlamada)*:** **Tam ev destekli Home Assistant entegrasyonu** — MQTT Auto-Discovery, HACS eklentisi ve Nanoleaf / Philips Hue / Govee gibi akıllı ev ışıklarıyla oda/ev geneli senkronizasyon *(mevcut REST + WebSocket API zaten aktiftir)*.
 
 ---

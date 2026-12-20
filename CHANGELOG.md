@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.5.2] - 2026-12-20
+
+### Compactness, Shared SMBus Crate & Performance
+- **Shared `crates/rgb-smbus` Crate:** Extracted the duplicated `PawnIoSmbus`, CRC-8, 32-byte color packet builder, SMBus block-write packer, and `0x90`/`0xA0` word-write encoder out of `driver-corsair` and `driver-amd` into a single tested crate. `driver-corsair` shrank from `405` → `98` lines and `driver-amd` from `546` → `126` lines.
+- **DLL Hijacking Mitigation:** `rgb-smbus::find_pawnio_dll()` now checks `%ProgramFiles%\PawnIO\PawnIOLib.dll` **before** exe-local directories when running elevated as Administrator.
+- **UI Idle Repaint Optimization:** Reduced `rgb-ui` idle repaint polling from `250 ms` to `1000 ms` when no animations are active. *(Note: narrowing `tokio` `full` features deferred until `Cargo.lock` can be regenerated on Windows.)*
+
+## [v0.5.1] - 2026-12-20
+
+### Security & Robustness Hardening
+- **Safe Network Default:** Changed default `server.lan_enabled` to `false` (binds `127.0.0.1:7878` unless explicitly opted into LAN access in `config.toml`).
+- **HTTP Security Headers & Constant-Time Auth:** Added `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and strict offline `Content-Security-Policy`; replaced plain token comparison with `constant_time_eq` and restricted `?token=` query auth strictly to `/ws` and `/api/profiles/export`.
+- **Profile Body Limits & Validation:** Added `DefaultBodyLimit::max(512 KB)` on `/api/profiles` POST and `/api/profiles/import`, plus profile name length (`1..=64`) and import count (`<=64`) validation.
+- **Hardened Auto Updater (`updater.rs`):** Added `https://` + GitHub host allowlist (`github.com`, `api.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`), `50 MB` zip/exe extraction cap against zip bombs, and shared `OnceLock<reqwest::Client>`.
+- **Poison-Safe Locks & XSS/URL Guards:** Replaced all 61 `.lock().unwrap()` calls in `RgbEngine` with `lock_unpoisoned()`, added `safeHex()` + `escapeHtml()` hardening in `web/app.js`, and restricted `open_external_url()` to `http://`/`https://`.
+
 ## [v0.5.0] - 2026-12-20
 
 ### Native Windows Desktop UI (`crates/rgb-ui` / `rgb4all-ui.exe`)

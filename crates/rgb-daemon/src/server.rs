@@ -2,9 +2,9 @@ use crate::automation::{detect_vendor_conflicts, AutomationManager};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Path, Request, State,
+        DefaultBodyLimit, Path, Request, State,
     },
-    http::{header, StatusCode},
+    http::{header, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{Html, IntoResponse, Response},
     routing::{delete, get, post},
@@ -97,6 +97,48 @@ enum ImportProfilesReq {
     Wrapped { profiles: Vec<Profile> },
 }
 
+const MAX_PROFILES_COUNT: usize = 64;
+const MAX_PROFILE_NAME_LEN: usize = 64;
+const MAX_PROFILE_BODY_BYTES: usize = 512 * 1024;
+
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let mut diff = ab.len() ^ bb.len();
+    let max_len = ab.len().max(bb.len());
+    for i in 0..max_len {
+        let x = ab.get(i).copied().unwrap_or(0);
+        let y = bb.get(i).copied().unwrap_or(0);
+        diff |= (x ^ y) as usize;
+    }
+    diff == 0
+}
+
+fn query_token_allowed_path(path: &str) -> bool {
+    path == "/ws" || path == "/api/profiles/export"
+}
+
+async fn security_headers_middleware(req: Request, next: Next) -> Response {
+    let mut resp = next.run(req).await;
+    let headers = resp.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'",
+        ),
+    );
+    resp
+}
+
 async fn auth_middleware(State(st): State<AppState>, req: Request, next: Next) -> Response {
     let Some(ref expected) = st.api_token else {
         return next.run(req).await;
@@ -115,21 +157,26 @@ async fn auth_middleware(State(st): State<AppState>, req: Request, next: Next) -
         .and_then(|v| v.to_str().ok())
         .map(str::trim);
 
-    let query_tok = req.uri().query().and_then(|q| {
-        q.split('&').find_map(|pair| {
-            let (k, v) = pair.split_once('=')?;
-            if k == "token" {
-                Some(v)
-            } else {
-                None
-            }
+    let query_tok = if query_token_allowed_path(req.uri().path()) {
+        req.uri().query().and_then(|q| {
+            q.split('&').find_map(|pair| {
+                let (k, v) = pair.split_once('=')?;
+                if k == "token" {
+                    Some(v)
+                } else {
+                    None
+                }
+            })
         })
-    });
+    } else {
+        None
+    };
 
-    if bearer == Some(expected.as_str())
-        || header_tok == Some(expected.as_str())
-        || query_tok == Some(expected.as_str())
-    {
+    let ok = bearer.is_some_and(|t| constant_time_eq(t, expected))
+        || header_tok.is_some_and(|t| constant_time_eq(t, expected))
+        || query_tok.is_some_and(|t| constant_time_eq(t, expected));
+
+    if ok {
         next.run(req).await
     } else {
         (
@@ -141,6 +188,11 @@ async fn auth_middleware(State(st): State<AppState>, req: Request, next: Next) -
 }
 
 pub fn build_router(state: AppState) -> Router {
+    let profile_mut = Router::new()
+        .route("/api/profiles", post(post_upsert_profile))
+        .route("/api/profiles/import", post(post_import_profiles))
+        .layer(DefaultBodyLimit::max(MAX_PROFILE_BODY_BYTES));
+
     let protected = Router::new()
         .route("/api/status", get(get_status))
         .route("/api/devices", get(get_devices))
@@ -150,14 +202,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/all/effect", post(post_all_effect))
         .route("/api/devices/:id/state", post(post_device_state))
         .route("/api/automation", post(post_automation))
-        .route("/api/profiles", get(get_profiles).post(post_upsert_profile))
+        .route("/api/profiles", get(get_profiles))
         .route("/api/profiles/export", get(get_export_profiles))
-        .route("/api/profiles/import", post(post_import_profiles))
         .route("/api/profiles/:name", delete(delete_profile))
         .route("/api/profiles/:name/apply", post(post_apply_profile))
         .route("/api/update/check", get(get_update_check))
         .route("/api/update/apply", post(post_update_apply))
         .route("/ws", get(ws_handler))
+        .merge(profile_mut)
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     Router::new()
@@ -171,6 +223,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/logo-icon.png", get(get_logo_icon))
         .route("/logo-full.png", get(get_logo_full))
         .merge(protected)
+        .layer(middleware::from_fn(security_headers_middleware))
         .with_state(state)
 }
 
@@ -375,10 +428,17 @@ async fn post_import_profiles(
     State(st): State<AppState>,
     Json(req): Json<ImportProfilesReq>,
 ) -> Json<StatusResponse> {
-    let list = match req {
+    let list: Vec<Profile> = match req {
         ImportProfilesReq::List(v) => v,
         ImportProfilesReq::Wrapped { profiles } => profiles,
-    };
+    }
+    .into_iter()
+    .filter(|p| {
+        let len = p.name.trim().chars().count();
+        (1..=MAX_PROFILE_NAME_LEN).contains(&len)
+    })
+    .take(MAX_PROFILES_COUNT)
+    .collect();
     if st.engine.import_profiles(list) > 0 {
         let _ = st.engine.save_config(&st.config_path);
     }
@@ -388,10 +448,14 @@ async fn post_import_profiles(
 async fn post_upsert_profile(
     State(st): State<AppState>,
     Json(profile): Json<Profile>,
-) -> Json<Vec<Profile>> {
+) -> Result<Json<Vec<Profile>>, StatusCode> {
+    let name_len = profile.name.trim().chars().count();
+    if !(1..=MAX_PROFILE_NAME_LEN).contains(&name_len) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
     st.engine.upsert_profile(profile);
     let _ = st.engine.save_config(&st.config_path);
-    Json(st.engine.profiles())
+    Ok(Json(st.engine.profiles()))
 }
 
 async fn delete_profile(
@@ -512,5 +576,27 @@ async fn handle_ws(mut socket: WebSocket, st: AppState) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constant_time_eq_handles_lengths_and_content() {
+        assert!(constant_time_eq("secret-token-123", "secret-token-123"));
+        assert!(!constant_time_eq("secret-token-123", "secret-token-124"));
+        assert!(!constant_time_eq("short", "much-longer-token"));
+        assert!(constant_time_eq("", ""));
+    }
+
+    #[test]
+    fn query_token_restricted_to_ws_and_export() {
+        assert!(query_token_allowed_path("/ws"));
+        assert!(query_token_allowed_path("/api/profiles/export"));
+        assert!(!query_token_allowed_path("/api/update/apply"));
+        assert!(!query_token_allowed_path("/api/all/effect"));
+        assert!(!query_token_allowed_path("/api/status"));
     }
 }

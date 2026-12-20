@@ -7,11 +7,16 @@ use crate::types::{
 };
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{broadcast, Notify};
 
 const MAX_HISTORY_ENTRIES: usize = 20;
+
+#[inline]
+fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(tag = "event", content = "data")]
@@ -185,7 +190,7 @@ impl RgbEngine {
         message_en: impl Into<String>,
         message_tr: impl Into<String>,
     ) {
-        let mut hist = self.history.lock().unwrap();
+        let mut hist = lock_unpoisoned(&self.history);
         hist.push_front(HistoryEntry {
             ts: now_iso_utc(),
             message_en: message_en.into(),
@@ -198,49 +203,49 @@ impl RgbEngine {
     }
 
     pub fn recent_history(&self, limit: usize) -> Vec<HistoryEntry> {
-        let hist = self.history.lock().unwrap();
+        let hist = lock_unpoisoned(&self.history);
         hist.iter().take(limit).cloned().collect()
     }
 
     pub fn conflicts(&self) -> Vec<String> {
-        self.conflicts.lock().unwrap().clone()
+        lock_unpoisoned(&self.conflicts).clone()
     }
 
     pub fn set_conflicts(&self, list: Vec<String>) {
-        *self.conflicts.lock().unwrap() = list;
+        *lock_unpoisoned(&self.conflicts) = list;
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
     }
 
     pub fn process_auto_switch_enabled(&self) -> bool {
-        *self.process_auto_switch_enabled.lock().unwrap()
+        *lock_unpoisoned(&self.process_auto_switch_enabled)
     }
 
     pub fn global_hotkeys_enabled(&self) -> bool {
-        *self.global_hotkeys_enabled.lock().unwrap()
+        *lock_unpoisoned(&self.global_hotkeys_enabled)
     }
 
     pub fn lock_screen_blackout_enabled(&self) -> bool {
-        *self.lock_screen_blackout_enabled.lock().unwrap()
+        *lock_unpoisoned(&self.lock_screen_blackout_enabled)
     }
 
     pub fn hardware_offload_enabled(&self) -> bool {
-        *self.hardware_offload_enabled.lock().unwrap()
+        *lock_unpoisoned(&self.hardware_offload_enabled)
     }
 
     pub fn process_rules(&self) -> Vec<ProcessRule> {
-        self.config.lock().unwrap().automation.process_rules.clone()
+        lock_unpoisoned(&self.config).automation.process_rules.clone()
     }
 
     pub fn language(&self) -> Option<String> {
-        self.language.lock().unwrap().clone()
+        lock_unpoisoned(&self.language).clone()
     }
 
     pub fn preferred_ui(&self) -> UiMode {
-        *self.preferred_ui.lock().unwrap()
+        *lock_unpoisoned(&self.preferred_ui)
     }
 
     pub fn set_preferred_ui(&self, mode: UiMode) {
-        let mut g = self.preferred_ui.lock().unwrap();
+        let mut g = lock_unpoisoned(&self.preferred_ui);
         if *g != mode {
             *g = mode;
             drop(g);
@@ -260,7 +265,7 @@ impl RgbEngine {
         let mut changed = false;
         let mut reapply = false;
         if let Some(v) = process_auto_switch {
-            let mut g = self.process_auto_switch_enabled.lock().unwrap();
+            let mut g = lock_unpoisoned(&self.process_auto_switch_enabled);
             if *g != v {
                 *g = v;
                 drop(g);
@@ -281,7 +286,7 @@ impl RgbEngine {
             }
         }
         if let Some(v) = global_hotkeys {
-            let mut g = self.global_hotkeys_enabled.lock().unwrap();
+            let mut g = lock_unpoisoned(&self.global_hotkeys_enabled);
             if *g != v {
                 *g = v;
                 drop(g);
@@ -302,7 +307,7 @@ impl RgbEngine {
             }
         }
         if let Some(v) = lock_blackout {
-            let mut g = self.lock_screen_blackout_enabled.lock().unwrap();
+            let mut g = lock_unpoisoned(&self.lock_screen_blackout_enabled);
             if *g != v {
                 *g = v;
                 drop(g);
@@ -323,7 +328,7 @@ impl RgbEngine {
             }
         }
         if let Some(v) = hardware_offload {
-            let mut g = self.hardware_offload_enabled.lock().unwrap();
+            let mut g = lock_unpoisoned(&self.hardware_offload_enabled);
             if *g != v {
                 *g = v;
                 drop(g);
@@ -347,7 +352,7 @@ impl RgbEngine {
         if let Some(lang) = language {
             let normalized = lang.to_lowercase();
             if normalized == "en" || normalized == "tr" {
-                let mut g = self.language.lock().unwrap();
+                let mut g = lock_unpoisoned(&self.language);
                 if g.as_deref() != Some(normalized.as_str()) {
                     *g = Some(normalized);
                     changed = true;
@@ -365,7 +370,7 @@ impl RgbEngine {
     }
 
     pub fn replace_devices(&self, new_devices: Vec<BoxedDevice>) -> usize {
-        let default_effect = self.config.lock().unwrap().default_effect.clone();
+        let default_effect = lock_unpoisoned(&self.config).default_effect.clone();
         let persisted = self
             .state_path
             .as_ref()
@@ -374,7 +379,7 @@ impl RgbEngine {
 
         let count = new_devices.len();
         {
-            let mut guard = self.devices.lock().unwrap();
+            let mut guard = lock_unpoisoned(&self.devices);
             let prev_states: HashMap<String, DeviceState> = guard
                 .iter()
                 .map(|m| (m.device.id().to_string(), m.state.clone()))
@@ -415,7 +420,7 @@ impl RgbEngine {
     }
 
     pub fn snapshots(&self) -> Vec<DeviceSnapshot> {
-        let guard = self.devices.lock().unwrap();
+        let guard = lock_unpoisoned(&self.devices);
         guard
             .iter()
             .map(|m| DeviceSnapshot {
@@ -428,19 +433,19 @@ impl RgbEngine {
     }
 
     pub fn profiles(&self) -> Vec<Profile> {
-        self.config.lock().unwrap().profiles.clone()
+        lock_unpoisoned(&self.config).profiles.clone()
     }
 
     pub fn active_profile(&self) -> Option<String> {
-        self.active_profile.lock().unwrap().clone()
+        lock_unpoisoned(&self.active_profile).clone()
     }
 
     pub fn master_power(&self) -> bool {
-        *self.master_power.lock().unwrap()
+        *lock_unpoisoned(&self.master_power)
     }
 
     pub fn lhm(&self) -> LhmSnapshot {
-        self.lhm_snapshot.lock().unwrap().clone()
+        lock_unpoisoned(&self.lhm_snapshot).clone()
     }
 
     pub fn set_master_power(&self, on: bool) {
@@ -453,7 +458,7 @@ impl RgbEngine {
         note_en: Option<&str>,
         note_tr: Option<&str>,
     ) {
-        *self.master_power.lock().unwrap() = on;
+        *lock_unpoisoned(&self.master_power) = on;
         self.apply_static_now(true);
         self.persist_state();
         let en = note_en
@@ -477,10 +482,10 @@ impl RgbEngine {
         };
         let bri_suffix = brightness.map(|b| format!(" ({b}%)")).unwrap_or_default();
 
-        *self.master_power.lock().unwrap() = !matches!(effect, Effect::Off);
-        *self.active_profile.lock().unwrap() = None;
+        *lock_unpoisoned(&self.master_power) = !matches!(effect, Effect::Off);
+        *lock_unpoisoned(&self.active_profile) = None;
         {
-            let mut guard = self.devices.lock().unwrap();
+            let mut guard = lock_unpoisoned(&self.devices);
             for m in guard.iter_mut() {
                 m.state.effect = effect.clone();
                 if let Some(b) = brightness {
@@ -511,7 +516,7 @@ impl RgbEngine {
         let bri = state.brightness.min(100);
         let enabled = state.enabled;
         {
-            let mut guard = self.devices.lock().unwrap();
+            let mut guard = lock_unpoisoned(&self.devices);
             for m in guard.iter_mut() {
                 if m.device.id() == device_id {
                     dev_name = Some(m.device.info().name);
@@ -522,7 +527,7 @@ impl RgbEngine {
             }
         }
         if let Some(name) = dev_name {
-            *self.active_profile.lock().unwrap() = None;
+            *lock_unpoisoned(&self.active_profile) = None;
             self.apply_static_now(true);
             self.persist_state();
             if enabled {
@@ -557,7 +562,7 @@ impl RgbEngine {
         src_tr: Option<&str>,
     ) -> bool {
         let profile = {
-            let cfg = self.config.lock().unwrap();
+            let cfg = lock_unpoisoned(&self.config);
             cfg.profiles
                 .iter()
                 .find(|p| p.name.eq_ignore_ascii_case(name))
@@ -567,10 +572,10 @@ impl RgbEngine {
             return false;
         };
 
-        *self.master_power.lock().unwrap() = !matches!(p.effect, Effect::Off);
-        *self.active_profile.lock().unwrap() = Some(p.name.clone());
+        *lock_unpoisoned(&self.master_power) = !matches!(p.effect, Effect::Off);
+        *lock_unpoisoned(&self.active_profile) = Some(p.name.clone());
         {
-            let mut guard = self.devices.lock().unwrap();
+            let mut guard = lock_unpoisoned(&self.devices);
             for m in guard.iter_mut() {
                 if let Some(ov) = p.overrides.get(m.device.id()) {
                     m.state = ov.clone();
@@ -601,16 +606,16 @@ impl RgbEngine {
         let Some(ref path) = self.state_path else {
             return;
         };
-        let master_power = *self.master_power.lock().unwrap();
-        let active_profile = self.active_profile.lock().unwrap().clone();
-        let process_auto_switch_enabled = *self.process_auto_switch_enabled.lock().unwrap();
-        let global_hotkeys_enabled = *self.global_hotkeys_enabled.lock().unwrap();
-        let lock_screen_blackout_enabled = *self.lock_screen_blackout_enabled.lock().unwrap();
-        let hardware_offload = *self.hardware_offload_enabled.lock().unwrap();
-        let language = self.language.lock().unwrap().clone();
-        let preferred_ui = *self.preferred_ui.lock().unwrap();
+        let master_power = *lock_unpoisoned(&self.master_power);
+        let active_profile = lock_unpoisoned(&self.active_profile).clone();
+        let process_auto_switch_enabled = *lock_unpoisoned(&self.process_auto_switch_enabled);
+        let global_hotkeys_enabled = *lock_unpoisoned(&self.global_hotkeys_enabled);
+        let lock_screen_blackout_enabled = *lock_unpoisoned(&self.lock_screen_blackout_enabled);
+        let hardware_offload = *lock_unpoisoned(&self.hardware_offload_enabled);
+        let language = lock_unpoisoned(&self.language).clone();
+        let preferred_ui = *lock_unpoisoned(&self.preferred_ui);
         let devices = {
-            let guard = self.devices.lock().unwrap();
+            let guard = lock_unpoisoned(&self.devices);
             guard
                 .iter()
                 .map(|m| (m.device.id().to_string(), m.state.clone()))
@@ -641,7 +646,7 @@ impl RgbEngine {
     pub fn upsert_profile(&self, profile: Profile) {
         let name = profile.name.clone();
         {
-            let mut cfg = self.config.lock().unwrap();
+            let mut cfg = lock_unpoisoned(&self.config);
             if let Some(existing) = cfg
                 .profiles
                 .iter_mut()
@@ -662,14 +667,14 @@ impl RgbEngine {
 
     pub fn delete_profile(&self, name: &str) -> bool {
         let removed = {
-            let mut cfg = self.config.lock().unwrap();
+            let mut cfg = lock_unpoisoned(&self.config);
             let before = cfg.profiles.len();
             cfg.profiles.retain(|p| !p.name.eq_ignore_ascii_case(name));
             cfg.profiles.len() < before
         };
         if removed {
             {
-                let mut ap = self.active_profile.lock().unwrap();
+                let mut ap = lock_unpoisoned(&self.active_profile);
                 if ap
                     .as_deref()
                     .map(|s| s.eq_ignore_ascii_case(name))
@@ -692,7 +697,7 @@ impl RgbEngine {
     pub fn import_profiles(&self, profiles: Vec<Profile>) -> usize {
         let mut count = 0usize;
         {
-            let mut cfg = self.config.lock().unwrap();
+            let mut cfg = lock_unpoisoned(&self.config);
             for p in profiles {
                 if p.name.trim().is_empty() {
                     continue;
@@ -721,15 +726,15 @@ impl RgbEngine {
     }
 
     pub fn save_config(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        let cfg = self.config.lock().unwrap();
+        let cfg = lock_unpoisoned(&self.config);
         cfg.save(path)
     }
 
     fn apply_static_now(&self, force: bool) {
-        let power = *self.master_power.lock().unwrap();
-        let hw_offload = *self.hardware_offload_enabled.lock().unwrap();
-        let lhm = self.lhm_snapshot.lock().unwrap().clone();
-        let mut guard = self.devices.lock().unwrap();
+        let power = *lock_unpoisoned(&self.master_power);
+        let hw_offload = *lock_unpoisoned(&self.hardware_offload_enabled);
+        let lhm = lock_unpoisoned(&self.lhm_snapshot).clone();
+        let mut guard = lock_unpoisoned(&self.devices);
         for m in guard.iter_mut() {
             if !power || !m.state.enabled || matches!(m.state.effect, Effect::Off) {
                 m.offloaded = false;
@@ -776,9 +781,9 @@ impl RgbEngine {
     }
 
     fn refresh_keepalive_devices(&self) {
-        let power = *self.master_power.lock().unwrap();
-        let lhm = self.lhm_snapshot.lock().unwrap().clone();
-        let mut guard = self.devices.lock().unwrap();
+        let power = *lock_unpoisoned(&self.master_power);
+        let lhm = lock_unpoisoned(&self.lhm_snapshot).clone();
+        let mut guard = lock_unpoisoned(&self.devices);
         for m in guard.iter_mut() {
             if !m.device.needs_keepalive() {
                 if m.device.has_idle_poll() {
@@ -804,7 +809,7 @@ impl RgbEngine {
 
     pub async fn run_loop(self: Arc<Self>) {
         let (fps, lhm_url) = {
-            let cfg = self.config.lock().unwrap();
+            let cfg = lock_unpoisoned(&self.config);
             (cfg.server.fps.clamp(1, 60), cfg.server.lhm_url.clone())
         };
         let frame_dt = Duration::from_secs_f64(1.0 / (fps as f64));
@@ -821,8 +826,8 @@ impl RgbEngine {
 
         loop {
             let (any_animated, needs_temp, needs_ambience, any_keepalive, any_idle_poll) = {
-                let power = *self.master_power.lock().unwrap();
-                let guard = self.devices.lock().unwrap();
+                let power = *lock_unpoisoned(&self.master_power);
+                let guard = lock_unpoisoned(&self.devices);
                 let keepalive = guard.iter().any(|m| m.device.needs_keepalive());
                 let idle_poll = guard.iter().any(|m| m.device.has_idle_poll());
                 if !power {
@@ -871,7 +876,7 @@ impl RgbEngine {
 
             if needs_temp && last_lhm.elapsed() >= Duration::from_secs(2) {
                 if let Some(snap) = poll_lhm(&client, &lhm_url).await {
-                    *self.lhm_snapshot.lock().unwrap() = snap;
+                    *lock_unpoisoned(&self.lhm_snapshot) = snap;
                 }
                 last_lhm = Instant::now();
             }
@@ -887,9 +892,9 @@ impl RgbEngine {
 
             let t = start.elapsed().as_secs_f32();
             let do_keepalive = last_keepalive.elapsed() >= keepalive_dt;
-            let lhm = self.lhm_snapshot.lock().unwrap().clone();
+            let lhm = lock_unpoisoned(&self.lhm_snapshot).clone();
             {
-                let mut guard = self.devices.lock().unwrap();
+                let mut guard = lock_unpoisoned(&self.devices);
                 for m in guard.iter_mut() {
                     if !m.state.enabled || matches!(m.state.effect, Effect::Off) {
                         if do_keepalive && m.device.needs_keepalive() {

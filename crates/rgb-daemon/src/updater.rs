@@ -5,6 +5,28 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 
 pub const GITHUB_LATEST_API: &str = "https://api.github.com/repos/Ohannesburger/rgb4all/releases/latest";
+pub const MAX_RELEASE_BYTES: u64 = 50 * 1024 * 1024;
+const ALLOWED_DOWNLOAD_HOSTS: [&str; 5] = [
+    "github.com",
+    "api.github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "github-releases.githubusercontent.com",
+];
+
+pub fn is_allowed_download_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+    if host.is_empty() || authority.contains('@') {
+        return false;
+    }
+    ALLOWED_DOWNLOAD_HOSTS
+        .iter()
+        .any(|allowed| host == *allowed)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitHubAsset {
@@ -104,14 +126,18 @@ pub fn extract_exe_from_zip(zip_bytes: &[u8]) -> Result<Vec<u8>> {
     let reader = Cursor::new(zip_bytes);
     let mut archive = zip::ZipArchive::new(reader).context("Invalid release zip archive")?;
     for i in 0..archive.len() {
-        let mut file = archive.by_index(i)?;
+        let file = archive.by_index(i)?;
         if file.is_dir() {
             continue;
         }
         let name = file.name().replace('\\', "/");
         if name.eq_ignore_ascii_case("rgb4all.exe") || name.to_ascii_lowercase().ends_with("/rgb4all.exe") {
-            let mut buf = Vec::with_capacity(file.size() as usize);
-            file.read_to_end(&mut buf)?;
+            let cap = file.size().min(MAX_RELEASE_BYTES) as usize;
+            let mut buf = Vec::with_capacity(cap);
+            file.take(MAX_RELEASE_BYTES + 1).read_to_end(&mut buf)?;
+            if buf.len() as u64 > MAX_RELEASE_BYTES {
+                bail!("Extracted rgb4all.exe exceeds safety limit ({MAX_RELEASE_BYTES} bytes)");
+            }
             if buf.is_empty() {
                 bail!("Extracted rgb4all.exe from zip is empty");
             }
@@ -121,11 +147,17 @@ pub fn extract_exe_from_zip(zip_bytes: &[u8]) -> Result<Vec<u8>> {
     bail!("rgb4all.exe not found inside release zip archive")
 }
 
-fn http_client() -> Result<reqwest::Client> {
-    Ok(reqwest::Client::builder()
+fn http_client() -> Result<&'static reqwest::Client> {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c);
+    }
+    let built = reqwest::Client::builder()
         .user_agent(format!("rgb4all/{}", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(60))
-        .build()?)
+        .build()?;
+    let _ = CLIENT.set(built);
+    Ok(CLIENT.get().expect("OnceLock initialized"))
 }
 
 pub async fn check_latest_release() -> Result<UpdateCheckResult> {
@@ -181,25 +213,38 @@ pub async fn download_and_verify_latest() -> Result<(String, Vec<u8>)> {
     let Some(sha_url) = info.sha256_url else {
         bail!("Release {} has no SHA256SUMS.txt for verification", info.latest_version);
     };
+    if !is_allowed_download_url(&zip_url) {
+        bail!("Blocked untrusted zip download URL: {zip_url}");
+    }
+    if !is_allowed_download_url(&sha_url) {
+        bail!("Blocked untrusted SHA256SUMS download URL: {sha_url}");
+    }
 
     let client = http_client()?;
-    let sha_txt = client
+    let sha_resp = client
         .get(&sha_url)
         .send()
         .await?
-        .error_for_status()?
-        .text()
-        .await?;
+        .error_for_status()?;
+    if sha_resp.content_length().unwrap_or(0) > 1024 * 1024 {
+        bail!("SHA256SUMS.txt exceeds maximum expected size");
+    }
+    let sha_txt = sha_resp.text().await?;
     let expected_zip_hash = parse_sha256sums(&sha_txt, &zip_name)
         .with_context(|| format!("No SHA-256 entry found for {zip_name} in SHA256SUMS.txt"))?;
 
-    let zip_bytes = client
+    let zip_resp = client
         .get(&zip_url)
         .send()
         .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
+        .error_for_status()?;
+    if zip_resp.content_length().unwrap_or(0) > MAX_RELEASE_BYTES {
+        bail!("Release zip exceeds safety limit ({MAX_RELEASE_BYTES} bytes)");
+    }
+    let zip_bytes = zip_resp.bytes().await?;
+    if zip_bytes.len() as u64 > MAX_RELEASE_BYTES {
+        bail!("Downloaded release zip exceeds safety limit ({MAX_RELEASE_BYTES} bytes)");
+    }
     verify_sha256(&zip_bytes, &expected_zip_hash)
         .context("Downloaded release zip failed SHA-256 verification")?;
 
@@ -304,6 +349,19 @@ pub fn run_update_cli(args: &[String]) -> Result<()> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn download_url_allowlist_blocks_untrusted_origins() {
+        assert!(is_allowed_download_url(
+            "https://github.com/Ohannesburger/rgb4all/releases/download/v0.5.0/rgb4all-v0.5.0-windows-x86_64.zip"
+        ));
+        assert!(is_allowed_download_url(
+            "https://objects.githubusercontent.com/github-production-release-asset-123/asset"
+        ));
+        assert!(!is_allowed_download_url("http://github.com/Ohannesburger/rgb4all/a.zip"));
+        assert!(!is_allowed_download_url("https://evil.example/rgb4all.zip"));
+        assert!(!is_allowed_download_url("https://github.com@evil.example/a.zip"));
+    }
 
     #[test]
     fn semver_comparison_works() {

@@ -740,6 +740,10 @@ pub fn spawn_local_daemon() -> Result<()> {
 }
 
 pub fn open_external_url(url: &str) {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return;
+    }
     #[cfg(windows)]
     {
         use std::ffi::OsStr;
@@ -749,7 +753,7 @@ pub fn open_external_url(url: &str) {
         use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
         let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
-        let target: Vec<u16> = OsStr::new(url).encode_wide().chain(Some(0)).collect();
+        let target: Vec<u16> = OsStr::new(trimmed).encode_wide().chain(Some(0)).collect();
         unsafe {
             ShellExecuteW(
                 null_mut(),
@@ -763,7 +767,7 @@ pub fn open_external_url(url: &str) {
     }
     #[cfg(not(windows))]
     {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+        let _ = std::process::Command::new("xdg-open").arg(trimmed).spawn();
     }
 }
 

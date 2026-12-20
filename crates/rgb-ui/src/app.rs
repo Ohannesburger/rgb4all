@@ -2303,7 +2303,7 @@ impl eframe::App for RgbUiApp {
         if self.has_active_animations() {
             ui.ctx().request_repaint_after(Duration::from_millis(33));
         } else {
-            ui.ctx().request_repaint_after(Duration::from_millis(250));
+            ui.ctx().request_repaint_after(Duration::from_millis(1000));
         }
 
         egui::CentralPanel::default()

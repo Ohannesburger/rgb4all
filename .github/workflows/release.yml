@@ -21,6 +21,9 @@ jobs:
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Run unit tests
+        run: cargo test --workspace --locked
+
       - name: Build release binary
         run: cargo build --release --locked
 
