@@ -6,7 +6,7 @@
   <title>rgb4all v0.5.2 — One ~4 MB Rust Daemon &amp; Native Windows UI</title>
   <meta name="description" content="Control multi-vendor PC RGB hardware from one ~5 MB RAM native Rust daemon plus optional native Windows UI. Zero bloatware, zero telemetry." />
   <link rel="icon" type="image/png" href="assets/logo-icon.png" />
-  <link rel="stylesheet" href="style.css?v=0.5.0" />
+  <link rel="stylesheet" href="style.css?v=0.5.2" />
 </head>
 <body>
   <div class="ambient ambient-a" aria-hidden="true"></div>
@@ -63,7 +63,7 @@
     <!-- 2. LIVE INTERACTIVE PREVIEW (ola + motion + two.js) -->
     <section class="section reveal" id="live-demo">
       <div class="section-head">
-        <span class="eyebrow" data-i18n="demoEyebrow">v0.5.0 İnteraktif Motor</span>
+        <span class="eyebrow" data-i18n="demoEyebrow">v0.5.2 İnteraktif Motor</span>
         <h2 data-i18n="demoTitle">Arayüzü Şimdi Tarayıcıda Dene</h2>
         <p data-i18n="demoSub">Web UI ile aynı koyu glassmorphism tasarım dili ve canlı, çevrimdışı donanım önizleme sahnesi.</p>
       </div>
@@ -91,16 +91,33 @@
       </div>
     </section>
 
-    <!-- 3. SCREENSHOT -->
+    <!-- 3. PROMO VIDEO, GIF & PREVIEW STRIP -->
     <section class="section reveal" id="preview">
-      <div class="frame-wrap glass">
+      <div class="card glass promo-video-card">
         <div class="frame-bar">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-          <span class="frame-url">http://127.0.0.1:7878 · v0.5.0</span>
+          <span class="frame-url">rgb4all v0.5.2 · Native Windows UI Showcase (5.2s loop)</span>
         </div>
-        <img id="hero-shot" src="assets/hero-v0.5-tr.png?v=0.5.0" alt="rgb4all v0.5.0 control panel screenshot" />
+        <video class="promo-video" autoplay loop muted playsinline preload="metadata" poster="assets/promo-preview-strip.jpg">
+          <source src="assets/rgb4all-v0.5.2-promo.mp4?v=0.5.2" type="video/mp4" />
+        </video>
+        <div class="promo-strip-wrap">
+          <img class="promo-strip" src="assets/promo-preview-strip.jpg?v=0.5.2" alt="rgb4all v0.5.2 preview strip: Intro, Native Windows UI, GIT it on GitHub" />
+        </div>
+        <div class="promo-actions">
+          <a class="btn btn-small btn-ghost" href="assets/rgb4all-v0.5.2-promo.gif" target="_blank" rel="noopener noreferrer">GIF (854×480)</a>
+          <a class="btn btn-small btn-ghost" href="assets/rgb4all-v0.5.2-promo.mp4" target="_blank" rel="noopener noreferrer">MP4 (1080p)</a>
+          <a class="btn btn-small btn-ghost" href="assets/hero-v0.5-tr.png" id="link-web-shot" target="_blank" rel="noopener noreferrer" data-i18n="btnWebShot">Web UI Görseli</a>
+        </div>
       </div>
-      <p class="caption" data-i18n="shotCaption">Görev çubuğundan tek tıkla açılan çift dilli (TR / EN) kontrol paneli — sekme kapandığında UI RAM yükü 0 MB'dır.</p>
+      <div class="frame-wrap glass" style="margin-top:20px;">
+        <div class="frame-bar">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="frame-url">http://127.0.0.1:7878 · v0.5.2</span>
+        </div>
+        <img id="hero-shot" src="assets/hero-v0.5-tr.png?v=0.5.2" alt="rgb4all v0.5.2 control panel screenshot" />
+      </div>
+      <p class="caption" data-i18n="shotCaption">Hem hafif Native Windows UI (<code>rgb4all-ui.exe</code>) hem de görev çubuğundan tek tıkla açılan sıfır-RAM Web UI (<code>:7878</code>).</p>
     </section>
 
     <!-- 4. VISION -->
@@ -148,21 +165,21 @@
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong data-i18n="bWinUi">rgb4all v0.5.0 Windows UI (yalnızca pencere açıkken)</strong>
+            <strong data-i18n="bWinUi">rgb4all v0.5.2 Windows UI (yalnızca pencere açıkken)</strong>
             <span class="violet">~55 – 60 MB RAM (kapalıyken 0 MB)</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-ui" style="--w:10%"></div></div>
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong>rgb4all v0.5.0 (Peak HTTP + WS + 20 FPS)</strong>
+            <strong>rgb4all v0.5.2 (Peak HTTP + WS + 20 FPS)</strong>
             <span class="accent">~17.3 MB RAM</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-mid" style="--w:6%"></div></div>
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong data-i18n="bIdle">rgb4all v0.5.0 (Boşta / HW Offload)</strong>
+            <strong data-i18n="bIdle">rgb4all v0.5.2 (Boşta / HW Offload)</strong>
             <span class="good">~4.85 MB RAM · 0.0% CPU</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-light" style="--w:2%"></div></div>
@@ -248,32 +265,31 @@
         <div class="card glass arch-box">
           <h4 data-i18n="aLayer1">İstemciler &amp; Otomasyon</h4>
           <ul>
-            <li>Embedded Web UI (TR / EN)</li>
-            <li>Windows System Tray</li>
+            <li>Native Windows UI (eframe / egui · glow)</li>
+            <li>Embedded Web UI (TR / EN · :7878)</li>
+            <li>System Tray (preferred_ui toggle)</li>
             <li>Home Assistant / REST &amp; WS</li>
             <li>LibreHardwareMonitor (:8085)</li>
           </ul>
         </div>
         <div class="card glass arch-box">
-          <h4 data-i18n="aLayer2">rgb4all Çekirdek</h4>
+          <h4 data-i18n="aLayer2">rgb4all v0.5.2 Çekirdek</h4>
           <ul>
-            <li>Axum HTTP / WS + Optional API Token</li>
-            <li>RgbEngine (0% Idle + HW Offload + DXGI Ambience)</li>
-            <li>On-demand Automation + Auto Setup &amp; Updater</li>
-            <li>Single Instance + 5 MB Log Rotate</li>
+            <li>Axum HTTP/WS (CSP · constant_time_eq · Loopback)</li>
+            <li>RgbEngine (0% Idle · Poison-Safe · HW Offload · DXGI)</li>
+            <li>GUI/CLI Setup &amp; SHA-256 Updater (50 MB Cap)</li>
+            <li>GitHub Actions CI (cargo test --locked)</li>
           </ul>
         </div>
         <div class="card glass arch-box">
-          <h4 data-i18n="aLayer3">Donanım Sürücüleri</h4>
+          <h4 data-i18n="aLayer3">Donanım Sürücüleri (13 Crate)</h4>
           <ul>
-            <li>driver-logitech (HID++ 2.0)</li>
-            <li>driver-nzxt (USB HID)</li>
-            <li>driver-colorful (HID + NVAPI)</li>
-            <li>driver-corsair (Intel I801 PawnIO SMBus)</li>
-            <li>driver-amd (AMD PIIX4 AM4/AM5 SMBus)</li>
-            <li>driver-msi (Mystic Light HID)</li>
-            <li>driver-razer (Chroma 90B HID)</li>
-            <li>driver-steelseries (USB HID)</li>
+            <li>driver-logitech (HID++ 2.0 + 0x8071)</li>
+            <li>driver-nzxt (Direct2024Plus + Hue2)</li>
+            <li>driver-colorful (HID + NVAPI I2C)</li>
+            <li>rgb-smbus (Shared PawnIO · ProgramFiles-First)</li>
+            <li>driver-corsair (Intel I801) &amp; driver-amd (PIIX4)</li>
+            <li>driver-msi · driver-razer · driver-steelseries</li>
           </ul>
         </div>
       </div>
@@ -302,7 +318,7 @@
   <footer class="footer">
     <div class="footer-left">
       <img src="assets/logo-full.png" alt="rgb4all" />
-      <span>rgb4all v0.4.0 · GPL-2.0-or-later · Open Source</span>
+      <span>rgb4all v0.5.2 · GPL-2.0-or-later · Open Source</span>
     </div>
     <a class="footer-gh" href="https://github.com/Ohannesburger" target="_blank" rel="noopener noreferrer">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18.92-.26 1.9-.38 2.88-.39.98.01 1.96.13 2.88.39 2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
@@ -313,6 +329,6 @@
   <script src="vendor/ola.min.js"></script>
   <script src="vendor/motion.min.js"></script>
   <script src="vendor/two.min.js"></script>
-  <script src="app.js?v=0.4.0"></script>
+  <script src="app.js?v=0.5.2"></script>
 </body>
 </html>

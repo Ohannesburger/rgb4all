@@ -26,8 +26,11 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
   <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
 
-<p align="center"><img src="docs/hero-v0.5-en.png" width="920" alt="rgb4all v0.5.0 Web Control Panel managing multi-vendor RGB devices"><br>
-<sub><code>rgb4all v0.5.0</code> running live on Windows 11 with both the zero-RAM Web UI (<code>:7878</code>) and optional native Rust desktop UI (<code>rgb4all-ui.exe</code>) across Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
+<p align="center"><img src="docs/rgb4all-v0.5.2-promo.gif" width="854" alt="rgb4all v0.5.2 looping showcase: mascot intro, native Windows UI, GIT it on GitHub"><br>
+<sub><code>rgb4all v0.5.2</code> — 5.2s looping showcase featuring the native Rust Windows UI (<code>rgb4all-ui.exe</code>) controlling Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
+
+<p align="center"><img src="docs/promo-preview-strip.jpg" width="920" alt="rgb4all v0.5.2 preview strip: Intro, Native Windows UI, GIT it on GitHub"><br>
+<sub>Snapshot strip: <b>Intro</b> · <b>Native Windows UI (<code>rgb4all-ui.exe</code>)</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="docs/hero-v0.5-en.png">View Web UI Screenshot (EN)</a></sub></p>
 
 ---
 
@@ -47,7 +50,7 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 ---
 
-## What you can do (`v0.5.0`)
+## What you can do (`v0.5.2`)
 
 - **Native Windows Desktop UI (`rgb4all-ui.exe`) + Web UI (`:7878`)** — Choose your preferred tray interface (`Use Windows UI` / `Use Web UI` synced between both UIs). Left-clicking the tray icon opens your chosen interface; right-clicking offers both. Includes a native GUI Setup & Uninstaller (`--setup` / `--uninstall`).
 
@@ -72,24 +75,24 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously:
 
-| Metric | 4 Vendor RGB Suites *(Combined)* | `rgb4all v0.5.0` *(Native Rust)* |
+| Metric | 4 Vendor RGB Suites *(Combined)* | `rgb4all v0.5.2` *(Native Rust)* |
 | :--- | :--- | :--- |
 | **Background Processes / Services** | 15+ processes & kernel services | **1 silent `.exe`** (`windows_subsystem`) |
 | **Disk / Binary Size** | ~3.5+ GB installed | **~4 MB** single standalone binary |
 | **Settled Idle RAM (Working Set)** | ~1.5 – 2.5 GB | **`4.85 MB`** *(Private: `6.45 MB`)* |
 | **Warmed Peak RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
-| **Optional Native Desktop UI (`rgb4all-ui.exe`, `v0.5.0`)** | Always resident (hundreds of MB) | **`~55–60 MB`** *only while UI window is open* (**`0 MB`** when closed) |
+| **Optional Native Desktop UI (`rgb4all-ui.exe`, `v0.5.2`)** | Always resident (hundreds of MB) | **`~55–60 MB`** *only while UI window is open* (**`0 MB`** when closed) |
 | **Idle CPU Usage (Static / Off)** | 1.5% – 6.0% continuous | **`0.0%`** (`tokio::Notify` zero-spin sleep) |
 | **75-Cycle Stress & Handle Leak Test** | — | **`238 → 238` handles (`Δ = 0`, zero leak)** |
 
-<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further. In `v0.5.0`, the 24/7 background daemon (`rgb4all.exe`, `~3.98 MB`) continues to run at ~5–7 MB RAM; launching the optional `eframe`/`glow` native desktop window (`rgb4all-ui.exe`, `~6.04 MB`) allocates ~55–60 MB of OpenGL/font-atlas memory while open and releases all of it (`0 MB`) as soon as the window is closed.*</sub>
+<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further. In `v0.5.2`, the 24/7 background daemon (`rgb4all.exe`, `~3.98 MB`) continues to run at ~5–7 MB RAM; launching the optional `eframe`/`glow` native desktop window (`rgb4all-ui.exe`, `~6.02 MB`) allocates ~55–60 MB of OpenGL/font-atlas memory while open and releases all of it (`0 MB`) as soon as the window is closed.*</sub>
 
 ---
 
-## Supported Brands & Reference Test System (`v0.5.0`)
+## Supported Brands & Reference Test System (`v0.5.2`)
 
 > [!IMPORTANT]
-> **`v0.5.0` Hardware Scope (Intel + AMD Active Together):** `rgb4all v0.5.0` supports **8 major RGB brands** — **Logitech, NZXT, Colorful (NVIDIA NVAPI + Motherboard ARGB), Corsair, AMD, MSI, Razer, and SteelSeries**. **Both Intel I801 (`SmbusI801.bin`) and AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM drivers are active simultaneously** via signed `PawnIO` (not Intel-only or AMD-only!). Run `rgb4all.exe` **as Administrator** so `PawnIO.sys` can open Corsair DDR5 / AMD SMBus DRAM.
+> **`v0.5.2` Hardware Scope (Intel + AMD Active Together):** `rgb4all v0.5.2` supports **8 major RGB brands** — **Logitech, NZXT, Colorful (NVIDIA NVAPI + Motherboard ARGB), Corsair, AMD, MSI, Razer, and SteelSeries**. **Both Intel I801 (`SmbusI801.bin`) and AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM drivers share the unified `crates/rgb-smbus` crate** via signed `PawnIO` (not Intel-only or AMD-only!). Run `rgb4all.exe` **as Administrator** so `PawnIO.sys` can open Corsair DDR5 / AMD SMBus DRAM.
 
 ### Tested Reference Workstation
 - **CPU:** Intel Core i9-14900KF
@@ -100,7 +103,7 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 - **Keyboard & Mouse:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
 - **OS:** Windows 11 Pro x64
 
-### `v0.4.0` Supported RGB Controllers
+### `v0.5.2` Supported RGB Controllers
 
 | Brand | Model | Bus / Wire Protocol | Identifier | Capabilities |
 | :--- | :--- | :--- | :--- | :--- |
@@ -121,17 +124,18 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 ```mermaid
 flowchart TD
     subgraph UI["Clients & Automation"]
+        WinUI["Native Windows UI (rgb4all-ui.exe · eframe/egui)"]
         Web["Embedded Bilingual Web UI (http://127.0.0.1:7878)"]
-        Tray["Windows System Tray (tray.rs)"]
+        Tray["Windows System Tray (preferred_ui toggle)"]
         HA["Home Assistant / Deskpanel (REST & WebSocket)"]
         LHM["LibreHardwareMonitor JSON (:8085)"]
     end
 
-    subgraph Core["rgb4all v0.4.0 Core (Rust)"]
-        Axum["Axum HTTP & WS Server (server.rs)"]
-        Engine["RgbEngine (0% Idle / HW Offload / DXGI Ambience)"]
+    subgraph Core["rgb4all v0.5.2 Core (Rust · 13 Crates)"]
+        Axum["Axum HTTP/WS (CSP · constant_time_eq · Loopback Default)"]
+        Engine["RgbEngine (0% Idle · Poison-Safe · HW Offload · DXGI)"]
         Auto["AutomationManager (Default OFF, 0 Threads)"]
-        SetupUpd["Auto Setup & SHA-256 Auto Updater"]
+        SetupUpd["GUI/CLI Setup & SHA-256 Auto Updater (50 MB Cap)"]
         Cfg["config.toml & atomic state.json"]
         Diag["CLI diag --export v2 (zero-PII JSON)"]
     end
@@ -140,11 +144,12 @@ flowchart TD
         Logi["driver-logitech (HID++ 2.0 + 0x8071 Offload)"]
         Nzxt["driver-nzxt (Direct2024Plus + Hue2)"]
         Color["driver-colorful (2F4C:* HID + NVAPI I2C)"]
-        Cors["driver-corsair (Intel I801 SMBus CRC-8)"]
+        Cors["driver-corsair (Intel I801 SMBus)"]
         Amd["driver-amd (AMD PIIX4 AM4/AM5 SMBus)"]
         Msi["driver-msi (1462:* 64/185B HID)"]
         Razer["driver-razer (1532:* 90B CRC HID)"]
         Steel["driver-steelseries (1038:* 64B HID)"]
+        Smbus["rgb-smbus (Shared PawnIO · ProgramFiles-First)"]
         Hid["rgb-hid (Win32 Overlapped HID)"]
     end
 
@@ -155,6 +160,7 @@ flowchart TD
         PawnDll["PawnIOLib.dll + SmbusI801.bin (Intel) & SmbusPIIX4.bin (AMD)"]
     end
 
+    WinUI <-->|"REST :7878"| Axum
     Web <-->|"REST + /ws"| Axum
     HA <-->|"POST /api/*"| Axum
     Tray -->|"Arc<RgbEngine>"| Engine
@@ -166,18 +172,21 @@ flowchart TD
     Engine --> Logi & Nzxt & Color & Cors & Amd & Msi & Razer & Steel
     Logi & Nzxt & Color & Msi & Razer & Steel --> Hid --> WinHid
     Color --> NvDll
-    Cors & Amd --> PawnDll
+    Cors & Amd --> Smbus --> PawnDll
 ```
 
 | Crate | Version | License | Purpose |
 | :--- | :--- | :--- | :--- |
 | `tokio` | `1.x` | MIT | Async runtime, timers, and zero-CPU `Notify` idle loop |
-| `axum` | `0.7` | MIT | Embedded HTTP server, REST API, and `/ws` WebSocket push |
-| `windows-sys` | `0.59` | MIT / Apache-2.0 | Direct Win32 FFI (`SetupDi*`, `HidD_*`, overlapped I/O, `CreateMutexW` single-instance lock, `ShellExecuteW`) |
-| `tray-icon` | `0.19` | MIT / Apache-2.0 | Native Windows System Tray icon & dynamic profile menu |
-| `libloading` | `0.8` | ISC | Runtime dynamic loading of `nvapi64.dll` and `PawnIOLib.dll` |
+| `axum` | `0.7` | MIT | Embedded HTTP server, REST API, CSP/security headers, and `/ws` WebSocket push |
+| `eframe` / `egui` | `0.38` | MIT / Apache-2.0 | Optional native Windows desktop UI (`rgb4all-ui.exe`, `glow` renderer, zero Electron/WebView2) |
+| `image` | `0.25` | MIT / Apache-2.0 | PNG icon & header texture loading in `rgb4all-ui.exe` |
+| `sha2` / `zip` | `0.10` / `2` | MIT / Apache-2.0 | `SHA256SUMS.txt` verification & bounded (`50 MB`) release zip extraction |
+| `windows-sys` | `0.59` | MIT / Apache-2.0 | Direct Win32 FFI (`SetupDi*`, `HidD_*`, overlapped I/O, `CreateMutexW`, `ShellExecuteW`, DXGI/GDI) |
+| `tray-icon` | `0.19` | MIT / Apache-2.0 | Native Windows System Tray icon & `preferred_ui` dynamic profile menu |
+| `libloading` | `0.8` | ISC | Runtime dynamic loading of `nvapi64.dll` and ProgramFiles-first `PawnIOLib.dll` |
 | `serde` / `serde_json` / `toml` | `1.x` / `0.8` | MIT / Apache-2.0 | `config.toml` profiles, atomic `state.json` persistence, `diag --export`, and JSON API |
-| `reqwest` | `0.12` | MIT / Apache-2.0 | Optional temperature polling from LibreHardwareMonitor (`:8085`) |
+| `reqwest` | `0.12` | MIT / Apache-2.0 | LibreHardwareMonitor polling (`:8085`), GitHub Releases check, and UI ↔ daemon client |
 | `tracing` / `tracing-subscriber` | `0.1` / `0.3` | MIT | Structured logging to `rgb4all.log` with `5 MB` rotation (`rgb4all.log.old`) |
 
 ---
@@ -185,7 +194,7 @@ flowchart TD
 ## Quick Start
 
 ### 1. Run from Release Archive (or Auto Setup Wizard)
-1. Download the latest `rgb4all-v0.4.0-windows-x86_64.zip` from [**Releases**](../../releases), extract it, and either run `.\rgb4all.exe setup --wizard` (or `.\setup.ps1`) for guided installation + Windows startup, or launch `rgb4all.exe` directly in portable mode.
+1. Download the latest `rgb4all-v0.5.2-windows-x86_64.zip` from [**Releases**](../../releases), extract it, and either run `.\rgb4all-ui.exe --setup` / `.\rgb4all.exe setup --wizard` (or `.\setup.ps1`) for guided installation + Windows startup, or launch `rgb4all.exe` directly in portable mode.
 2. *(Optional — Intel Corsair & AMD AM4/AM5 SMBus DRAM only)* Install the signed [**PawnIO**](https://pawnio.eu) driver, place `SmbusI801.bin` (**Intel**) and/or `SmbusPIIX4.bin` (**AMD**) next to `rgb4all.exe` (or in `C:\Program Files\PawnIO\`), set `safe_mode = false` under `[drivers.corsair]` / `[drivers.amd]`, and run `rgb4all.exe` as Administrator. Both Intel and AMD SMBus drivers work side-by-side.
 3. Launch `rgb4all.exe` — it runs silently in the background and adds the **rgb4all** icon to your Windows System Tray. Left-click the tray icon to open `http://127.0.0.1:7878`.
 
@@ -203,7 +212,7 @@ cargo build --release
 .\target\release\rgb4all.exe serve                # Silent background daemon + Tray + Web UI (:7878)
 .\target\release\rgb4all.exe serve --no-tray      # Headless daemon mode
 .\target\release\rgb4all.exe --version            # Print version & author signature
-.\target\release\rgb4all-ui.exe                   # Launch v0.5.0 native Rust desktop UI
+.\target\release\rgb4all-ui.exe                   # Launch v0.5.2 native Rust desktop UI
 .\target\release\rgb4all-ui.exe --setup           # Open native GUI Setup & Uninstaller (--uninstall for Windows Apps removal)
 ```
 
@@ -224,7 +233,7 @@ cargo build --release
 
 ---
 
-## Roadmap (`v0.1.x` → `v0.5.0`)
+## Roadmap (`v0.1.x` → `v0.5.2+`)
 
 - **`v0.1.0` *(Initial)*:** Core daemon, 4 brands (Logitech, NZXT, Colorful, Corsair), embedded Web UI (`:7878`), System Tray, REST/WS API, LHM `TempReactive`.
 - **`v0.1.1` *(Minor)*:** Atomic `state.json` persistence, dynamic `PawnIO` lookup, anonymized HA template.

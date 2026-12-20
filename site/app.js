@@ -15,7 +15,7 @@ const I18N = {
     statCpu: 'Boşta CPU',
     statSize: 'Tek Taşınabilir .exe',
     statLeak: 'Handle / Bellek Sızıntısı',
-    demoEyebrow: 'v0.5.0 İnteraktif Motor',
+    demoEyebrow: 'v0.5.2 İnteraktif Motor',
     demoTitle: 'Arayüzü Şimdi Tarayıcıda Dene',
     demoSub: 'Web UI ile aynı koyu glassmorphism tasarım dili ve canlı, çevrimdışı donanım önizleme sahnesi.',
     dpCyan: 'Siber Mavi',
@@ -27,7 +27,8 @@ const I18N = {
     dpNight: 'Gece',
     dpOff: 'Karart',
     demoBri: 'Parlaklık',
-    shotCaption: 'Görev çubuğundan tek tıkla açılan çift dilli (TR / EN) kontrol paneli — sekme kapandığında UI RAM yükü 0 MB\'dır.',
+    btnWebShot: 'Web UI Görseli',
+    shotCaption: 'Hem hafif Native Windows UI (rgb4all-ui.exe) hem de görev çubuğundan tek tıkla açılan sıfır-RAM Web UI (:7878).',
     visionEyebrow: 'Vizyon',
     visionTitle: 'Masaüstünden Odaya ve Tüm Eve',
     visionSub: 'Hedefim yalnızca bir PC yardımcı aracı değil; minimum kaynakla çalışan sade, birleşik bir aydınlatma ekosistemi.',
@@ -41,8 +42,8 @@ const I18N = {
     benchTitle: 'GB\'larca Bloatware Yerine ~5 MB Rust',
     benchSub: 'Windows 11 Pro x64 üzerinde 6 fiziksel RGB kontrolcünün tamamı aktifken ölçülen gerçek değerler.',
     bVendors: '4 Üretici RGB Yazılımı (Toplam)',
-    bWinUi: 'rgb4all v0.5.0 Windows UI (yalnızca pencere açıkken)',
-    bIdle: 'rgb4all v0.5.0 (Boşta / HW Offload)',
+    bWinUi: 'rgb4all v0.5.2 Windows UI (yalnızca pencere açıkken)',
+    bIdle: 'rgb4all v0.5.2 (Boşta / HW Offload)',
     benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Native Windows UI (rgb4all-ui.exe) kapatıldığında arka planda 0 MB tüketir; 7/24 çalışan arka plan servisi yalnızca ~4.85–7 MB RAM kullanır.',
     hwEyebrow: 'Donanım & Yol Haritası',
     hwTitle: 'Desteklenen Markalar ve Gelecek Planı',
@@ -71,8 +72,8 @@ const I18N = {
     archEyebrow: 'Mimari',
     archTitle: 'Modüler ve Sıfır-Şişkinlik Rust Katmanları',
     aLayer1: 'İstemciler & Otomasyon',
-    aLayer2: 'rgb4all Çekirdek',
-    aLayer3: 'Donanım Sürücüleri',
+    aLayer2: 'rgb4all v0.5.2 Çekirdek',
+    aLayer3: 'Donanım Sürücüleri (13 Crate)',
     crowdEyebrow: 'Topluluk Desteği',
     crowdTitle: 'rgb4all\'ı Birlikte Evrensel Yapalım',
     crowdSub: 'Piyasadaki her RGB donanıma fiziksel erişimim yok. Kişisel veri içermeyen tek bir JSON raporuyla kendi cihazının desteklenmesine katkı sağlayabilirsin.',
@@ -99,7 +100,7 @@ const I18N = {
     statCpu: 'Idle CPU',
     statSize: 'Single Portable .exe',
     statLeak: 'Handle / Memory Leak',
-    demoEyebrow: 'v0.5.0 Interactive Engine',
+    demoEyebrow: 'v0.5.2 Interactive Engine',
     demoTitle: 'Try the Interface Live in Your Browser',
     demoSub: 'Same dark glassmorphism design language as the daemon Web UI with a live offline hardware preview scene.',
     dpCyan: 'Cyber Cyan',
@@ -111,7 +112,8 @@ const I18N = {
     dpNight: 'Night',
     dpOff: 'Blackout',
     demoBri: 'Brightness',
-    shotCaption: 'Bilingual (EN / TR) control panel opened on demand from the tray — 0 MB UI RAM when the tab is closed.',
+    btnWebShot: 'Web UI Screenshot',
+    shotCaption: 'Both a lightweight Native Windows UI (rgb4all-ui.exe) and a zero-RAM on-demand Web UI (:7878).',
     visionEyebrow: 'Vision',
     visionTitle: 'From Your Desk to Your Whole Home',
     visionSub: 'Not just a PC utility — a simple, minimal-resource lighting ecosystem spanning your desk, room, and entire home.',
@@ -125,8 +127,8 @@ const I18N = {
     benchTitle: '~5 MB Native Rust vs. Gigabytes of Bloat',
     benchSub: 'Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously.',
     bVendors: '4 Vendor RGB Suites (Combined)',
-    bWinUi: 'rgb4all v0.5.0 Windows UI (only while window is open)',
-    bIdle: 'rgb4all v0.5.0 (Idle / HW Offload)',
+    bWinUi: 'rgb4all v0.5.2 Windows UI (only while window is open)',
+    bIdle: 'rgb4all v0.5.2 (Idle / HW Offload)',
     benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further. The optional native Windows UI (rgb4all-ui.exe) uses 0 MB when closed; the 24/7 background daemon stays at ~4.85–7 MB RAM.',
     hwEyebrow: 'Hardware & Roadmap',
     hwTitle: 'Supported Brands & Future Plan',
@@ -155,8 +157,8 @@ const I18N = {
     archEyebrow: 'Architecture',
     archTitle: 'Modular, Zero-Bloat Rust Layers',
     aLayer1: 'Clients & Automation',
-    aLayer2: 'rgb4all Core',
-    aLayer3: 'Hardware Drivers',
+    aLayer2: 'rgb4all v0.5.2 Core',
+    aLayer3: 'Hardware Drivers (13 Crates)',
     crowdEyebrow: 'Community Support',
     crowdTitle: 'Help Make rgb4all Universal',
     crowdSub: 'I don\'t own every RGB device on the market. Share a single zero-PII JSON report to help bring support to your hardware.',
@@ -186,7 +188,10 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  document.getElementById('hero-shot').src = lang === 'tr' ? 'assets/hero-v0.5-tr.png?v=0.5.0' : 'assets/hero-v0.5-en.png?v=0.5.0';
+  const shotSrc = lang === 'tr' ? 'assets/hero-v0.5-tr.png?v=0.5.2' : 'assets/hero-v0.5-en.png?v=0.5.2';
+  document.getElementById('hero-shot').src = shotSrc;
+  const webLink = document.getElementById('link-web-shot');
+  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.5-tr.png' : 'assets/hero-v0.5-en.png';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];
