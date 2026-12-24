@@ -110,12 +110,18 @@ pub fn is_razer_candidate(info: &HidDeviceInfo) -> bool {
 }
 
 fn default_tx_id_for_pid(pid: u16) -> u8 {
-    // Newer Razer peripherals commonly use 0x1F; legacy Chroma devices use 0xFF.
-    if pid >= 0x0240 {
+    // OpenRazer: modern Razer mice (0x0078..=0x00FF, e.g. Cobra Pro 0x00AF/0x00B0,
+    // Cobra 0x00A3, Viper, Basilisk V3, DeathAdder V3) and modern keyboards/gear
+    // (>= 0x0240) require transaction ID 0x1F. Legacy Chroma devices use 0xFF.
+    if pid >= 0x0240 || (0x0078..=0x00FF).contains(&pid) {
         0x1F
     } else {
         0xFF
     }
+}
+
+fn fallback_tx_id(tx_id: u8) -> u8 {
+    if tx_id == 0x1F { 0xFF } else { 0x1F }
 }
 
 fn guess_kind(product: Option<&str>) -> DeviceKind {
@@ -151,22 +157,55 @@ pub struct RazerChromaDevice {
 }
 
 impl RazerChromaDevice {
-    fn send_report(&self, report: &[u8; RAZER_REPORT_LEN]) -> Result<()> {
+    fn tx_and_check(&self, report: &[u8; RAZER_REPORT_LEN]) -> Result<Option<u8>> {
         if self.hid.info.feature_report_len as usize >= RAZER_WIN_REPORT_LEN {
             let win_buf = to_windows_feature_report(report);
-            if self.hid.send_feature_report(&win_buf).is_ok() {
-                return Ok(());
+            self.hid.send_feature_report(&win_buf)?;
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let mut resp = [0u8; RAZER_WIN_REPORT_LEN];
+            resp[0] = 0x00;
+            if self.hid.get_feature_report(&mut resp).is_ok() {
+                return Ok(Some(resp[1]));
             }
+            return Ok(None);
         }
         if self.hid.send_feature_report(report).is_ok() {
-            return Ok(());
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            let mut resp = [0u8; RAZER_REPORT_LEN];
+            if self.hid.get_feature_report(&mut resp).is_ok() {
+                return Ok(Some(resp[0]));
+            }
+            return Ok(None);
         }
         let win_buf = to_windows_feature_report(report);
         let _ = self.hid.write_padded(&win_buf)?;
+        Ok(None)
+    }
+
+    fn send_report(&mut self, report: &[u8; RAZER_REPORT_LEN]) -> Result<()> {
+        let status = self.tx_and_check(report)?;
+        // Razer firmware status byte: 0x02 = success, 0x00 = new/no response,
+        // 0x01 = busy, 0x03 = failure, 0x04 = timeout, 0x05 = unsupported.
+        if matches!(status, Some(0x03 | 0x04 | 0x05)) {
+            tracing::debug!(
+                "{}: Razer tx=0x{:02X} returned status=0x{:02X}, trying fallback tx/protocol",
+                self.info.name,
+                self.tx_id,
+                status.unwrap_or(0)
+            );
+            let alt_tx = fallback_tx_id(self.tx_id);
+            let mut retry = *report;
+            retry[1] = alt_tx;
+            finalize_report(&mut retry);
+            if matches!(self.tx_and_check(&retry)?, Some(0x02)) {
+                self.tx_id = alt_tx;
+                return Ok(());
+            }
+        }
         Ok(())
     }
 
-    fn apply(&self, color: RgbColor, enabled: bool) -> Result<()> {
+    fn apply(&mut self, color: RgbColor, enabled: bool) -> Result<()> {
         let report = match self.protocol {
             RazerProtocol::ExtendedMatrix => build_extended_static_report(self.tx_id, color, enabled),
             RazerProtocol::StandardLed => build_standard_static_report(self.tx_id, RAZER_LED_ZERO, color, enabled),
@@ -318,11 +357,25 @@ mod tests {
     }
 
     #[test]
+    fn cobra_pro_and_modern_mice_use_tx_id_0x1f() {
+        assert_eq!(default_tx_id_for_pid(0x00B0), 0x1F); // Razer Cobra Pro Wireless
+        assert_eq!(default_tx_id_for_pid(0x00AF), 0x1F); // Razer Cobra Pro Wired
+        assert_eq!(default_tx_id_for_pid(0x00A3), 0x1F); // Razer Cobra
+        assert_eq!(default_tx_id_for_pid(0x00AA), 0x1F); // Basilisk V3 Pro
+        assert_eq!(default_tx_id_for_pid(0x024E), 0x1F); // BlackWidow V3
+        assert_eq!(default_tx_id_for_pid(0x0043), 0xFF); // Legacy DeathAdder Chroma
+        assert_eq!(fallback_tx_id(0x1F), 0xFF);
+        assert_eq!(fallback_tx_id(0xFF), 0x1F);
+    }
+
+    #[test]
     fn razer_candidate_filter_and_discover() {
+        assert!(is_razer_candidate(&mock_hid(RAZER_VID, 0x00B0, 91, 0, "Razer Cobra Pro")));
         assert!(is_razer_candidate(&mock_hid(RAZER_VID, 0x008A, 91, 0, "Razer Viper")));
         assert!(is_razer_candidate(&mock_hid(RAZER_VID, 0x024E, 90, 0, "Razer BlackWidow")));
         assert!(!is_razer_candidate(&mock_hid(RAZER_VID, 0x008A, 8, 8, "Razer Mouse")));
         assert!(!is_razer_candidate(&mock_hid(0x046D, 0xC539, 91, 0, "Logitech G903")));
+        assert_eq!(guess_kind(Some("Razer Cobra Pro")), DeviceKind::Mouse);
         assert_eq!(guess_kind(Some("Razer Viper V3")), DeviceKind::Mouse);
         assert_eq!(guess_kind(Some("Razer Huntsman Mini")), DeviceKind::Keyboard);
         assert!(discover(&[mock_hid(0x046D, 0xC539, 91, 0, "Other")]).is_empty());

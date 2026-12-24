@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.5.3] - 2026-12-24
+
+### Razer Bugfix
+- **Razer Cobra Pro & Modern Mice Fix (`driver-razer`):** Fixed `default_tx_id_for_pid()` returning `0xFF` for modern Razer mice PIDs (`0x0078..=0x00FF`, including **Razer Cobra Pro `1532:00B0` / `0x00AF`**, **Cobra `0x00A3`**, Basilisk V3, Viper, DeathAdder V3) — now defaults to `0x1F` per OpenRazer.
+- **Response Handshake & Fallback:** Added `HidD_GetFeature` response status check (`2 ms` settle) with automatic `0x1F ↔ 0xFF` transaction ID retry if firmware returns error/unsupported status (`0x03`/`0x04`/`0x05`).
+
 ## [v0.5.2] - 2026-12-20
 
 ### Compactness, Shared SMBus Crate & Performance

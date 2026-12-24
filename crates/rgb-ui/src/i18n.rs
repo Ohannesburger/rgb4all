@@ -245,10 +245,10 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Tr, "eff_Off") => "Kapalı (Off)",
 
         (Lang::En, "sig_roadmap") => {
-            "Open-source multi-vendor Rust RGB controller · v0.5.2 Security & Refactor"
+            "Open-source multi-vendor Rust RGB controller · v0.5.3 Razer Bugfix"
         }
         (Lang::Tr, "sig_roadmap") => {
-            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.5.2 Güvenlik & Refactor"
+            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.5.3 Razer Bugfix"
         }
 
         (Lang::En, "check_updates") => "Check Updates",
