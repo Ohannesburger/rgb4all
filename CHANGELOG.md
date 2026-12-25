@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.6.3] - 2026-12-26
+
+### Security Hardening & Supply-Chain Update
+- **Upgraded `zip` Crate (`2.6.1` → `9.10`):** Resolved all 9 known 2026 OSV/RustSec advisories in `zip` (`GHSA-8hxf-qr8p-62x4`, `GHSA-m665-v7pm-7grj`, `GHSA-q7v9-x93c-xqv3`, `RUSTSEC-2026-0367/0368/0369/0429/0545/0548`).
+- **SHA-Pinned GitHub Actions (`.github/workflows/release.yml`):** Pinned `actions/checkout`, `dtolnay/rust-toolchain`, `actions/attest-build-provenance`, and `softprops/action-gh-release` to immutable commit SHAs.
+- **Web UI & Site Hardening:** Replaced `innerHTML` clears/option builds in `crates/rgb-daemon/web/app.js` with `replaceChildren()` and added KVKK/GDPR `/aydinlatma-metni` & `/cerez-politikasi` pages to `rgb4all.com`.
+
 ## [v0.6.2] - 2026-12-25
 
 ### Tray Quit Sync, Startup & Background Service Toggles, Global Color/Effect Presets & Non-Freezing Uninstaller

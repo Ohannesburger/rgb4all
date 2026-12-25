@@ -78,7 +78,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Full Red',
     'prof_Tam Beyaz': 'Full White',
     prof_Rainbow: 'Rainbow',
-    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.6.2 Unified Exe',
+    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.6.3 Unified Exe',
     updateAvailable: 'New update available',
     updateNow: 'Update Now',
     updating: 'Updating...',
@@ -167,7 +167,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Tam Kırmızı',
     'prof_Tam Beyaz': 'Tam Beyaz',
     prof_Rainbow: 'Gökkuşağı (Rainbow)',
-    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.2 Tek Exe',
+    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.3 Tek Exe',
     updateAvailable: 'Yeni güncelleme mevcut',
     updateNow: 'Şimdi Güncelle',
     updating: 'Güncelleniyor...',
@@ -181,7 +181,7 @@ const I18N = {
   },
 };
 
-const CURRENT_VERSION = 'v0.6.2';
+const CURRENT_VERSION = 'v0.6.3';
 const BUILTIN_PROFILES = new Set([
   'Work', 'Gaming', 'Cinema', 'AI Load', 'Night', 'Tam Kırmızı', 'Tam Beyaz', 'Cyan', 'Cyberpunk', 'Off',
   'Full Green', 'Full Blue', 'Purple', 'Orange', 'Yellow', 'Magenta', 'Turquoise', 'Emerald',
@@ -803,7 +803,7 @@ function render(data) {
   // Profiles (max 10 in top quick bar; remaining in Master Control pull-down)
   const allProfs = data.profiles || [];
   const pGrid = $('profiles-grid');
-  pGrid.innerHTML = '';
+  pGrid.replaceChildren();
   allProfs.slice(0, 10).forEach((p) => {
     const chip = document.createElement('div');
     const isActive = data.active_profile === p.name;
@@ -836,7 +836,11 @@ function render(data) {
   const presetSel = $('master-preset-select');
   if (presetSel) {
     const overflow = allProfs.slice(10);
-    presetSel.innerHTML = `<option value="">${currentLang === 'tr' ? 'Hazır profil seç...' : 'Select preset...'}</option>`;
+    presetSel.replaceChildren();
+    const defOpt = document.createElement('option');
+    defOpt.value = '';
+    defOpt.textContent = currentLang === 'tr' ? 'Hazır profil seç...' : 'Select preset...';
+    presetSel.appendChild(defOpt);
     overflow.forEach((p) => {
       const opt = document.createElement('option');
       opt.value = p.name;
@@ -861,7 +865,7 @@ function render(data) {
   if (!brands.includes(activeBrandFilter)) activeBrandFilter = 'ALL';
 
   const fBar = $('brand-filters');
-  fBar.innerHTML = '';
+  fBar.replaceChildren();
   brands.forEach((b) => {
     const pill = document.createElement('button');
     pill.className = 'filter-pill' + (activeBrandFilter === b ? ' active' : '');

@@ -287,10 +287,10 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Tr, "lbl_quick_colors") => "Varsayılan Genel Renkler",
 
         (Lang::En, "sig_roadmap") => {
-            "Open-source multi-vendor Rust RGB controller · v0.6.2 Unified Exe"
+            "Open-source multi-vendor Rust RGB controller · v0.6.3 Unified Exe"
         }
         (Lang::Tr, "sig_roadmap") => {
-            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.2 Tek Exe"
+            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.3 Tek Exe"
         }
 
         (Lang::En, "daemon_card_title") => "Background Service & Interface",

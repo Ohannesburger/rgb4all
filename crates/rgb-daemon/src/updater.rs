@@ -142,7 +142,7 @@ pub fn extract_file_from_zip(zip_bytes: &[u8], filename: &str) -> Result<Option<
         if file.is_dir() {
             continue;
         }
-        let name = file.name().replace('\\', "/").to_ascii_lowercase();
+        let name = file.name()?.replace('\\', "/").to_ascii_lowercase();
         if name == target_low || name.ends_with(&suffix) {
             let cap = file.size().min(MAX_RELEASE_BYTES) as usize;
             let mut buf = Vec::with_capacity(cap);
