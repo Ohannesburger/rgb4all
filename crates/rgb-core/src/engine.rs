@@ -88,6 +88,14 @@ fn describe_effect(effect: &Effect) -> (&'static str, &'static str) {
         Effect::Wave { .. } => ("Wave", "Dalga"),
         Effect::TempReactive { .. } => ("Temp Reactive", "Sıcaklık Reaktif"),
         Effect::ScreenAmbience { .. } => ("Screen Ambience", "Ekran Ambiyansı"),
+        Effect::ColorPulse { .. } => ("Color Pulse", "Çift Renk Nabız"),
+        Effect::SpectrumCycle { .. } => ("Spectrum Cycle", "Spektrum Döngü"),
+        Effect::Cyberpunk { .. } => ("Cyberpunk", "Cyberpunk"),
+        Effect::Aurora { .. } => ("Aurora", "Kuzey Işıkları"),
+        Effect::Sunset { .. } => ("Sunset", "Gün Batımı"),
+        Effect::Candle { .. } => ("Candle / Fire", "Mum / Ateş"),
+        Effect::Strobe { .. } => ("Strobe", "Flaş (Strobe)"),
+        Effect::Police { .. } => ("Police Siren", "Polis Sireni"),
     }
 }
 
@@ -475,7 +483,11 @@ impl RgbEngine {
     pub fn set_all(&self, effect: Effect, brightness: Option<u8>) {
         let (eff_en, eff_tr) = describe_effect(&effect);
         let color_suffix = match &effect {
-            Effect::Static { color } | Effect::Breathing { color, .. } => {
+            Effect::Static { color }
+            | Effect::Breathing { color, .. }
+            | Effect::ColorPulse { color, .. }
+            | Effect::Candle { color, .. }
+            | Effect::Strobe { color, .. } => {
                 format!(" {}", format_color_hex(*color))
             }
             _ => String::new(),
@@ -508,7 +520,11 @@ impl RgbEngine {
         let mut dev_name: Option<String> = None;
         let (eff_en, eff_tr) = describe_effect(&state.effect);
         let color_suffix = match &state.effect {
-            Effect::Static { color } | Effect::Breathing { color, .. } => {
+            Effect::Static { color }
+            | Effect::Breathing { color, .. }
+            | Effect::ColorPulse { color, .. }
+            | Effect::Candle { color, .. }
+            | Effect::Strobe { color, .. } => {
                 format!(" {}", format_color_hex(*color))
             }
             _ => String::new(),
@@ -981,7 +997,82 @@ pub fn eval_effect(effect: &Effect, t: f32, lhm: &LhmSnapshot) -> RgbColor {
             cold_color.lerp(*hot_color, ratio)
         }
         Effect::ScreenAmbience { .. } => RgbColor::new(0, 140, 255),
+        Effect::ColorPulse {
+            color,
+            secondary,
+            speed,
+        } => {
+            let mix = ((t * speed.max(0.05) * std::f32::consts::PI).sin() + 1.0) * 0.5;
+            color.lerp(*secondary, mix)
+        }
+        Effect::SpectrumCycle { speed } => {
+            let hue = (t * speed.max(0.05) * 20.0) % 360.0;
+            RgbColor::from_hsv(hue, 1.0, 1.0)
+        }
+        Effect::Cyberpunk { speed } => eval_palette_wave(
+            &[
+                RgbColor::new(255, 0, 170),
+                RgbColor::new(123, 44, 191),
+                RgbColor::new(0, 240, 255),
+                RgbColor::new(0, 102, 255),
+            ],
+            t,
+            *speed,
+        ),
+        Effect::Aurora { speed } => eval_palette_wave(
+            &[
+                RgbColor::new(0, 230, 118),
+                RgbColor::new(0, 255, 213),
+                RgbColor::new(0, 180, 255),
+                RgbColor::new(140, 40, 255),
+            ],
+            t,
+            *speed,
+        ),
+        Effect::Sunset { speed } => eval_palette_wave(
+            &[
+                RgbColor::new(255, 42, 0),
+                RgbColor::new(255, 109, 0),
+                RgbColor::new(255, 179, 0),
+                RgbColor::new(157, 0, 255),
+            ],
+            t,
+            *speed,
+        ),
+        Effect::Candle { color, speed } => {
+            let s = speed.max(0.1);
+            let f = (0.68
+                + 0.18 * (t * s * 7.3).sin()
+                + 0.10 * (t * s * 13.7).sin()
+                + 0.04 * (t * s * 23.1).cos())
+            .clamp(0.25, 1.0);
+            color.scale((f * 100.0).round() as u8)
+        }
+        Effect::Strobe { color, speed } => {
+            if ((t * speed.max(0.1) * 6.0) as u32) % 2 == 0 {
+                *color
+            } else {
+                RgbColor::BLACK
+            }
+        }
+        Effect::Police { speed } => {
+            let step = ((t * speed.max(0.1) * 8.0) as u32) % 8;
+            match step {
+                0 | 2 => RgbColor::new(255, 0, 0),
+                4 | 6 => RgbColor::new(0, 51, 255),
+                _ => RgbColor::BLACK,
+            }
+        }
     }
+}
+
+fn eval_palette_wave(colors: &[RgbColor], t: f32, speed: f32) -> RgbColor {
+    let pos = (t * speed.max(0.05)) % (colors.len() as f32);
+    let idx = pos.floor() as usize;
+    let frac = pos - (idx as f32);
+    let c1 = colors[idx % colors.len()];
+    let c2 = colors[(idx + 1) % colors.len()];
+    c1.lerp(c2, frac)
 }
 
 #[cfg(test)]

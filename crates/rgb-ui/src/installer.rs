@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const UNINSTALL_REG_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\rgb4all";
+pub const STARTUP_RUN_REG_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+pub const STARTUP_RUN_VALUE: &str = "rgb4all";
 
 #[derive(Debug, Clone, Default)]
 pub struct SetupStatus {
@@ -35,7 +37,7 @@ pub struct InstallPlan {
 impl Default for InstallPlan {
     fn default() -> Self {
         Self {
-            target_dir: default_install_dir(false),
+            target_dir: detect_active_install_dir(),
             enable_startup: true,
             create_start_menu: true,
             create_desktop_shortcut: true,
@@ -43,6 +45,23 @@ impl Default for InstallPlan {
             launch_daemon_after: true,
         }
     }
+}
+
+pub fn detect_active_install_dir() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let low = dir.display().to_string().to_ascii_lowercase();
+            let looks_installed = dir.join("uninstall.exe").is_file()
+                || dir.join("config.example.toml").is_file()
+                || dir.join("config.toml").is_file()
+                || low.contains("program files")
+                || low.ends_with("\\rgb4all");
+            if looks_installed {
+                return dir.to_path_buf();
+            }
+        }
+    }
+    default_install_dir(false)
 }
 
 #[derive(Debug, Clone)]
@@ -349,6 +368,16 @@ pub fn relaunch_as_admin(arg: &str) -> bool {
 fn query_startup_task_exists() -> bool {
     #[cfg(windows)]
     {
+        let mut reg_cmd = Command::new("reg");
+        let reg_ok = configure_hidden_cmd(&mut reg_cmd)
+            .args(["query", STARTUP_RUN_REG_KEY, "/v", STARTUP_RUN_VALUE])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if reg_ok {
+            return true;
+        }
+
         let mut cmd = Command::new("schtasks");
         configure_hidden_cmd(&mut cmd).args(["/Query", "/TN", "rgb4all"]);
         cmd.output().map(|o| o.status.success()).unwrap_or(false)
@@ -381,6 +410,10 @@ pub fn set_startup_task(target_dir: &Path, enable: bool) -> Result<()> {
     #[cfg(windows)]
     {
         if !enable {
+            let mut reg_del = Command::new("reg");
+            let _ = configure_hidden_cmd(&mut reg_del)
+                .args(["delete", STARTUP_RUN_REG_KEY, "/v", STARTUP_RUN_VALUE, "/f"])
+                .output();
             let mut cmd = Command::new("schtasks");
             let _ = configure_hidden_cmd(&mut cmd)
                 .args(["/Delete", "/TN", "rgb4all", "/F"])
@@ -390,37 +423,61 @@ pub fn set_startup_task(target_dir: &Path, enable: bool) -> Result<()> {
 
         let daemon_exe = if target_dir.join("rgb4all.exe").is_file() {
             target_dir.join("rgb4all.exe")
+        } else if let Some(cur) = std::env::current_exe().ok().filter(|p| {
+            p.is_file()
+                && p.file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case("rgb4all.exe"))
+        }) {
+            cur
+        } else if let Some(found) = locate_source_binaries(target_dir).0.filter(|p| p.is_file()) {
+            found
         } else {
-            locate_source_binaries(target_dir)
-                .0
-                .unwrap_or_else(|| target_dir.join("rgb4all.exe"))
+            bail!("rgb4all.exe not found in {}", target_dir.display());
         };
         let tr_cmd = format!("\"{}\" serve", daemon_exe.display());
 
-        let mut hi = Command::new("schtasks");
-        let out_hi = configure_hidden_cmd(&mut hi)
-            .args([
-                "/Create", "/TN", "rgb4all", "/TR", &tr_cmd, "/SC", "ONLOGON", "/RL", "HIGHEST",
-                "/F",
-            ])
-            .output()?;
-        if out_hi.status.success() {
-            return Ok(());
+        if is_process_elevated() {
+            let mut hi = Command::new("schtasks");
+            let out_hi = configure_hidden_cmd(&mut hi)
+                .args([
+                    "/Create", "/TN", "rgb4all", "/TR", &tr_cmd, "/SC", "ONLOGON", "/RL", "HIGHEST",
+                    "/F",
+                ])
+                .output()?;
+            if out_hi.status.success() {
+                let mut reg_del = Command::new("reg");
+                let _ = configure_hidden_cmd(&mut reg_del)
+                    .args(["delete", STARTUP_RUN_REG_KEY, "/v", STARTUP_RUN_VALUE, "/f"])
+                    .output();
+                return Ok(());
+            }
         }
 
-        let mut lim = Command::new("schtasks");
-        let out_lim = configure_hidden_cmd(&mut lim)
+        let mut reg_add = Command::new("reg");
+        let out_reg = configure_hidden_cmd(&mut reg_add)
             .args([
-                "/Create", "/TN", "rgb4all", "/TR", &tr_cmd, "/SC", "ONLOGON", "/RL", "LIMITED",
-                "/F",
+                "add",
+                STARTUP_RUN_REG_KEY,
+                "/v",
+                STARTUP_RUN_VALUE,
+                "/t",
+                "REG_SZ",
+                "/d",
+                &tr_cmd,
+                "/f",
             ])
             .output()?;
-        if out_lim.status.success() {
+        if out_reg.status.success() {
+            let mut sch_del = Command::new("schtasks");
+            let _ = configure_hidden_cmd(&mut sch_del)
+                .args(["/Delete", "/TN", "rgb4all", "/F"])
+                .output();
             return Ok(());
         }
         bail!(
-            "schtasks failed: {}",
-            String::from_utf8_lossy(&out_lim.stderr).trim()
+            "startup registration failed: {}",
+            String::from_utf8_lossy(&out_reg.stderr).trim()
         );
     }
 }
@@ -660,21 +717,34 @@ pub fn perform_uninstall(plan: &UninstallPlan) -> Result<String> {
         .is_some_and(|p| same_or_child_of(p, target));
 
     if plan.keep_user_config {
-        // Delete executables/logs while keeping config.toml & state.json
+        // Delete executables, docs & logs while keeping config.toml & state.json
         for name in [
             "rgb4all.exe",
             "rgb4all.exe.bak",
+            "rgb4all-ui.exe",
             "rgb4all-ui.exe.bak",
+            "rgb4all-ui.exe.old",
+            "uninstall.exe",
+            "uninstall.exe.bak",
             "rgb4all.log",
             "rgb4all.log.old",
             "rgb4all-ui.json",
+            "install.log",
+            "config.example.toml",
+            "README.md",
+            "README.tr.md",
+            "CHANGELOG.md",
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md",
+            "SECURITY.md",
+            "ha-integration-example.yaml",
         ] {
             let _ = std::fs::remove_file(target.join(name));
         }
         if running_inside_target {
-            schedule_deferred_file_delete(&target.join("rgb4all-ui.exe"));
-        } else {
-            let _ = std::fs::remove_file(target.join("rgb4all-ui.exe"));
+            if let Some(ref cur) = cur_exe {
+                schedule_deferred_file_delete(cur);
+            }
         }
         return Ok(format!(
             "Uninstalled binaries from {} (config.toml & state.json preserved)",

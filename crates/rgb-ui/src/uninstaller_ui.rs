@@ -2,14 +2,15 @@ use crate::i18n::{detect_default_lang, Lang};
 use crate::installer::{is_process_elevated, perform_uninstall, relaunch_as_admin, UninstallPlan};
 use crate::theme::{
     apply_theme, load_app_icon_data, load_logo_texture, paint_brand_title_sized, paint_vector_icon,
-    styled_icon_button, BtnStyle, VectorIcon, BG_BASE, BORDER_HI, BORDER_SUBTLE, DANGER,
-    SURFACE_DEEP, SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, WARN_SOFT,
+    styled_icon_button, BtnStyle, VectorIcon, BG_BASE, BORDER_HI, BORDER_SUBTLE, CYAN_SOFT,
+    DANGER, EMERALD_SOFT, SURFACE_DEEP, SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, WARN_SOFT,
 };
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Sense, Stroke, StrokeKind,
     TextureHandle, Vec2, ViewportCommand,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 struct UninstallerApp {
@@ -19,6 +20,9 @@ struct UninstallerApp {
     running: bool,
     last_check: Instant,
     keep_config: bool, // UNCHECKED by default per user requirement
+    in_progress: bool,
+    completed: Option<Result<String, String>>,
+    rx: Option<Receiver<Result<String, String>>>,
     status_msg: Option<String>,
 }
 
@@ -35,57 +39,112 @@ impl UninstallerApp {
             running,
             last_check: Instant::now(),
             keep_config: false,
+            in_progress: false,
+            completed: None,
+            rx: None,
             status_msg: None,
         }
     }
 
-    fn execute_uninstall(&mut self) {
-        let _ = rgb_core::win_os::terminate_rgb4all_processes(None, true);
-        std::thread::sleep(Duration::from_millis(300));
-        rgb_core::win_os::uninstall_msi_product_if_registered();
-        let res = perform_uninstall(&UninstallPlan {
-            target_dir: self.install_dir.clone(),
-            keep_user_config: self.keep_config,
-        });
-        let (title, body) = match (&res, self.lang) {
-            (Ok(_), Lang::Tr) => (
-                "rgb4all Kaldırma Aracı",
-                if self.keep_config {
-                    "rgb4all kaldırıldı. config.toml ve state.json ayarlarınız korundu."
-                } else {
-                    "rgb4all bilgisayarınızdan tamamen kaldırıldı."
-                }
-                .to_string(),
-            ),
-            (Ok(_), Lang::En) => (
-                "rgb4all Uninstaller",
-                if self.keep_config {
-                    "rgb4all has been removed. Your config.toml and state.json settings were preserved."
-                } else {
-                    "rgb4all has been completely removed from your computer."
-                }
-                .to_string(),
-            ),
-            (Err(e), Lang::Tr) => ("rgb4all Kaldırma Hatası", format!("Kaldırma tamamlanamadı:\n{e}")),
-            (Err(e), Lang::En) => ("rgb4all Uninstall Error", format!("Uninstall failed:\n{e}")),
-        };
-        if let Err(e) = res {
-            self.status_msg = Some(e.to_string());
-            show_uninst_msg(title, &body);
+    fn start_uninstall(&mut self) {
+        if self.in_progress {
             return;
         }
-        show_uninst_msg(title, &body);
-        std::process::exit(0);
+        self.in_progress = true;
+        self.status_msg = None;
+        let install_dir = self.install_dir.clone();
+        let keep_config = self.keep_config;
+        let lang = self.lang;
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+
+        std::thread::spawn(move || {
+            let outcome = run_uninstall_steps(&install_dir, keep_config);
+            let msg = match outcome {
+                Ok(()) => Ok(match (lang, keep_config) {
+                    (Lang::Tr, true) => {
+                        "rgb4all kaldırıldı. config.toml ve state.json ayarlarınız korundu."
+                            .to_string()
+                    }
+                    (Lang::Tr, false) => {
+                        "rgb4all bilgisayarınızdan tamamen kaldırıldı.".to_string()
+                    }
+                    (Lang::En, true) => {
+                        "rgb4all has been removed. Your config.toml and state.json settings were preserved."
+                            .to_string()
+                    }
+                    (Lang::En, false) => {
+                        "rgb4all has been completely removed from your computer.".to_string()
+                    }
+                }),
+                Err(e) => Err(match lang {
+                    Lang::Tr => format!("Kaldırma tamamlanamadı:\n{e}"),
+                    Lang::En => format!("Uninstall failed:\n{e}"),
+                }),
+            };
+            let _ = tx.send(msg);
+        });
     }
+}
+
+fn run_uninstall_steps(install_dir: &Path, keep_config: bool) -> anyhow::Result<()> {
+    let saved_cfg = if keep_config {
+        std::fs::read(install_dir.join("config.toml")).ok()
+    } else {
+        None
+    };
+    let saved_state = if keep_config {
+        std::fs::read(install_dir.join("state.json")).ok()
+    } else {
+        None
+    };
+
+    let _ = rgb_core::win_os::terminate_rgb4all_processes(None, true);
+    std::thread::sleep(Duration::from_millis(250));
+    rgb_core::win_os::uninstall_msi_product_if_registered();
+    perform_uninstall(&UninstallPlan {
+        target_dir: install_dir.to_path_buf(),
+        keep_user_config: keep_config,
+    })?;
+
+    if keep_config && (saved_cfg.is_some() || saved_state.is_some()) {
+        let _ = std::fs::create_dir_all(install_dir);
+        if let Some(bytes) = saved_cfg {
+            let _ = std::fs::write(install_dir.join("config.toml"), bytes);
+        }
+        if let Some(bytes) = saved_state {
+            let _ = std::fs::write(install_dir.join("state.json"), bytes);
+        }
+    }
+    Ok(())
 }
 
 impl eframe::App for UninstallerApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        if self.last_check.elapsed() >= Duration::from_millis(400) {
+        if let Some(ref rx) = self.rx {
+            if let Ok(res) = rx.try_recv() {
+                self.in_progress = false;
+                self.rx = None;
+                match res {
+                    Ok(msg) => {
+                        self.completed = Some(Ok(msg));
+                    }
+                    Err(e) => {
+                        self.status_msg = Some(e.clone());
+                        self.completed = Some(Err(e));
+                    }
+                }
+            }
+        }
+        if !self.in_progress && self.completed.is_none() && self.last_check.elapsed() >= Duration::from_millis(400) {
             self.last_check = Instant::now();
             self.running = rgb_core::win_os::is_rgb4all_running();
         }
-        ui.ctx().request_repaint_after(Duration::from_millis(400));
+        if self.in_progress {
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
+        } else {
+            ui.ctx().request_repaint_after(Duration::from_millis(400));
+        }
         let ctx = ui.ctx().clone();
         let is_tr = self.lang == Lang::Tr;
 
@@ -174,7 +233,46 @@ impl eframe::App for UninstallerApp {
                 });
 
                 ui.add_space(16.0);
-                if self.running {
+                if let Some(Ok(ref done_msg)) = self.completed {
+                    Frame::NONE
+                        .fill(Color32::from_rgba_unmultiplied(34, 197, 94, 24))
+                        .stroke(Stroke::new(
+                            1.0,
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 110),
+                        ))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                let (ir, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                                paint_vector_icon(ui.painter(), ir.center(), 6.5, VectorIcon::Check, EMERALD_SOFT);
+                                ui.label(RichText::new(done_msg).size(12.5).color(EMERALD_SOFT));
+                            });
+                        });
+                } else if self.in_progress {
+                    Frame::NONE
+                        .fill(SURFACE_DEEP)
+                        .stroke(Stroke::new(1.0, BORDER_HI))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new(if is_tr {
+                                        "rgb4all kaldırılıyor, lütfen bekleyin..."
+                                    } else {
+                                        "Uninstalling rgb4all, please wait..."
+                                    })
+                                    .size(12.5)
+                                    .color(CYAN_SOFT),
+                                );
+                            });
+                        });
+                } else if self.running {
                     Frame::NONE
                         .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 26))
                         .stroke(Stroke::new(
@@ -237,7 +335,27 @@ impl eframe::App for UninstallerApp {
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
-                            if self.running {
+                            if matches!(self.completed, Some(Ok(_))) {
+                                if styled_icon_button(
+                                    ui,
+                                    None,
+                                    if is_tr { "Kapat" } else { "Close" },
+                                    BtnStyle::PrimaryGradient,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                                }
+                            } else if self.in_progress {
+                                let _ = styled_icon_button(
+                                    ui,
+                                    None,
+                                    if is_tr { "Kaldırılıyor..." } else { "Uninstalling..." },
+                                    BtnStyle::Ghost,
+                                    false,
+                                );
+                            } else if self.running {
                                 if styled_icon_button(
                                     ui,
                                     Some(VectorIcon::Power),
@@ -251,28 +369,30 @@ impl eframe::App for UninstallerApp {
                                     std::thread::sleep(Duration::from_millis(300));
                                     self.running = rgb_core::win_os::is_rgb4all_running();
                                 }
-                            } else if styled_icon_button(
-                                ui,
-                                None,
-                                if is_tr { "Tamamen Kaldır" } else { "Uninstall" },
-                                BtnStyle::Danger,
-                                true,
-                            )
-                            .clicked()
-                            {
-                                self.execute_uninstall();
-                            }
+                            } else {
+                                if styled_icon_button(
+                                    ui,
+                                    None,
+                                    if is_tr { "Tamamen Kaldır" } else { "Uninstall" },
+                                    BtnStyle::Danger,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    self.start_uninstall();
+                                }
 
-                            if styled_icon_button(
-                                ui,
-                                None,
-                                if is_tr { "İptal" } else { "Cancel" },
-                                BtnStyle::Ghost,
-                                true,
-                            )
-                            .clicked()
-                            {
-                                ctx.send_viewport_cmd(ViewportCommand::Close);
+                                if styled_icon_button(
+                                    ui,
+                                    None,
+                                    if is_tr { "İptal" } else { "Cancel" },
+                                    BtnStyle::Ghost,
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                                }
                             }
                         });
                     });
@@ -281,54 +401,73 @@ impl eframe::App for UninstallerApp {
     }
 }
 
-#[cfg(windows)]
-fn show_uninst_msg(title: &str, body: &str) {
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-    use std::ptr::null_mut;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        MessageBoxW, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST,
-    };
-    let t: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
-    let b: Vec<u16> = OsStr::new(body).encode_wide().chain(Some(0)).collect();
-    unsafe {
-        MessageBoxW(
-            null_mut(),
-            b.as_ptr(),
-            t.as_ptr(),
-            MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST,
-        );
-    }
-}
-
-#[cfg(not(windows))]
-fn show_uninst_msg(_title: &str, _body: &str) {}
-
 pub fn run_uninstaller_ui(silent: bool) -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
     if rgb_core::win_os::run_cleanup_if_requested(&args) {
         return Ok(());
     }
 
-    let install_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(PathBuf::from))
-        .unwrap_or_else(|| PathBuf::from("."));
+    let from_temp = args.iter().any(|a| a == "--from-temp");
+    let mut target_dir: Option<PathBuf> = None;
+    let mut i = 1usize;
+    while i < args.len() {
+        if args[i] == "--target-dir" {
+            if let Some(val) = args.get(i + 1) {
+                target_dir = Some(PathBuf::from(val));
+                i += 1;
+            }
+        }
+        i += 1;
+    }
 
-    if silent {
-        let _ = rgb_core::win_os::terminate_rgb4all_processes(None, true);
-        rgb_core::win_os::uninstall_msi_product_if_registered();
-        let _ = perform_uninstall(&UninstallPlan {
-            target_dir: install_dir,
-            keep_user_config: false,
-        });
-        std::process::exit(0);
+    let install_dir = target_dir.unwrap_or_else(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("."))
+    });
+
+    if from_temp {
+        if let Ok(cur) = std::env::current_exe() {
+            rgb_core::win_os::schedule_delete_on_reboot_or_temp_sweep(&cur);
+        }
     }
 
     if !rgb_core::win_os::is_dir_writable(&install_dir) && !is_process_elevated() {
-        if relaunch_as_admin("") {
+        let admin_arg = if silent {
+            "--uninstall-silent"
+        } else {
+            "--uninstall"
+        };
+        if relaunch_as_admin(admin_arg) {
             return Ok(());
         }
+    }
+
+    #[cfg(windows)]
+    if !from_temp && !silent {
+        if let Ok(cur) = std::env::current_exe() {
+            let temp_exe = std::env::temp_dir()
+                .join(format!("rgb4all-uninstaller-{}.exe", std::process::id()));
+            if std::fs::copy(&cur, &temp_exe).is_ok() {
+                let mut cmd = std::process::Command::new(&temp_exe);
+                cmd.args([
+                    "--uninstall",
+                    "--from-temp",
+                    "--target-dir",
+                    &install_dir.display().to_string(),
+                ])
+                .current_dir(std::env::temp_dir());
+                if cmd.spawn().is_ok() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
+    if silent {
+        let _ = run_uninstall_steps(&install_dir, false);
+        std::process::exit(0);
     }
 
     let mut viewport = egui::ViewportBuilder::default()

@@ -1,5 +1,4 @@
 use rgb_core::{RgbEngine, UiMode};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 #[cfg(windows)]
@@ -22,24 +21,6 @@ fn open_url_silent(url: &str) {
             SW_SHOWNORMAL as i32,
         );
     }
-}
-
-#[cfg(windows)]
-fn find_windows_ui_exe() -> Option<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(cur) = std::env::current_exe() {
-        if let Some(dir) = cur.parent() {
-            candidates.push(dir.join("rgb4all-ui.exe"));
-        }
-    }
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        candidates.push(PathBuf::from(local).join("rgb4all").join("rgb4all-ui.exe"));
-    }
-    if let Ok(pf) = std::env::var("ProgramFiles") {
-        candidates.push(PathBuf::from(pf).join("rgb4all").join("rgb4all-ui.exe"));
-    }
-    candidates.push(PathBuf::from("rgb4all-ui.exe"));
-    candidates.into_iter().find(|p| p.is_file())
 }
 
 #[cfg(windows)]
@@ -231,9 +212,13 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
         &PredefinedMenuItem::separator(),
     ]);
 
-    // Populate all configured profiles + user scenarios dynamically
+    // Populate top quick profiles dynamically (capped at MAX_QUICK_PROFILES)
     let mut profile_items: Vec<(tray_icon::menu::MenuId, String)> = Vec::new();
-    for p in engine.profiles() {
+    for p in engine
+        .profiles()
+        .into_iter()
+        .take(rgb_core::MAX_QUICK_PROFILES)
+    {
         let label = format!("Profile: {}", p.name);
         let item = MenuItem::new(&label, true, None);
         profile_items.push((item.id().clone(), p.name));
@@ -319,7 +304,8 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
             } else if let Some((_, name)) = profile_items.iter().find(|(id, _)| *id == evt.id) {
                 engine.apply_profile(name);
             } else if evt.id == id_quit {
-                tracing::info!("Quit requested from system tray");
+                tracing::info!("Quit requested from system tray — closing UI windows and stopping daemon");
+                rgb_core::win_os::close_all_rgb4all_ui_and_helpers();
                 unsafe {
                     PostThreadMessageW(main_tid, WM_QUIT, 0, 0);
                 }

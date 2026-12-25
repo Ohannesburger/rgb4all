@@ -28,14 +28,15 @@ const APP_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 #[cfg(windows)]
-fn acquire_single_instance_or_open(panel_url: &str) -> bool {
+fn acquire_single_daemon_instance() -> bool {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
-    use std::ptr::{null, null_mut};
+    use std::ptr::null;
+    use std::sync::atomic::{AtomicPtr, Ordering};
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    static DAEMON_MUTEX: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 
     let name: Vec<u16> = OsStr::new("Local\\rgb4all_single_instance_mutex")
         .encode_wide()
@@ -43,25 +44,18 @@ fn acquire_single_instance_or_open(panel_url: &str) -> bool {
         .collect();
     unsafe {
         let handle = CreateMutexW(null(), 0, name.as_ptr());
-        if !handle.is_null() && GetLastError() == ERROR_ALREADY_EXISTS {
-            let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
-            let target: Vec<u16> = OsStr::new(panel_url).encode_wide().chain(Some(0)).collect();
-            ShellExecuteW(
-                null_mut(),
-                op.as_ptr(),
-                target.as_ptr(),
-                null(),
-                null(),
-                SW_SHOWNORMAL as i32,
-            );
-            return false;
+        if !handle.is_null() {
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                return false;
+            }
+            DAEMON_MUTEX.store(handle, Ordering::SeqCst);
         }
     }
     true
 }
 
 #[cfg(not(windows))]
-fn acquire_single_instance_or_open(_panel_url: &str) -> bool {
+fn acquire_single_daemon_instance() -> bool {
     true
 }
 
@@ -378,8 +372,7 @@ fn cmd_serve(
     let bind_addr = cfg.server.effective_bind();
     let lan_enabled = cfg.server.lan_enabled;
     let api_token = cfg.server.active_token();
-    let panel_url = format!("http://{}", bind_addr.replace("0.0.0.0", "127.0.0.1"));
-    if !acquire_single_instance_or_open(&panel_url) {
+    if !acquire_single_daemon_instance() {
         return Ok(());
     }
     let devices = discover_all(&cfg);

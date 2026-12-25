@@ -31,7 +31,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${env:GITHUB_REF_NAME}"
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.1" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.2" }
           $portable = "rgb4all-$tag-portable-windows-x86_64"
           $msiStage = "msi-stage-$tag"
           New-Item -ItemType Directory -Force -Path $portable | Out-Null
@@ -60,7 +60,7 @@ jobs:
           DOTNET_ROLL_FORWARD: Major
         run: |
           $tag = "${env:GITHUB_REF_NAME}"
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.1" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.2" }
           $ver = ($tag.TrimStart('v').Split('-')[0])
           dotnet tool update --global wix --version 5.0.2
           wix extension add -g WixToolset.UI.wixext/5.0.2
@@ -73,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${env:GITHUB_REF_NAME}"
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.1" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.2" }
           $portable = "rgb4all-$tag-portable-windows-x86_64"
           $zip = "$portable.zip"
           $msi = "rgb4all-$tag-installer-x64.msi"

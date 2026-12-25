@@ -243,6 +243,89 @@ pub fn is_dir_writable(dir: &Path) -> bool {
     }
 }
 
+/// Gracefully close all other `rgb4all.exe` / `rgb4all-ui.exe` windows via `WM_CLOSE`,
+/// then terminate any lingering UI/helper processes (never terminates the calling process).
+pub fn close_all_rgb4all_ui_and_helpers() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+        };
+
+        unsafe extern "system" fn enum_cb(hwnd: HWND, _lparam: isize) -> i32 {
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            let my_pid = std::process::id();
+            if pid == 0 || pid == my_pid {
+                return 1;
+            }
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return 1;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+            CloseHandle(h);
+            if ok != 0 {
+                let path = String::from_utf16_lossy(&buf[..len as usize]);
+                let file = path
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if file == "rgb4all.exe" || file == "rgb4all-ui.exe" {
+                    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+                }
+            }
+            1
+        }
+
+        unsafe {
+            EnumWindows(Some(enum_cb), 0);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let _ = terminate_rgb4all_processes(None, true);
+    }
+}
+
+/// Sweep stale temporary uninstaller/cleanup executables and schedule `cur_temp_exe`
+/// for deletion on next Windows reboot via `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`.
+pub fn schedule_delete_on_reboot_or_temp_sweep(cur_temp_exe: &Path) {
+    let temp_dir = std::env::temp_dir();
+    if let Ok(entries) = std::fs::read_dir(&temp_dir) {
+        let cur_name = cur_temp_exe
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+                if (name.starts_with("rgb4all-uninstaller-") || name.starts_with("rgb4all-cleanup-"))
+                    && name.ends_with(".exe")
+                    && !name.eq_ignore_ascii_case(cur_name)
+                {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::null;
+        use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_DELAY_UNTIL_REBOOT};
+        let w: Vec<u16> = cur_temp_exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe {
+            let _ = MoveFileExW(w.as_ptr(), null(), MOVEFILE_DELAY_UNTIL_REBOOT);
+        }
+    }
+}
+
 /// If rgb4all was installed via MSI (`HKLM\...\Uninstall\{GUID}`), silently unregister it with `msiexec /x`.
 pub fn uninstall_msi_product_if_registered() {
     #[cfg(windows)]
@@ -255,7 +338,7 @@ pub fn uninstall_msi_product_if_registered() {
             r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
         ] {
             let Ok(out) = std::process::Command::new("reg")
-                .args(["query", root, "/s", "/v", "DisplayName"])
+                .args(["query", root, "/s", "/f", "rgb4all", "/v", "DisplayName", "/d"])
                 .creation_flags(CREATE_NO_WINDOW)
                 .output()
             else {
@@ -268,7 +351,11 @@ pub fn uninstall_msi_product_if_registered() {
                 if trimmed.starts_with("HKEY_") {
                     current_key = Some(trimmed.to_string());
                 } else if let Some(ref key) = current_key {
-                    if trimmed.contains("DisplayName") && trimmed.ends_with("rgb4all") {
+                    let is_exact_rgb4all = trimmed.contains("DisplayName")
+                        && trimmed
+                            .rsplit_once("REG_SZ")
+                            .is_some_and(|(_, v)| v.trim().eq_ignore_ascii_case("rgb4all"));
+                    if is_exact_rgb4all {
                         if let Some(sub) = key.rsplit('\\').next() {
                             if sub.starts_with('{') && sub.ends_with('}') {
                                 let _ = std::process::Command::new("msiexec.exe")

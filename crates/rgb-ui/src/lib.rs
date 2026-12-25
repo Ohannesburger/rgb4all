@@ -80,13 +80,14 @@ pub fn run_from_args(raw_args: &[String]) -> eframe::Result<()> {
         return run_uninstaller_ui(silent_uninstall);
     }
 
-    // Always auto-start the local background daemon when launching the unified desktop UI if offline
+    // Auto-start the local background daemon when launching the unified desktop UI if enabled and offline
+    let ui_cfg = crate::api::UiSettings::load();
     let listening = std::net::TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], 7878)),
         std::time::Duration::from_millis(160),
     )
     .is_ok();
-    if !listening {
+    if ui_cfg.auto_start_on_launch && !listening {
         let _ = crate::api::spawn_local_daemon();
     }
 

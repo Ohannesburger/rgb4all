@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.6.1-00b4ff" alt="Release v0.6.1">
+  <img src="https://img.shields.io/badge/release-v0.6.2-00b4ff" alt="Release v0.6.2">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-4.85%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="4.85 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -249,7 +249,8 @@ cargo build --release
 - **`v0.5.2` *(Compactness & Refactor)*:** Extracted shared **`crates/rgb-smbus`** (ProgramFiles-first `PawnIOLib.dll` lookup; `-650+` duplicate lines across `driver-corsair` & `driver-amd`) and reduced `rgb-ui` idle repaint to `1000 ms`.
 - **`v0.5.3` *(Razer Bugfix)*:** Fixed **Razer Cobra Pro (`1532:00B0`/`0x00AF`)** and modern Razer mice (`0x0078..=0x00FF`) using `tx_id = 0x1F` instead of `0xFF`, plus `HidD_GetFeature` response status check and automatic `0x1F ↔ 0xFF` fallback.
 - **`v0.6.0` *(MSI & Auto-Updater)*:** Official WiX v5 `.msi` installer wizard, zero `powershell.exe`/`cmd.exe` subprocesses, dual-binary SHA-256 auto-updater with tray **"Check for updates..."**, `BatteryHub`-style **"All done"** screen, left sidebar UI, and **Logitech G915 TKL hardware sleep fix**.
-- **`v0.6.1` *(Current — Unified Single-Exe, Frameless UI, Headset Preview & Branded Installer)*:** Merged desktop UI + daemon into **one `rgb4all.exe`** (Windows UI default, Web UI optional for ~5 MB RAM), strict single-instance focus lock, frameless integrated window controls + full-box lightbulb-cat logo, dedicated **`uninstall.exe`**, **Headset** support & live rig preview, branded `.msi` wizard graphics, and **`rgb4all-v0.6.1-installer-x64.msi`** / **`rgb4all-v0.6.1-portable-windows-x86_64.zip`** release naming.
+- **`v0.6.1` *(Unified Single-Exe, Frameless UI, Headset Preview & Branded Installer)*:** Merged desktop UI + daemon into **one `rgb4all.exe`** (Windows UI default, Web UI optional for ~5 MB RAM), strict single-instance focus lock, frameless integrated window controls + full-box lightbulb-cat logo, dedicated **`uninstall.exe`**, **Headset** support & live rig preview, branded `.msi` wizard graphics, and `installer` / `portable` release naming.
+- **`v0.6.2` *(Current — Tray Quit Sync, Startup Toggles, 15 Global Effects / 28 Presets & Non-Freezing Uninstaller)*:** Fixed Tray Quit leaving UI open / resurrecting daemon, fixed `pill_toggle_switch` responsiveness + added **"Start with Windows"** (`HKCU\...\Run` / Task Scheduler), made `uninstall.exe` self-evacuate to `%TEMP%` & run asynchronously without freezing when *"Keep my settings"* is checked, capped top Quick Profiles at **10**, and added **16 Global Color swatches + 15 effects + 18 extra presets** in the **Master Control pull-down**.
 - **`v0.7.0` *(Planned)*:** **HA integration with full home support** — MQTT Auto-Discovery, built-in OpenRGB SDK server (`:6742`), and whole-room/whole-home lighting sync (Nanoleaf, Philips Hue, Govee, and more). REST + WebSocket APIs are already available today.
 - **`v0.8.0` *(Planned)*:** **Wireless Battery & Peripheral Hub** — taskbar/tray battery percentages, 12h drain forecast graph, quick mouse DPI selector, and HA battery sensors.
 

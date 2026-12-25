@@ -26,16 +26,23 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub const UI_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
-const BUILTIN_PROFILES: [&str; 9] = [
-    "Work",
-    "Gaming",
-    "Cinema",
-    "AI Load",
-    "Night",
-    "Off",
-    "Tam Kırmızı",
-    "Tam Beyaz",
-    "Rainbow",
+const GLOBAL_COLOR_SWATCHES: [([u8; 3], &str); 16] = [
+    ([255, 0, 0], "Red / Kırmızı (#FF0000)"),
+    ([255, 23, 68], "Crimson / Kızıl (#FF1744)"),
+    ([255, 85, 0], "Orange / Turuncu (#FF5500)"),
+    ([255, 179, 0], "Gold / Altın (#FFB300)"),
+    ([255, 238, 0], "Yellow / Sarı (#FFEE00)"),
+    ([0, 255, 0], "Green / Yeşil (#00FF00)"),
+    ([0, 230, 118], "Emerald / Zümrüt (#00E676)"),
+    ([0, 255, 213], "Turquoise / Turkuaz (#00FFD5)"),
+    ([0, 180, 255], "Cyan / Camgöbeği (#00B4FF)"),
+    ([0, 68, 255], "Blue / Mavi (#0044FF)"),
+    ([94, 53, 177], "Indigo / Çivit (#5E35B1)"),
+    ([157, 0, 255], "Purple / Mor (#9D00FF)"),
+    ([255, 0, 170], "Magenta (#FF00AA)"),
+    ([255, 102, 204], "Pink / Pembe (#FF66CC)"),
+    ([255, 240, 210], "Warm White / Sıcak Beyaz (#FFF0D2)"),
+    ([255, 255, 255], "Pure White / Tam Beyaz (#FFFFFF)"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -247,6 +254,7 @@ impl RgbUiApp {
             match evt {
                 ApiEvent::Status(st) => {
                     self.daemon_online = true;
+                    self.auto_start_attempted = true;
                     self.refreshing_devices = false;
                     self.show_token_modal = false;
                     self.last_error = None;
@@ -701,9 +709,9 @@ impl RgbUiApp {
 
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                for p in &profiles {
+                for p in profiles.iter().take(rgb_core::MAX_QUICK_PROFILES) {
                     let is_active = active_profile.as_deref() == Some(p.name.as_str());
-                    let is_builtin = BUILTIN_PROFILES.contains(&p.name.as_str());
+                    let is_builtin = rgb_core::BUILTIN_PROFILE_NAMES.contains(&p.name.as_str());
                     let disp = localize_profile_name(lang, &p.name);
                     let (apply_clicked, del_clicked) =
                         profile_chip_button(ui, disp, is_active, !is_builtin, self.daemon_online);
@@ -714,6 +722,19 @@ impl RgbUiApp {
                     }
                 }
             });
+            if profiles.len() > rgb_core::MAX_QUICK_PROFILES {
+                let extra = profiles.len() - rgb_core::MAX_QUICK_PROFILES;
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(if lang == Lang::Tr {
+                        format!("+{extra} profil daha aşağıda Genel Kontrol menüsünde")
+                    } else {
+                        format!("+{extra} more presets in Master Control pull-down")
+                    })
+                    .size(11.0)
+                    .color(TEXT_MUTED),
+                );
+            }
 
             if self.show_new_profile {
                 ui.add_space(8.0);
@@ -811,6 +832,107 @@ impl RgbUiApp {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     self.draw_master_effect_group(ui, row2_cb_w);
                     self.draw_master_apply_group(ui);
+                });
+            }
+
+            // Global Default Color Swatches + More Presets Pull-Down Menu
+            ui.add_space(8.0);
+            let profiles: Vec<Profile> = self
+                .status
+                .as_ref()
+                .map(|s| s.profiles.clone())
+                .unwrap_or_else(default_offline_profiles);
+            let overflow_profiles: Vec<&Profile> = profiles
+                .iter()
+                .skip(rgb_core::MAX_QUICK_PROFILES)
+                .collect();
+            let active_profile = self.status.as_ref().and_then(|s| s.active_profile.clone());
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
+                ui.label(
+                    RichText::new(tr(lang, "lbl_quick_colors"))
+                        .size(11.0)
+                        .color(TEXT_MUTED),
+                );
+                for (rgb, tip) in GLOBAL_COLOR_SWATCHES {
+                    let selected = self.master_color == rgb;
+                    let (srect, sresp) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::click());
+                    let fill = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+                    let stroke = if selected {
+                        Stroke::new(2.0, Color32::WHITE)
+                    } else if sresp.hovered() {
+                        Stroke::new(1.5, CYAN)
+                    } else {
+                        Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 55))
+                    };
+                    ui.painter().rect(
+                        srect,
+                        CornerRadius::same(5),
+                        fill,
+                        stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                    if sresp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        self.master_color = rgb;
+                        self.master_hex = format_hex(rgb);
+                        if self.master_effect == EffectKind::Off {
+                            self.master_effect = EffectKind::Static;
+                        }
+                        if self.daemon_online {
+                            let col = RgbColor::new(rgb[0], rgb[1], rgb[2]);
+                            self.worker.send(ApiCommand::SetAllEffect {
+                                effect: build_effect(self.master_effect, col),
+                                brightness: self.master_brightness,
+                            });
+                        }
+                    }
+                }
+            });
+
+            if !overflow_profiles.is_empty() {
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                    ui.label(
+                        RichText::new(tr(lang, "lbl_more_presets"))
+                            .size(11.5)
+                            .color(TEXT_MUTED),
+                    );
+                    let active_overflow = active_profile
+                        .as_deref()
+                        .and_then(|ap| overflow_profiles.iter().find(|p| p.name == ap).copied());
+                    let sel_text = active_overflow
+                        .map(|p| localize_profile_name(lang, &p.name))
+                        .unwrap_or_else(|| tr(lang, "preset_select_ph"));
+                    ComboBox::from_id_salt("master_more_profiles_cb")
+                        .width(210.0)
+                        .selected_text(sel_text)
+                        .show_ui(ui, |ui| {
+                            for p in &overflow_profiles {
+                                let is_sel = active_profile.as_deref() == Some(p.name.as_str());
+                                let disp = localize_profile_name(lang, &p.name);
+                                if ui.selectable_label(is_sel, disp).clicked() {
+                                    self.master_brightness = p.brightness;
+                                    self.master_effect = EffectKind::from_effect(&p.effect);
+                                    if let Some(c) = effect_primary_color(&p.effect) {
+                                        self.master_color = [c.r, c.g, c.b];
+                                        self.master_hex = format_hex(self.master_color);
+                                    }
+                                    if self.daemon_online {
+                                        self.worker.send(ApiCommand::ApplyProfile(p.name.clone()));
+                                    }
+                                }
+                            }
+                        });
+                    if let Some(ap) = active_overflow {
+                        if !rgb_core::BUILTIN_PROFILE_NAMES.contains(&ap.name.as_str())
+                            && ui.small_button("×").clicked()
+                            && self.daemon_online
+                        {
+                            self.worker.send(ApiCommand::DeleteProfile(ap.name.clone()));
+                        }
+                    }
                 });
             }
 
@@ -2669,16 +2791,36 @@ impl RgbUiApp {
                 }
             });
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if pill_toggle_switch(ui, &mut self.settings.auto_start_on_launch, true).changed() {
-                    self.settings.save();
+            let mut win_startup = self.setup_status.startup_task_enabled;
+            if draw_auto_row(
+                ui,
+                &mut win_startup,
+                tr(lang, "chk_start_with_windows"),
+                tr(lang, "desc_start_with_windows"),
+                lang,
+                !self.setup_busy,
+            ) {
+                self.setup_status.startup_task_enabled = win_startup;
+                self.setup_busy = true;
+                self.worker.send(ApiCommand::SetStartupTask {
+                    target_dir: self.setup_status.target_dir.clone(),
+                    enable: win_startup,
+                });
+            }
+            ui.add_space(6.0);
+            if draw_auto_row(
+                ui,
+                &mut self.settings.auto_start_on_launch,
+                tr(lang, "chk_auto_start_daemon"),
+                tr(lang, "desc_auto_start_daemon"),
+                lang,
+                true,
+            ) {
+                self.settings.save();
+                if self.settings.auto_start_on_launch && !self.daemon_online {
+                    self.worker.send(ApiCommand::StartLocalDaemon);
                 }
-                ui.label(
-                    RichText::new(tr(lang, "chk_auto_start_daemon"))
-                        .size(12.0)
-                        .color(TEXT_PRIMARY),
-                );
-            });
+            }
             ui.add_space(8.0);
             let current_mode = self
                 .status
@@ -2864,15 +3006,6 @@ impl RgbUiApp {
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(10.0, 6.0);
-                let mut st_on = self.setup_status.startup_task_enabled;
-                if pill_toggle_switch(ui, &mut st_on, !self.setup_busy).changed() {
-                    self.setup_busy = true;
-                    self.worker.send(ApiCommand::SetStartupTask {
-                        target_dir: self.setup_status.target_dir.clone(),
-                        enable: st_on,
-                    });
-                }
-                ui.label(RichText::new(tr(lang, "setup_opt_startup")).size(12.0));
                 if styled_icon_button(
                     ui,
                     None,
@@ -3286,7 +3419,7 @@ fn draw_auto_row(
     let mut changed = false;
     let row_w = ui.available_width();
     let inner_w = (row_w - 22.0).max(160.0);
-    Frame::NONE
+    let frame_resp = Frame::NONE
         .fill(SURFACE_ELEVATED)
         .stroke(Stroke::new(1.0, BORDER_SUBTLE))
         .corner_radius(CornerRadius::same(10))
@@ -3332,12 +3465,38 @@ fn draw_auto_row(
                 });
             });
         });
+    if enabled && !changed {
+        let row_click = ui.interact(
+            frame_resp.response.rect,
+            ui.scope_id().with(("auto_row", title)),
+            Sense::click(),
+        );
+        if row_click.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+            *val = !*val;
+            changed = true;
+        }
+    }
     changed
+}
+
+fn effect_primary_color(eff: &Effect) -> Option<RgbColor> {
+    match eff {
+        Effect::Static { color }
+        | Effect::Breathing { color, .. }
+        | Effect::ColorPulse { color, .. }
+        | Effect::Candle { color, .. }
+        | Effect::Strobe { color, .. } => Some(*color),
+        _ => None,
+    }
 }
 
 fn effect_or_current_color(d: &DeviceSnapshot) -> RgbColor {
     match d.state.effect {
-        Effect::Static { color } | Effect::Breathing { color, .. } => color,
+        Effect::Static { color }
+        | Effect::Breathing { color, .. }
+        | Effect::ColorPulse { color, .. }
+        | Effect::Candle { color, .. }
+        | Effect::Strobe { color, .. } => color,
         _ => {
             if (d.current_color.r, d.current_color.g, d.current_color.b) == (0, 0, 0) {
                 RgbColor::new(0, 180, 255)
@@ -3463,11 +3622,12 @@ mod tests {
     }
 
     #[test]
-    fn builtin_profiles_cover_all_nine_defaults() {
+    fn builtin_profiles_cover_all_defaults() {
         let profs = default_offline_profiles();
+        assert_eq!(profs.len(), 28);
         for p in &profs {
             assert!(
-                BUILTIN_PROFILES.contains(&p.name.as_str()),
+                rgb_core::BUILTIN_PROFILE_NAMES.contains(&p.name.as_str()),
                 "profile {} should be recognized as built-in",
                 p.name
             );

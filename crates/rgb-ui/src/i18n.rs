@@ -80,8 +80,17 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "btn_start_daemon") => "Start Daemon",
         (Lang::Tr, "btn_start_daemon") => "Daemon Başlat",
 
-        (Lang::En, "chk_auto_start_daemon") => "Auto-start daemon when offline",
-        (Lang::Tr, "chk_auto_start_daemon") => "Kapalıysa daemon'ı otomatik başlat",
+        (Lang::En, "chk_auto_start_daemon") => "Run rgb4all background service when opening UI",
+        (Lang::Tr, "chk_auto_start_daemon") => "Arayüz açıldığında rgb4all arka plan servisini çalıştır",
+
+        (Lang::En, "desc_auto_start_daemon") => "Automatically starts the local background service (:7878) whenever you open rgb4all",
+        (Lang::Tr, "desc_auto_start_daemon") => "rgb4all penceresini açtığınızda arka plan servisi kapalıysa otomatik başlatır",
+
+        (Lang::En, "chk_start_with_windows") => "Start rgb4all with Windows",
+        (Lang::Tr, "chk_start_with_windows") => "Windows açılışında rgb4all'u otomatik başlat",
+
+        (Lang::En, "desc_start_with_windows") => "Launches the ~6 MB background tray service automatically when you sign in to Windows",
+        (Lang::Tr, "desc_start_with_windows") => "Windows açıldığında ~6 MB arka plan tepsi servisini otomatik çalıştırır",
 
         (Lang::En, "blackout") => "Blackout",
         (Lang::Tr, "blackout") => "Karart",
@@ -229,11 +238,35 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "eff_Breathing") => "Breathing",
         (Lang::Tr, "eff_Breathing") => "Nefes (Breathing)",
 
+        (Lang::En, "eff_ColorPulse") => "Color Pulse",
+        (Lang::Tr, "eff_ColorPulse") => "Çift Renk Nabız",
+
         (Lang::En, "eff_Rainbow") => "Rainbow",
         (Lang::Tr, "eff_Rainbow") => "Gökkuşağı (Rainbow)",
 
+        (Lang::En, "eff_SpectrumCycle") => "Spectrum Cycle",
+        (Lang::Tr, "eff_SpectrumCycle") => "Spektrum Döngü",
+
         (Lang::En, "eff_Wave") => "Wave",
         (Lang::Tr, "eff_Wave") => "Dalga (Wave)",
+
+        (Lang::En, "eff_Cyberpunk") => "Cyberpunk",
+        (Lang::Tr, "eff_Cyberpunk") => "Cyberpunk",
+
+        (Lang::En, "eff_Aurora") => "Aurora",
+        (Lang::Tr, "eff_Aurora") => "Kuzey Işıkları (Aurora)",
+
+        (Lang::En, "eff_Sunset") => "Sunset",
+        (Lang::Tr, "eff_Sunset") => "Gün Batımı (Sunset)",
+
+        (Lang::En, "eff_Candle") => "Candle / Fire",
+        (Lang::Tr, "eff_Candle") => "Mum / Ateş",
+
+        (Lang::En, "eff_Strobe") => "Strobe",
+        (Lang::Tr, "eff_Strobe") => "Flaş (Strobe)",
+
+        (Lang::En, "eff_Police") => "Police Siren",
+        (Lang::Tr, "eff_Police") => "Polis Sireni",
 
         (Lang::En, "eff_TempReactive") => "Temp Reactive (LHM)",
         (Lang::Tr, "eff_TempReactive") => "Sıcaklık Reaktif (LHM)",
@@ -244,11 +277,20 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "eff_Off") => "Off",
         (Lang::Tr, "eff_Off") => "Kapalı (Off)",
 
+        (Lang::En, "lbl_more_presets") => "More Presets & Colors",
+        (Lang::Tr, "lbl_more_presets") => "Diğer Hazır Profil & Renkler",
+
+        (Lang::En, "preset_select_ph") => "Select preset...",
+        (Lang::Tr, "preset_select_ph") => "Hazır profil seç...",
+
+        (Lang::En, "lbl_quick_colors") => "Global Default Colors",
+        (Lang::Tr, "lbl_quick_colors") => "Varsayılan Genel Renkler",
+
         (Lang::En, "sig_roadmap") => {
-            "Open-source multi-vendor Rust RGB controller · v0.6.1 Unified Exe"
+            "Open-source multi-vendor Rust RGB controller · v0.6.2 Unified Exe"
         }
         (Lang::Tr, "sig_roadmap") => {
-            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.1 Tek Exe"
+            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.2 Tek Exe"
         }
 
         (Lang::En, "daemon_card_title") => "Background Service & Interface",
@@ -488,6 +530,24 @@ pub fn localize_profile_name<'a>(lang: Lang, name: &'a str) -> &'a str {
         (Lang::Tr, "Night") => "Gece (Night)",
         (Lang::Tr, "Off") => "Kapalı (Off)",
         (Lang::Tr, "Rainbow") => "Gökkuşağı (Rainbow)",
+        (Lang::Tr, "Cyan") => "Camgöbeği (Cyan)",
+        (Lang::Tr, "Full Green") => "Tam Yeşil",
+        (Lang::Tr, "Full Blue") => "Tam Mavi",
+        (Lang::Tr, "Purple") => "Mor",
+        (Lang::Tr, "Orange") => "Turuncu",
+        (Lang::Tr, "Yellow") => "Sarı",
+        (Lang::Tr, "Magenta") => "Magenta",
+        (Lang::Tr, "Turquoise") => "Turkuaz",
+        (Lang::Tr, "Emerald") => "Zümrüt Yeşili",
+        (Lang::Tr, "Gold") => "Altın Sarısı",
+        (Lang::Tr, "Crimson") => "Kızıl",
+        (Lang::Tr, "Sakura Pink") => "Sakura Pembe",
+        (Lang::Tr, "Warm White") => "Sıcak Beyaz",
+        (Lang::Tr, "Aurora") => "Kuzey Işıkları",
+        (Lang::Tr, "Sunset") => "Gün Batımı",
+        (Lang::Tr, "Fire") => "Ateş",
+        (Lang::Tr, "Spectrum") => "Spektrum",
+        (Lang::Tr, "Police") => "Polis Sireni",
         (Lang::En, "Tam Kırmızı") => "Full Red",
         (Lang::En, "Tam Beyaz") => "Full White",
         _ => name,

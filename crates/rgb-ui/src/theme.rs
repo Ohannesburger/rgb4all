@@ -382,9 +382,10 @@ pub fn paint_vector_icon(painter: &egui::Painter, center: Pos2, r: f32, icon: Ve
 pub fn pill_toggle_switch(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
     let desired = Vec2::new(38.0, 20.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(desired, sense);
+    let (rect, mut resp) = ui.allocate_exact_size(desired, sense);
     if enabled && resp.clicked() {
         *on = !*on;
+        resp.mark_changed();
     }
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
@@ -424,7 +425,11 @@ pub fn pill_toggle_switch(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response
         };
         p.circle_filled(Pos2::new(knob_x, rect.center().y), knob_r, knob_col);
     }
-    resp
+    if enabled {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    }
 }
 
 pub fn pill_badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, border: Color32) {

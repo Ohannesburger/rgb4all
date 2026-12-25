@@ -147,11 +147,10 @@ pub fn compute_target_color(
             d.current_color.b as f32,
         ),
         Effect::Static { color } => (color.r as f32, color.g as f32, color.b as f32),
-        _ => (
-            d.current_color.r as f32,
-            d.current_color.g as f32,
-            d.current_color.b as f32,
-        ),
+        other => {
+            let m = rgb_core::engine::eval_effect(other, t_sec, lhm);
+            (m.r as f32, m.g as f32, m.b as f32)
+        }
     };
 
     SmoothRgb {

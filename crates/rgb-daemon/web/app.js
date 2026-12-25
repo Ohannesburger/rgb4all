@@ -56,8 +56,16 @@ const I18N = {
     secToken: 'Token Auth',
     eff_Static: 'Static',
     eff_Breathing: 'Breathing',
+    eff_ColorPulse: 'Color Pulse',
     eff_Rainbow: 'Rainbow',
+    eff_SpectrumCycle: 'Spectrum Cycle',
     eff_Wave: 'Wave',
+    eff_Cyberpunk: 'Cyberpunk',
+    eff_Aurora: 'Aurora',
+    eff_Sunset: 'Sunset',
+    eff_Candle: 'Candle / Fire',
+    eff_Strobe: 'Strobe',
+    eff_Police: 'Police Siren',
     eff_TempReactive: 'Temp Reactive (LHM)',
     eff_ScreenAmbience: 'Screen Ambience (DXGI)',
     eff_Off: 'Off',
@@ -70,7 +78,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Full Red',
     'prof_Tam Beyaz': 'Full White',
     prof_Rainbow: 'Rainbow',
-    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.6.1 Unified Exe',
+    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.6.2 Unified Exe',
     updateAvailable: 'New update available',
     updateNow: 'Update Now',
     updating: 'Updating...',
@@ -137,8 +145,16 @@ const I18N = {
     secToken: 'Token Korumalı',
     eff_Static: 'Sabit (Static)',
     eff_Breathing: 'Nefes (Breathing)',
+    eff_ColorPulse: 'Çift Renk Nabız',
     eff_Rainbow: 'Gökkuşağı (Rainbow)',
+    eff_SpectrumCycle: 'Spektrum Döngü',
     eff_Wave: 'Dalga (Wave)',
+    eff_Cyberpunk: 'Cyberpunk',
+    eff_Aurora: 'Kuzey Işıkları (Aurora)',
+    eff_Sunset: 'Gün Batımı (Sunset)',
+    eff_Candle: 'Mum / Ateş',
+    eff_Strobe: 'Flaş (Strobe)',
+    eff_Police: 'Polis Sireni',
     eff_TempReactive: 'Sıcaklık Reaktif (LHM)',
     eff_ScreenAmbience: 'Ekran Ambiyansı (DXGI)',
     eff_Off: 'Kapalı (Off)',
@@ -151,7 +167,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Tam Kırmızı',
     'prof_Tam Beyaz': 'Tam Beyaz',
     prof_Rainbow: 'Gökkuşağı (Rainbow)',
-    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.1 Tek Exe',
+    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.2 Tek Exe',
     updateAvailable: 'Yeni güncelleme mevcut',
     updateNow: 'Şimdi Güncelle',
     updating: 'Güncelleniyor...',
@@ -165,8 +181,12 @@ const I18N = {
   },
 };
 
-const CURRENT_VERSION = 'v0.6.1';
-const BUILTIN_PROFILES = new Set(['Work', 'Gaming', 'Cinema', 'AI Load', 'Night', 'Off']);
+const CURRENT_VERSION = 'v0.6.2';
+const BUILTIN_PROFILES = new Set([
+  'Work', 'Gaming', 'Cinema', 'AI Load', 'Night', 'Tam Kırmızı', 'Tam Beyaz', 'Cyan', 'Cyberpunk', 'Off',
+  'Full Green', 'Full Blue', 'Purple', 'Orange', 'Yellow', 'Magenta', 'Turquoise', 'Emerald',
+  'Gold', 'Crimson', 'Sakura Pink', 'Warm White', 'Aurora', 'Sunset', 'Fire', 'Spectrum', 'Police', 'Rainbow',
+]);
 
 const urlLang = new URLSearchParams(location.search).get('lang');
 let currentLang = (urlLang && I18N[urlLang] ? urlLang : null)
@@ -315,8 +335,16 @@ function buildEffect(type, color) {
   switch (type) {
     case 'Off': return { type: 'Off' };
     case 'Breathing': return { type: 'Breathing', color, speed: 1.0 };
+    case 'ColorPulse': return { type: 'ColorPulse', color, secondary: { r: 157, g: 0, b: 255 }, speed: 1.0 };
     case 'Rainbow': return { type: 'Rainbow', speed: 1.0 };
+    case 'SpectrumCycle': return { type: 'SpectrumCycle', speed: 1.0 };
     case 'Wave': return { type: 'Wave', colors: [color, { r: 160, g: 40, b: 255 }, { r: 0, g: 255, b: 180 }], speed: 0.8 };
+    case 'Cyberpunk': return { type: 'Cyberpunk', speed: 1.0 };
+    case 'Aurora': return { type: 'Aurora', speed: 0.8 };
+    case 'Sunset': return { type: 'Sunset', speed: 0.8 };
+    case 'Candle': return { type: 'Candle', color, speed: 1.0 };
+    case 'Strobe': return { type: 'Strobe', color, speed: 1.0 };
+    case 'Police': return { type: 'Police', speed: 1.0 };
     case 'TempReactive': return {
       type: 'TempReactive',
       source: 'GPU',
@@ -772,10 +800,11 @@ function render(data) {
   $('btn-ui-windows')?.classList.toggle('active', preferredUi === 'windows');
   $('btn-ui-web')?.classList.toggle('active', preferredUi === 'web');
 
-  // Profiles
+  // Profiles (max 10 in top quick bar; remaining in Master Control pull-down)
+  const allProfs = data.profiles || [];
   const pGrid = $('profiles-grid');
   pGrid.innerHTML = '';
-  (data.profiles || []).forEach((p) => {
+  allProfs.slice(0, 10).forEach((p) => {
     const chip = document.createElement('div');
     const isActive = data.active_profile === p.name;
     chip.className = 'profile-chip' + (isActive ? ' active' : '');
@@ -803,6 +832,19 @@ function render(data) {
 
     pGrid.appendChild(chip);
   });
+
+  const presetSel = $('master-preset-select');
+  if (presetSel) {
+    const overflow = allProfs.slice(10);
+    presetSel.innerHTML = `<option value="">${currentLang === 'tr' ? 'Hazır profil seç...' : 'Select preset...'}</option>`;
+    overflow.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.name;
+      opt.textContent = I18N[currentLang][`prof_${p.name}`] || p.name;
+      if (data.active_profile === p.name) opt.selected = true;
+      presetSel.appendChild(opt);
+    });
+  }
 
   // Brand Filters
   const devs = data.devices || [];
@@ -881,8 +923,16 @@ function render(data) {
         <select class="dev-eff">
           <option value="Static" ${effType === 'Static' ? 'selected' : ''}>${t('eff_Static')}</option>
           <option value="Breathing" ${effType === 'Breathing' ? 'selected' : ''}>${t('eff_Breathing')}</option>
+          <option value="ColorPulse" ${effType === 'ColorPulse' ? 'selected' : ''}>${t('eff_ColorPulse')}</option>
           <option value="Rainbow" ${effType === 'Rainbow' ? 'selected' : ''}>${t('eff_Rainbow')}</option>
+          <option value="SpectrumCycle" ${effType === 'SpectrumCycle' ? 'selected' : ''}>${t('eff_SpectrumCycle')}</option>
           <option value="Wave" ${effType === 'Wave' ? 'selected' : ''}>${t('eff_Wave')}</option>
+          <option value="Cyberpunk" ${effType === 'Cyberpunk' ? 'selected' : ''}>${t('eff_Cyberpunk')}</option>
+          <option value="Aurora" ${effType === 'Aurora' ? 'selected' : ''}>${t('eff_Aurora')}</option>
+          <option value="Sunset" ${effType === 'Sunset' ? 'selected' : ''}>${t('eff_Sunset')}</option>
+          <option value="Candle" ${effType === 'Candle' ? 'selected' : ''}>${t('eff_Candle')}</option>
+          <option value="Strobe" ${effType === 'Strobe' ? 'selected' : ''}>${t('eff_Strobe')}</option>
+          <option value="Police" ${effType === 'Police' ? 'selected' : ''}>${t('eff_Police')}</option>
           <option value="TempReactive" ${effType === 'TempReactive' ? 'selected' : ''}>${t('eff_TempReactive')}</option>
           <option value="ScreenAmbience" ${effType === 'ScreenAmbience' ? 'selected' : ''}>${t('eff_ScreenAmbience')}</option>
           <option value="Off" ${effType === 'Off' ? 'selected' : ''}>${t('eff_Off')}</option>
@@ -992,6 +1042,11 @@ $('global-brightness').oninput = (e) => {
   const fill = $('smooth-bar-fill');
   if (fill) fill.style.width = `${e.target.value}%`;
 };
+$('master-preset-select')?.addEventListener('change', (e) => {
+  const name = e.target.value;
+  if (!name) return;
+  api(`/api/profiles/${encodeURIComponent(name)}/apply`, 'POST').then(render).catch(() => {});
+});
 $('btn-apply-all').onclick = (e) => {
   motionAnim(e.currentTarget, { scale: [1, 0.94, 1] }, { duration: 0.22 });
   const color = hexToRgb($('global-color').value);

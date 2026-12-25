@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.6.1-00b4ff" alt="Sürüm v0.6.1">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.6.2-00b4ff" alt="Sürüm v0.6.2">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -146,7 +146,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.5.2` *(Kod Kompaktlığı & Refactor)*:** Ortak **`crates/rgb-smbus`** crate'i (ProgramFiles öncelikli `PawnIOLib.dll` yükleme; `driver-corsair` ve `driver-amd` toplam `-650+` satır sadeleşme) ve boşta `1000 ms` `rgb-ui` çizim döngüsü.
 - **`v0.5.3` *(Razer Bugfix)*:** **Razer Cobra Pro (`1532:00B0`/`0x00AF`)** ve modern Razer fareler (`0x0078..=0x00FF`) için `tx_id = 0x1F` düzeltmesi, `HidD_GetFeature` yanıt doğrulaması ve otomatik `0x1F ↔ 0xFF` fallback.
 - **`v0.6.0` *(MSI & Otomatik Güncelleyici)*:** Klasör seçilebilir resmi WiX v5 `.msi` kurulum sihirbazı, sıfır `powershell.exe`/`cmd.exe`, tray **"Güncellemeleri Kontrol Et..."**, **`All done`** ekranı, sol kenar çubuğu UI ve **Logitech G915 TKL uyku düzeltmesi**.
-- **`v0.6.1` *(Güncel — Tek Exe, Çerçevesiz UI, Kulaklık Önizleme & Markalı Installer)*:** Masaüstü UI ve servis **tek `rgb4all.exe`** içinde birleştirildi (Windows UI varsayılan, ~5 MB RAM isteyenlere Web UI opsiyonel), tekil instance odaklama kilidi, entegre pencere kontrolleri + tam kutu ampullü kedi logosu, özel **`uninstall.exe`**, **Kulaklık (`Headset`)** desteği ve canlı önizlemesi, markalı `.msi` görselleri ve **`installer` / `portable`** paket isimlendirmesi.
+- **`v0.6.1` *(Tek Exe, Çerçevesiz UI, Kulaklık Önizleme & Markalı Installer)*:** Masaüstü UI ve servis **tek `rgb4all.exe`** içinde birleştirildi (Windows UI varsayılan, ~5 MB RAM isteyenlere Web UI opsiyonel), tekil instance odaklama kilidi, entegre pencere kontrolleri + tam kutu ampullü kedi logosu, özel **`uninstall.exe`**, **Kulaklık (`Headset`)** desteği ve canlı önizlemesi, markalı `.msi` görselleri ve **`installer` / `portable`** paket isimlendirmesi.
+- **`v0.6.2` *(Güncel — Tray Çıkış Senkronizasyonu, Başlangıç Anahtarı, 15 Global Efekt / 28 Profil & Donmayan Kaldırıcı)*:** Görev çubuğundan çıkışta UI'ın açık kalıp servisi yeniden başlatması düzeltildi, `pill_toggle_switch` tıklama hatası giderilip **"Windows ile Başlat"** anahtarı eklendi, `uninstall.exe` `%TEMP%`'e kopyalanıp arka planda çalışacak şekilde güncellendi (*"Ayarlarımı koru"* seçiliyken kilitlenme giderildi), üst Hızlı Profiller **10** adetle sınırlandırılıp **16 Global Renk + 15 Efekt + 18 ekstra hazır profil** Genel Kontrol açılır menüsüne eklendi.
 - **`v0.7.0` *(Planlandı)*:** **Tam ev destekli Home Assistant entegrasyonu** — MQTT Auto-Discovery, dahili OpenRGB SDK sunucusu (`:6742`) ve Nanoleaf / Philips Hue / Govee oda/ev senkronizasyonu.
 - **`v0.8.0` *(Planlandı)*:** **Kablosuz Pil & Çevre Birimi Merkezi** — görev çubuğu pil yüzdesi, 12 saatlik şarj tahmini, hızlı mouse DPI seçici ve HA pil sensörleri.
 

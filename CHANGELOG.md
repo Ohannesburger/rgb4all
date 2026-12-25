@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.6.2] - 2026-12-25
+
+### Tray Quit Sync, Startup & Background Service Toggles, Global Color/Effect Presets & Non-Freezing Uninstaller
+- **Tray `Quit / Çıkış` Closes UI & Daemon Cleanly (`tray.rs`, `win_os.rs`, `app.rs`):** Tray right-click **Quit** now sends `WM_CLOSE` to all open `rgb4all` UI windows and terminates lingering helpers before exiting the daemon, and `RgbUiApp` marks `auto_start_attempted = true` once connected so an already-connected UI never resurrects the daemon after Tray Quit. Also `rgb4all.exe serve` uses a silent single-instance mutex check without opening a browser tab on duplicate launch.
+- **Working `pill_toggle_switch` & `"Start with Windows"` (`theme.rs`, `installer.rs`, `app.rs`):** Fixed `pill_toggle_switch()` missing `resp.mark_changed()` (which made `"Run rgb4all background service"` unclickable), made `draw_auto_row` clickable across the full row, added a dedicated **"Start rgb4all with Windows / Windows açılışında rgb4all'u otomatik başlat"** toggle using `HKCU\...\Run` (or elevated Task Scheduler) + active install-dir detection.
+- **Non-Freezing Self-Evacuating `uninstall.exe` (`uninstaller_ui.rs`, `installer.rs`, `win_os.rs`):** Copies itself to `%TEMP%` (`--from-temp`) before running so `INSTALLFOLDER` is unlocked, optimizes `uninstall_msi_product_if_registered()` with filtered `reg query /f rgb4all`, preserves `config.toml`/`state.json` cleanly when *"Keep my settings"* is checked, runs uninstall on a background thread with a live spinner + in-window completion card (zero `MessageBoxW` freeze), and schedules temp cleanup via `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)`.
+- **Global Default Colors & Effects + Max-10 Quick Profiles & Master Control Pull-Down (`rgb-core`, `rgb-ui`, `web/`):** Added 8 new global RGB effects (**Color Pulse**, **Spectrum Cycle**, **Cyberpunk**, **Aurora**, **Sunset**, **Candle / Fire**, **Strobe**, **Police Siren** — 15 total), 16 one-click Global Default Color swatches in Master Control, and 28 built-in presets: top **Quick Profiles** bar is capped at **10**, with the remaining **18** presets & custom overflow profiles in the **Master Control pull-down menu**.
+
 ## [v0.6.1] - 2026-12-25
 
 ### Unified Single-Exe (`rgb4all.exe`), Dedicated `uninstall.exe`, Frameless UI, Headset Preview & Branded `.msi`
