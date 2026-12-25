@@ -245,10 +245,20 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Tr, "eff_Off") => "Kapalı (Off)",
 
         (Lang::En, "sig_roadmap") => {
-            "Open-source multi-vendor Rust RGB controller · v0.6.0 Setup & Updater"
+            "Open-source multi-vendor Rust RGB controller · v0.6.1 Unified Exe"
         }
         (Lang::Tr, "sig_roadmap") => {
-            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.0 Kurulum & Güncelleyici"
+            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.1 Tek Exe"
+        }
+
+        (Lang::En, "daemon_card_title") => "Background Service & Interface",
+        (Lang::Tr, "daemon_card_title") => "Arka Plan Servisi ve Arayüz",
+
+        (Lang::En, "uninstall_msi_hint") => {
+            "To uninstall rgb4all cleanly, run uninstall.exe inside the installation folder or remove it from Windows Settings > Apps."
+        }
+        (Lang::Tr, "uninstall_msi_hint") => {
+            "rgb4all'u temiz kaldırmak için kurulum klasöründeki uninstall.exe dosyasını çalıştırın veya Windows Ayarlar > Uygulamalar'dan kaldırın."
         }
 
         (Lang::En, "nav_dashboard") => "Dashboard",
@@ -288,10 +298,10 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Tr, "updates_card_title") => "Yazılım Güncellemeleri",
 
         (Lang::En, "updates_card_desc") => {
-            "Checks GitHub Releases, verifies SHA-256 checksums, and updates both rgb4all.exe and rgb4all-ui.exe while preserving your settings."
+            "Checks GitHub Releases, verifies SHA-256 checksums, and updates the unified rgb4all.exe while preserving your settings."
         }
         (Lang::Tr, "updates_card_desc") => {
-            "GitHub sürümlerini kontrol eder, SHA-256 doğrulaması yapar ve ayarlarınızı koruyarak hem rgb4all.exe hem rgb4all-ui.exe dosyalarını günceller."
+            "GitHub sürümlerini kontrol eder, SHA-256 doğrulaması yapar ve ayarlarınızı koruyarak tekil rgb4all.exe dosyasını günceller."
         }
 
         (Lang::En, "updates_download_msi") => "Download .msi Installer",
@@ -356,17 +366,17 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "settings_lbl_uimode") => "Default Tray Interface:",
         (Lang::Tr, "settings_lbl_uimode") => "Varsayılan Görev Çubuğu Arayüzü:",
 
-        (Lang::En, "settings_use_win_ui") => "Use Windows UI",
-        (Lang::Tr, "settings_use_win_ui") => "Windows UI Kullan",
+        (Lang::En, "settings_use_win_ui") => "Windows UI (Default)",
+        (Lang::Tr, "settings_use_win_ui") => "Windows UI (Varsayılan)",
 
-        (Lang::En, "settings_use_web_ui") => "Use Web UI",
-        (Lang::Tr, "settings_use_web_ui") => "Web UI Kullan",
+        (Lang::En, "settings_use_web_ui") => "Web UI (Low RAM)",
+        (Lang::Tr, "settings_use_web_ui") => "Web UI (Düşük RAM)",
 
         (Lang::En, "settings_uimode_hint") => {
-            "Left-clicking the Windows tray icon opens the selected UI (right-click offers both)."
+            "Windows UI opens by default. Switch to Web UI if you prefer zero desktop window RAM (~5 MB total background usage)."
         }
         (Lang::Tr, "settings_uimode_hint") => {
-            "Sistem tepsisi (tray) simgesine sol tıklayınca seçili arayüz açılır (sağ tıkta her ikisi de bulunur)."
+            "Varsayılan olarak Windows UI açılır. Daha düşük RAM kullanımı isterseniz Web UI seçebilirsiniz (~5 MB toplam arka plan kullanımı)."
         }
 
         (Lang::En, "settings_lbl_net") => "Network & Auth:",

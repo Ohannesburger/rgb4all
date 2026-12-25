@@ -134,6 +134,7 @@ pub enum DeviceBrand {
 pub enum DeviceKind {
     Keyboard,
     Mouse,
+    Headset,
     Cooler,
     Motherboard,
     Gpu,

@@ -105,7 +105,11 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    // Parse command while skipping global flag/value pairs like `--wait-pid 1234` or `--show-updated v0.6.0`
+    // Unified single-exe dispatch:
+    //   rgb4all.exe                                -> launches native Desktop UI (auto-starts daemon)
+    //   rgb4all.exe --ui / --settings / --setup / --setup-done <ver> -> launches native Desktop UI
+    //   rgb4all.exe --uninstall / --uninstall-silent -> launches dedicated Uninstaller UI
+    //   rgb4all.exe serve [--no-tray]              -> runs background daemon + system tray
     let mut show_updated_ver: Option<String> = None;
     let mut positional: Vec<&str> = Vec::new();
     let mut i = 1usize;
@@ -123,6 +127,25 @@ fn main() -> Result<()> {
             s => positional.push(s),
         }
         i += 1;
+    }
+
+    let wants_ui = positional.is_empty()
+        || args.iter().any(|a| {
+            matches!(
+                a.as_str(),
+                "--ui"
+                    | "--settings"
+                    | "--setup"
+                    | "--setup-done"
+                    | "--updated"
+                    | "--launch-daemon"
+                    | "--uninstall"
+                    | "--uninstall-silent"
+            )
+        });
+    if wants_ui && !positional.iter().any(|p| *p == "serve" || *p == "scan" || *p == "diag" || *p == "setup" || *p == "update" || *p == "g915-diag" || *p == "version") {
+        let _ = rgb_ui::run_from_args(&args);
+        return Ok(());
     }
 
     let cmd = positional.first().copied().unwrap_or("serve");
@@ -463,19 +486,9 @@ async fn run_async_server(
         bind_addr
     );
     if let Some(ver) = show_updated_ver {
-        let ui_exe = std::env::current_exe()
-            .ok()
-            .and_then(|p| {
-                p.parent().map(|d| {
-                    d.join(if cfg!(windows) {
-                        "rgb4all-ui.exe"
-                    } else {
-                        "rgb4all-ui"
-                    })
-                })
-            })
-            .filter(|p| p.is_file());
-        if let Some(exe) = ui_exe {
+        // When upgrading from v0.5.x/v0.6.0 via auto-updater, clean up legacy separate rgb4all-ui.exe
+        cleanup_legacy_ui_binary_and_shortcuts();
+        if let Ok(exe) = std::env::current_exe() {
             let mut cmd = std::process::Command::new(&exe);
             cmd.args(["--setup-done", &ver]);
             if let Some(parent) = exe.parent() {
@@ -483,7 +496,62 @@ async fn run_async_server(
             }
             let _ = cmd.spawn();
         }
+    } else {
+        cleanup_legacy_ui_binary_and_shortcuts();
     }
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+fn cleanup_legacy_ui_binary_and_shortcuts() {
+    #[cfg(windows)]
+    {
+        let Ok(cur) = std::env::current_exe() else { return };
+        let Some(exe_dir) = cur.parent() else { return };
+        let legacy_ui = exe_dir.join("rgb4all-ui.exe");
+        let legacy_bak = exe_dir.join("rgb4all-ui.exe.bak");
+        let legacy_old = exe_dir.join("rgb4all-ui.exe.old");
+        let _ = std::fs::remove_file(&legacy_old);
+        if legacy_ui.exists() || legacy_bak.exists() {
+            let _ = rgb_core::win_os::terminate_rgb4all_processes(Some(exe_dir), true);
+            if std::fs::remove_file(&legacy_ui).is_err() && legacy_ui.exists() {
+                let _ = std::fs::rename(&legacy_ui, &legacy_old);
+            }
+            let _ = std::fs::remove_file(&legacy_bak);
+
+            // Rewrite legacy desktop & start menu shortcuts to point to the unified rgb4all.exe
+            let mut shortcuts = Vec::new();
+            if let Ok(home) = std::env::var("USERPROFILE") {
+                shortcuts.push(PathBuf::from(home).join("Desktop").join("rgb4all.lnk"));
+            }
+            shortcuts.push(PathBuf::from(r"C:\Users\Public\Desktop\rgb4all.lnk"));
+            if let Ok(appdata) = std::env::var("APPDATA") {
+                shortcuts.push(
+                    PathBuf::from(appdata)
+                        .join("Microsoft")
+                        .join("Windows")
+                        .join("Start Menu")
+                        .join("Programs")
+                        .join("rgb4all")
+                        .join("rgb4all.lnk"),
+                );
+            }
+            if let Ok(pd) = std::env::var("ProgramData") {
+                shortcuts.push(
+                    PathBuf::from(pd)
+                        .join("Microsoft")
+                        .join("Windows")
+                        .join("Start Menu")
+                        .join("Programs")
+                        .join("rgb4all")
+                        .join("rgb4all.lnk"),
+                );
+            }
+            for lnk in shortcuts {
+                if lnk.is_file() {
+                    let _ = rgb_core::win_os::create_shell_shortcut(&lnk, &cur, "", exe_dir, &cur);
+                }
+            }
+        }
+    }
 }

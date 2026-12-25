@@ -61,11 +61,16 @@ pub fn run_cleanup_if_requested(args: &[String]) -> bool {
     }
 
     if let Some(pid) = wait_pid {
-        wait_for_pid_exit(pid, 10_000);
+        let timeout = if cleanup_dir.is_some() || cleanup_file.is_some() {
+            60_000
+        } else {
+            10_000
+        };
+        wait_for_pid_exit(pid, timeout);
     }
 
     if let Some(dir) = cleanup_dir {
-        for _ in 0..10 {
+        for _ in 0..25 {
             if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
                 break;
             }
@@ -75,7 +80,7 @@ pub fn run_cleanup_if_requested(args: &[String]) -> bool {
     }
 
     if let Some(file) = cleanup_file {
-        for _ in 0..10 {
+        for _ in 0..25 {
             if !file.exists() || std::fs::remove_file(&file).is_ok() {
                 break;
             }
@@ -85,6 +90,198 @@ pub fn run_cleanup_if_requested(args: &[String]) -> bool {
     }
 
     false
+}
+
+/// Returns `true` if any other `rgb4all.exe` or `rgb4all-ui.exe` process is currently running.
+pub fn is_rgb4all_running() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        };
+
+        let my_pid = std::process::id();
+        let mut found = false;
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+                return false;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snap, &mut entry) != 0 {
+                loop {
+                    let pid = entry.th32ProcessID;
+                    if pid != my_pid && pid != 0 {
+                        let end = entry
+                            .szExeFile
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(entry.szExeFile.len());
+                        let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                        if name.eq_ignore_ascii_case("rgb4all.exe")
+                            || name.eq_ignore_ascii_case("rgb4all-ui.exe")
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if Process32NextW(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+        }
+        found
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Enforce strict single-instance for the desktop UI across all launch modes.
+/// If another UI instance already holds the lock, restores and focuses its window.
+pub fn acquire_single_ui_lock_or_focus() -> bool {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::null;
+        use std::sync::atomic::{AtomicPtr, Ordering};
+        use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+
+        static UI_MUTEX: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+
+        let mutex_name: Vec<u16> = OsStr::new("Local\\rgb4all_ui_single_instance_mutex")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        unsafe {
+            let handle = CreateMutexW(null(), 0, mutex_name.as_ptr());
+            if !handle.is_null() {
+                if GetLastError() == ERROR_ALREADY_EXISTS {
+                    focus_existing_rgb4all_window();
+                    return false;
+                }
+                UI_MUTEX.store(handle, Ordering::SeqCst);
+            }
+        }
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
+#[cfg(windows)]
+fn focus_existing_rgb4all_window() {
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
+        ShowWindow, SW_RESTORE,
+    };
+
+    unsafe extern "system" fn enum_cb(hwnd: HWND, _lparam: isize) -> i32 {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let my_pid = std::process::id();
+        if pid == 0 || pid == my_pid {
+            return 1;
+        }
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return 1;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(h);
+        if ok != 0 {
+            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            let file = path
+                .rsplit(['\\', '/'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if file == "rgb4all.exe" || file == "rgb4all-ui.exe" {
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                SetForegroundWindow(hwnd);
+                return 0;
+            }
+        }
+        1
+    }
+
+    unsafe {
+        EnumWindows(Some(enum_cb), 0);
+    }
+}
+
+/// Check whether `dir` is writable by the current process (e.g., to decide if UAC elevation is needed).
+pub fn is_dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".rgb4all-write-test-{}", std::process::id()));
+    match std::fs::write(&probe, b"ok") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// If rgb4all was installed via MSI (`HKLM\...\Uninstall\{GUID}`), silently unregister it with `msiexec /x`.
+pub fn uninstall_msi_product_if_registered() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        for root in [
+            r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+            r"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        ] {
+            let Ok(out) = std::process::Command::new("reg")
+                .args(["query", root, "/s", "/v", "DisplayName"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output()
+            else {
+                continue;
+            };
+            let txt = String::from_utf8_lossy(&out.stdout);
+            let mut current_key: Option<String> = None;
+            for line in txt.lines() {
+                let trimmed = line.trim();
+                if trimmed.starts_with("HKEY_") {
+                    current_key = Some(trimmed.to_string());
+                } else if let Some(ref key) = current_key {
+                    if trimmed.contains("DisplayName") && trimmed.ends_with("rgb4all") {
+                        if let Some(sub) = key.rsplit('\\').next() {
+                            if sub.starts_with('{') && sub.ends_with('}') {
+                                let _ = std::process::Command::new("msiexec.exe")
+                                    .args(["/x", sub, "/qn", "/norestart"])
+                                    .creation_flags(CREATE_NO_WINDOW)
+                                    .output();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Terminate running `rgb4all.exe` (and optionally `rgb4all-ui.exe`) processes via Win32 ToolHelp.

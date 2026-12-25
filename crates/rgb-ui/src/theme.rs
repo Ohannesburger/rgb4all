@@ -776,28 +776,114 @@ pub fn github_icon_button(ui: &mut Ui, tooltip: &str) -> Response {
         .on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-pub fn paint_brand_title(ui: &mut Ui) {
+pub fn paint_brand_title_sized(ui: &mut Ui, size: f32) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.label(
             egui::RichText::new("rgb")
-                .size(21.0)
+                .size(size)
                 .strong()
                 .color(Color32::from_rgb(56, 189, 248)),
         );
         ui.label(
             egui::RichText::new("4")
-                .size(21.0)
+                .size(size)
                 .strong()
                 .color(Color32::from_rgb(167, 139, 250)),
         );
         ui.label(
             egui::RichText::new("all")
-                .size(21.0)
+                .size(size)
                 .strong()
                 .color(Color32::from_rgb(52, 211, 153)),
         );
     });
+}
+
+pub fn paint_brand_title(ui: &mut Ui) {
+    paint_brand_title_sized(ui, 21.0);
+}
+
+/// Enable native 8-direction edge/corner resizing on frameless windows.
+pub fn handle_frameless_resize(ctx: &egui::Context, ui: &mut Ui) {
+    let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    if is_max {
+        return;
+    }
+    let rect = ctx.content_rect();
+    let m = 5.0;
+    let c = 12.0;
+    let zones = [
+        ("rnw", Rect::from_min_max(rect.min, rect.min + Vec2::splat(c)), egui::ResizeDirection::NorthWest, egui::CursorIcon::ResizeNwSe),
+        ("rne", Rect::from_min_max(Pos2::new(rect.right() - c, rect.top()), Pos2::new(rect.right(), rect.top() + c)), egui::ResizeDirection::NorthEast, egui::CursorIcon::ResizeNeSw),
+        ("rsw", Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - c), Pos2::new(rect.left() + c, rect.bottom())), egui::ResizeDirection::SouthWest, egui::CursorIcon::ResizeNeSw),
+        ("rse", Rect::from_min_max(rect.max - Vec2::splat(c), rect.max), egui::ResizeDirection::SouthEast, egui::CursorIcon::ResizeNwSe),
+        ("rn", Rect::from_min_max(Pos2::new(rect.left() + c, rect.top()), Pos2::new(rect.right() - c, rect.top() + m)), egui::ResizeDirection::North, egui::CursorIcon::ResizeNorthSouth),
+        ("rs", Rect::from_min_max(Pos2::new(rect.left() + c, rect.bottom() - m), Pos2::new(rect.right() - c, rect.bottom())), egui::ResizeDirection::South, egui::CursorIcon::ResizeNorthSouth),
+        ("rw", Rect::from_min_max(Pos2::new(rect.left(), rect.top() + c), Pos2::new(rect.left() + m, rect.bottom() - c)), egui::ResizeDirection::West, egui::CursorIcon::ResizeEastWest),
+        ("re", Rect::from_min_max(Pos2::new(rect.right() - m, rect.top() + c), Pos2::new(rect.right(), rect.bottom() - c)), egui::ResizeDirection::East, egui::CursorIcon::ResizeEastWest),
+    ];
+    for (id, zrect, dir, cursor) in zones {
+        let resp = ui.interact(zrect, egui::Id::new(id), Sense::drag());
+        if resp.hovered() {
+            ctx.set_cursor_icon(cursor);
+        }
+        if resp.drag_started() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(dir));
+        }
+    }
+}
+
+/// Integrated Windows 11-style Minimize / Maximize / Close buttons for frameless windows.
+pub fn draw_window_titlebar_controls(ui: &mut Ui, ctx: &egui::Context) {
+    let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    ui.spacing_mut().item_spacing.x = 2.0;
+
+    // Close
+    let (cr, cresp) = ui.allocate_exact_size(Vec2::new(34.0, 26.0), Sense::click());
+    if cresp.hovered() {
+        ui.painter().rect_filled(cr, CornerRadius::same(6), DANGER);
+    }
+    let cc = cr.center();
+    let s = 4.2;
+    let c_col = if cresp.hovered() { Color32::WHITE } else { TEXT_MUTED };
+    ui.painter().line_segment([Pos2::new(cc.x - s, cc.y - s), Pos2::new(cc.x + s, cc.y + s)], Stroke::new(1.35, c_col));
+    ui.painter().line_segment([Pos2::new(cc.x + s, cc.y - s), Pos2::new(cc.x - s, cc.y + s)], Stroke::new(1.35, c_col));
+    if cresp.clicked() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    // Maximize / Restore
+    let (mr, mresp) = ui.allocate_exact_size(Vec2::new(34.0, 26.0), Sense::click());
+    if mresp.hovered() {
+        ui.painter().rect_filled(mr, CornerRadius::same(6), Color32::from_rgba_unmultiplied(148, 163, 184, 38));
+    }
+    let mc = mr.center();
+    let m_col = if mresp.hovered() { TEXT_PRIMARY } else { TEXT_MUTED };
+    ui.painter().rect_stroke(
+        Rect::from_center_size(mc, Vec2::splat(8.5)),
+        CornerRadius::same(1),
+        Stroke::new(1.25, m_col),
+        StrokeKind::Inside,
+    );
+    if mresp.clicked() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max));
+    }
+
+    // Minimize
+    let (nr, nresp) = ui.allocate_exact_size(Vec2::new(34.0, 26.0), Sense::click());
+    if nresp.hovered() {
+        ui.painter().rect_filled(nr, CornerRadius::same(6), Color32::from_rgba_unmultiplied(148, 163, 184, 38));
+    }
+    let nc = nr.center();
+    let n_col = if nresp.hovered() { TEXT_PRIMARY } else { TEXT_MUTED };
+    ui.painter().line_segment(
+        [Pos2::new(nc.x - 4.8, nc.y + 1.0), Pos2::new(nc.x + 4.8, nc.y + 1.0)],
+        Stroke::new(1.35, n_col),
+    );
+    if nresp.clicked() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+    }
 }
 
 pub fn load_app_icon_data() -> Option<egui::IconData> {

@@ -572,6 +572,43 @@ impl RgbDevice for LogitechDevice {
     }
 }
 
+fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
+    if matches!(pid, 0x0A5B | 0x0A87 | 0x0AB5 | 0x0AFE | 0x0AF7) {
+        return DeviceKind::Headset;
+    }
+    let p = product.unwrap_or("").to_ascii_lowercase();
+    if p.contains("g733")
+        || p.contains("g933")
+        || p.contains("g935")
+        || p.contains("g633")
+        || p.contains("g635")
+        || p.contains("headset")
+        || p.contains("pro x")
+        || p.contains("astro")
+    {
+        DeviceKind::Headset
+    } else if p.contains("mouse")
+        || p.contains("g502")
+        || p.contains("g305")
+        || p.contains("g203")
+        || p.contains("pro wireless")
+        || p.contains("superlight")
+    {
+        DeviceKind::Mouse
+    } else if p.contains("keyboard")
+        || p.contains("g815")
+        || p.contains("g915")
+        || p.contains("g512")
+        || p.contains("g513")
+        || p.contains("g713")
+        || p.contains("g715")
+    {
+        DeviceKind::Keyboard
+    } else {
+        DeviceKind::Other
+    }
+}
+
 fn is_wireless_wakeup_packet(
     buf: &[u8],
     dev_idx: u8,
@@ -661,7 +698,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     .clone()
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or_else(|| format!("Logitech RGB (0x{:04X})", info.pid)),
-                DeviceKind::Other,
+                guess_generic_logitech_kind(info.pid, info.product_string.as_deref()),
                 4,
                 false,
                 0x01,

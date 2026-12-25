@@ -9,11 +9,12 @@ use crate::installer::{
 };
 use crate::rig_preview::RigPreviewState;
 use crate::theme::{
-    apply_theme, danger_button, github_icon_button, glass_frame, glass_subcard, gradient_button,
-    icon_pill_badge, load_logo_texture, paint_ambient_background, paint_brand_title,
-    paint_vector_icon, pill_badge, pill_toggle_switch, profile_chip_button, styled_icon_button,
-    BtnStyle, VectorIcon, BG_BASE, BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT,
-    SURFACE_DEEP, SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, VIOLET_SOFT, WARN_SOFT,
+    apply_theme, danger_button, draw_window_titlebar_controls, github_icon_button, glass_frame,
+    glass_subcard, gradient_button, handle_frameless_resize, icon_pill_badge, load_logo_texture,
+    paint_ambient_background, paint_brand_title_sized, paint_vector_icon, pill_badge,
+    pill_toggle_switch, profile_chip_button, styled_icon_button, BtnStyle, VectorIcon, BG_BASE,
+    BORDER_HI, BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT, SURFACE_DEEP,
+    SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, VIOLET_SOFT, WARN_SOFT,
 };
 use eframe::egui::{
     self, Align, Color32, ComboBox, CornerRadius, Frame, Layout, Margin, Rect, RichText,
@@ -295,7 +296,7 @@ impl RgbUiApp {
                     self.daemon_online = false;
                     self.refreshing_devices = false;
                     self.last_error = Some(msg);
-                    if self.settings.auto_start_daemon && !self.auto_start_attempted {
+                    if self.settings.auto_start_on_launch && !self.auto_start_attempted {
                         self.auto_start_attempted = true;
                         self.worker.send(ApiCommand::StartLocalDaemon);
                     }
@@ -1862,7 +1863,7 @@ impl RgbUiApp {
 
                                 if ui
                                     .checkbox(
-                                        &mut self.settings.auto_start_daemon,
+                                        &mut self.settings.auto_start_on_launch,
                                         tr(lang, "chk_auto_start_daemon"),
                                     )
                                     .changed()
@@ -2258,18 +2259,32 @@ impl RgbUiApp {
             .stroke(Stroke::new(1.0, BORDER_SUBTLE))
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
-                ui.set_min_width(188.0);
-                ui.set_max_width(188.0);
+                ui.set_min_width(206.0);
+                ui.set_max_width(206.0);
                 ui.set_min_height(ui.available_height());
 
+                // Full-box lightbulb-cat logo + large bold rgb4all brand title
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 9.0;
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    let (box_rect, _) = ui.allocate_exact_size(Vec2::splat(68.0), Sense::hover());
+                    ui.painter().rect(
+                        box_rect,
+                        CornerRadius::same(14),
+                        SURFACE_ELEVATED,
+                        Stroke::new(1.2, BORDER_HI),
+                        egui::StrokeKind::Inside,
+                    );
                     if let Some(ref tex) = self.logo_tex {
-                        ui.image((tex.id(), Vec2::splat(30.0)));
+                        ui.painter().image(
+                            tex.id(),
+                            box_rect.shrink(4.0),
+                            Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
                     }
                     ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        paint_brand_title(ui);
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        paint_brand_title_sized(ui, 27.0);
                         let (dot_col, txt) = if self.daemon_online {
                             (EMERALD, tr(lang, "daemon_online"))
                         } else {
@@ -2279,8 +2294,15 @@ impl RgbUiApp {
                             ui.spacing_mut().item_spacing.x = 5.0;
                             let (dr, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                             ui.painter().circle_filled(dr.center(), 3.6, dot_col);
-                            ui.label(RichText::new(txt).size(10.5).color(TEXT_MUTED));
+                            ui.label(RichText::new(txt).size(11.0).color(if self.daemon_online { EMERALD_SOFT } else { WARN_SOFT }));
                         });
+                        if !self.daemon_online
+                            && ui
+                                .small_button(tr(lang, "btn_start_daemon"))
+                                .clicked()
+                        {
+                            self.worker.send(ApiCommand::StartLocalDaemon);
+                        }
                     });
                 });
 
@@ -2594,9 +2616,105 @@ impl RgbUiApp {
         });
     }
 
-    fn draw_system_and_updates_page(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+    fn draw_system_and_updates_page(&mut self, ui: &mut Ui, _ctx: &egui::Context) {
         let lang = self.lang;
-        // 1. Software Updates Card
+        // 1. Background Daemon & Default Interface Card
+        glass_frame().show(ui, |ui| {
+            let w = ui.available_width();
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            ui.label(
+                RichText::new(tr(lang, "daemon_card_title"))
+                    .size(14.0)
+                    .strong()
+                    .color(TEXT_PRIMARY),
+            );
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                if self.daemon_online {
+                    let dver = self
+                        .status
+                        .as_ref()
+                        .map(|s| s.version.as_str())
+                        .unwrap_or(UI_VERSION);
+                    icon_pill_badge(
+                        ui,
+                        VectorIcon::Check,
+                        &format!("{} ({dver} · {})", tr(lang, "daemon_online"), self.settings.daemon_url),
+                        EMERALD_SOFT,
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 24),
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 85),
+                    );
+                } else {
+                    icon_pill_badge(
+                        ui,
+                        VectorIcon::Warn,
+                        tr(lang, "daemon_offline"),
+                        WARN_SOFT,
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 28),
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 115),
+                    );
+                    if styled_icon_button(
+                        ui,
+                        Some(VectorIcon::Power),
+                        tr(lang, "btn_start_daemon"),
+                        BtnStyle::PrimaryGradient,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.worker.send(ApiCommand::StartLocalDaemon);
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if pill_toggle_switch(ui, &mut self.settings.auto_start_on_launch, true).changed() {
+                    self.settings.save();
+                }
+                ui.label(
+                    RichText::new(tr(lang, "chk_auto_start_daemon"))
+                        .size(12.0)
+                        .color(TEXT_PRIMARY),
+                );
+            });
+            ui.add_space(8.0);
+            let current_mode = self
+                .status
+                .as_ref()
+                .map(|s| s.preferred_ui)
+                .unwrap_or(UiMode::Windows);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                ui.label(RichText::new(tr(lang, "settings_lbl_uimode")).size(12.0).strong());
+                for (lbl_key, target) in [
+                    ("settings_use_win_ui", UiMode::Windows),
+                    ("settings_use_web_ui", UiMode::Web),
+                ] {
+                    let active = current_mode == target;
+                    let btn = egui::Button::new(
+                        RichText::new(tr(lang, lbl_key)).size(11.5).strong().color(if active {
+                            Color32::from_rgb(5, 17, 29)
+                        } else {
+                            TEXT_MUTED
+                        }),
+                    )
+                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                    .corner_radius(CornerRadius::same(255));
+                    if ui.add(btn).clicked() && !active {
+                        self.worker.send(ApiCommand::UpdateAutomation(AutomationPatch {
+                            preferred_ui: Some(target),
+                            ..Default::default()
+                        }));
+                    }
+                }
+            });
+            ui.label(RichText::new(tr(lang, "settings_uimode_hint")).size(11.0).color(TEXT_MUTED));
+            ui.label(RichText::new(tr(lang, "setup_ram_note")).size(11.0).color(TEXT_MUTED));
+        });
+
+        // 2. Software Updates Card
         glass_frame().show(ui, |ui| {
             let w = ui.available_width();
             ui.set_min_width(w);
@@ -2688,7 +2806,7 @@ impl RgbUiApp {
             }
         });
 
-        // 2. Preferences, Tray UI Mode & Connection Card
+        // 3. Language, Network, Startup & Conflict Guard Card
         glass_frame().show(ui, |ui| {
             let w = ui.available_width();
             ui.set_min_width(w);
@@ -2700,21 +2818,13 @@ impl RgbUiApp {
                     .color(CYAN_SOFT),
             );
             ui.add_space(6.0);
-            let current_mode = self
-                .status
-                .as_ref()
-                .map(|s| s.preferred_ui)
-                .unwrap_or(UiMode::Windows);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-                ui.label(RichText::new(tr(lang, "settings_lbl_uimode")).size(12.0).strong());
-                for (lbl_key, target) in [
-                    ("settings_use_win_ui", UiMode::Windows),
-                    ("settings_use_web_ui", UiMode::Web),
-                ] {
-                    let active = current_mode == target;
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                ui.label(RichText::new(tr(lang, "settings_lbl_lang")).size(12.0).strong());
+                for (lbl, target) in [("EN — English", Lang::En), ("TR — Türkçe", Lang::Tr)] {
+                    let active = self.lang == target;
                     let btn = egui::Button::new(
-                        RichText::new(tr(lang, lbl_key)).size(11.5).strong().color(if active {
+                        RichText::new(lbl).size(11.5).strong().color(if active {
                             Color32::from_rgb(5, 17, 29)
                         } else {
                             TEXT_MUTED
@@ -2723,10 +2833,7 @@ impl RgbUiApp {
                     .fill(if active { CYAN } else { SURFACE_ELEVATED })
                     .corner_radius(CornerRadius::same(255));
                     if ui.add(btn).clicked() && !active {
-                        self.worker.send(ApiCommand::UpdateAutomation(AutomationPatch {
-                            preferred_ui: Some(target),
-                            ..Default::default()
-                        }));
+                        self.set_lang(target);
                     }
                 }
             });
@@ -2754,130 +2861,18 @@ impl RgbUiApp {
                     self.show_token_modal = true;
                 }
             });
-            if ui
-                .checkbox(&mut self.settings.auto_start_daemon, tr(lang, "chk_auto_start_daemon"))
-                .changed()
-            {
-                self.settings.save();
-            }
-            ui.label(RichText::new(tr(lang, "setup_ram_note")).size(11.0).color(TEXT_MUTED));
-        });
-
-        // 3. Installation, Folder Picker & Uninstaller Card
-        glass_frame().show(ui, |ui| {
-            let w = ui.available_width();
-            ui.set_min_width(w);
-            ui.set_max_width(w);
-            let is_admin = self.setup_status.is_elevated;
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-                ui.label(
-                    RichText::new(tr(lang, "settings_sec_install"))
-                        .size(12.0)
-                        .strong()
-                        .color(CYAN_SOFT),
-                );
-                icon_pill_badge(
-                    ui,
-                    if is_admin { VectorIcon::Check } else { VectorIcon::Warn },
-                    tr(lang, if is_admin { "setup_admin_ok" } else { "setup_admin_no" }),
-                    if is_admin { EMERALD_SOFT } else { WARN_SOFT },
-                    SURFACE_DEEP,
-                    BORDER_SUBTLE,
-                );
-                if !is_admin
-                    && styled_icon_button(
-                        ui,
-                        Some(VectorIcon::Power),
-                        tr(lang, "setup_btn_relaunch_admin"),
-                        BtnStyle::PrimaryGradient,
-                        true,
-                    )
-                    .clicked()
-                {
-                    let arg = if self.setup_uninstall_focus { "--uninstall" } else { "--settings" };
-                    if relaunch_as_admin(arg) {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                }
-            });
-
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(tr(lang, "setup_dir_lbl")).size(12.0).strong());
-                if ui.small_button(tr(lang, "setup_user_dir")).clicked() {
-                    let d = default_install_dir(false);
-                    self.setup_dir_input = d.display().to_string();
-                    self.setup_plan.target_dir = d.clone();
-                    self.worker.send(ApiCommand::ProbeSetup(d));
-                }
-                if ui.small_button(tr(lang, "setup_sys_dir")).clicked() {
-                    let d = default_install_dir(true);
-                    self.setup_dir_input = d.display().to_string();
-                    self.setup_plan.target_dir = d.clone();
-                    self.worker.send(ApiCommand::ProbeSetup(d));
-                }
-                if styled_icon_button(
-                    ui,
-                    Some(VectorIcon::Folder),
-                    tr(lang, "btn_browse"),
-                    BtnStyle::Ghost,
-                    !self.setup_busy,
-                )
-                .clicked()
-                {
-                    self.worker
-                        .send(ApiCommand::BrowseFolder(tr(lang, "setup_dir_lbl").to_string()));
-                }
-            });
-            let dir_resp = ui.add(
-                egui::TextEdit::singleline(&mut self.setup_dir_input)
-                    .desired_width(f32::INFINITY)
-                    .font(egui::TextStyle::Monospace),
-            );
-            if dir_resp.changed() {
-                self.setup_plan.target_dir = PathBuf::from(self.setup_dir_input.trim());
-            }
-            if dir_resp.lost_focus() {
-                self.worker
-                    .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
-            }
-            ui.add_space(6.0);
-            ui.checkbox(&mut self.setup_plan.enable_startup, tr(lang, "setup_opt_startup"));
-            ui.checkbox(&mut self.setup_plan.create_start_menu, tr(lang, "setup_opt_startmenu"));
-            ui.checkbox(&mut self.setup_plan.create_desktop_shortcut, tr(lang, "setup_opt_desktop"));
-            ui.checkbox(&mut self.setup_plan.fix_conflicts, tr(lang, "setup_opt_conflicts"));
-            ui.checkbox(&mut self.setup_keep_cfg, tr(lang, "setup_opt_keep_cfg"));
-
-            if let Some((ok, ref m)) = self.setup_msg {
-                ui.add_space(6.0);
-                icon_pill_badge(
-                    ui,
-                    if ok { VectorIcon::Check } else { VectorIcon::Warn },
-                    m,
-                    if ok { EMERALD_SOFT } else { WARN_SOFT },
-                    SURFACE_DEEP,
-                    BORDER_SUBTLE,
-                );
-            }
-
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
-                if styled_icon_button(
-                    ui,
-                    Some(VectorIcon::Setup),
-                    tr(lang, "setup_btn_install"),
-                    if self.setup_uninstall_focus { BtnStyle::Ghost } else { BtnStyle::PrimaryGradient },
-                    !self.setup_busy,
-                )
-                .clicked()
-                {
+                ui.spacing_mut().item_spacing = Vec2::new(10.0, 6.0);
+                let mut st_on = self.setup_status.startup_task_enabled;
+                if pill_toggle_switch(ui, &mut st_on, !self.setup_busy).changed() {
                     self.setup_busy = true;
-                    self.setup_msg = None;
-                    self.setup_plan.target_dir = PathBuf::from(self.setup_dir_input.trim());
-                    self.worker.send(ApiCommand::RunInstall(self.setup_plan.clone()));
+                    self.worker.send(ApiCommand::SetStartupTask {
+                        target_dir: self.setup_status.target_dir.clone(),
+                        enable: st_on,
+                    });
                 }
+                ui.label(RichText::new(tr(lang, "setup_opt_startup")).size(12.0));
                 if styled_icon_button(
                     ui,
                     None,
@@ -2892,23 +2887,24 @@ impl RgbUiApp {
                     self.worker
                         .send(ApiCommand::StopVendorConflicts(self.setup_plan.target_dir.clone()));
                 }
-                if styled_icon_button(
-                    ui,
-                    None,
-                    tr(lang, "setup_btn_uninstall"),
-                    BtnStyle::Danger,
-                    !self.setup_busy,
-                )
-                .clicked()
-                {
-                    self.setup_busy = true;
-                    self.setup_msg = None;
-                    self.worker.send(ApiCommand::RunUninstall(UninstallPlan {
-                        target_dir: PathBuf::from(self.setup_dir_input.trim()),
-                        keep_user_config: self.setup_keep_cfg,
-                    }));
-                }
             });
+            if let Some((ok, ref m)) = self.setup_msg {
+                ui.add_space(6.0);
+                icon_pill_badge(
+                    ui,
+                    if ok { VectorIcon::Check } else { VectorIcon::Warn },
+                    m,
+                    if ok { EMERALD_SOFT } else { WARN_SOFT },
+                    SURFACE_DEEP,
+                    BORDER_SUBTLE,
+                );
+            }
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(tr(lang, "uninstall_msi_hint"))
+                    .size(11.0)
+                    .color(TEXT_MUTED),
+            );
         });
     }
 
@@ -3044,8 +3040,27 @@ impl eframe::App for RgbUiApp {
         if self.show_all_done {
             let ctx = ui.ctx().clone();
             egui::CentralPanel::default()
-                .frame(Frame::NONE.fill(BG_BASE).inner_margin(Margin::same(16)))
+                .frame(
+                    Frame::NONE
+                        .fill(BG_BASE)
+                        .stroke(Stroke::new(1.0, BORDER_HI))
+                        .inner_margin(Margin::same(16)),
+                )
                 .show(ui, |ui| {
+                    handle_frameless_resize(&ctx, ui);
+                    ui.horizontal(|ui| {
+                        let drag_r = egui::Rect::from_min_size(
+                            ui.min_rect().min,
+                            Vec2::new((ui.available_width() - 110.0).max(80.0), 26.0),
+                        );
+                        let dr = ui.interact(drag_r, ui.id().with("done_drag"), Sense::drag());
+                        if dr.drag_started_by(egui::PointerButton::Primary) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            draw_window_titlebar_controls(ui, &ctx);
+                        });
+                    });
                     self.draw_all_done_view(ui, &ctx);
                 });
             return;
@@ -3053,19 +3068,55 @@ impl eframe::App for RgbUiApp {
 
         let total_w = ui.available_width();
         let use_sidebar = total_w >= 860.0;
+        let sidebar_w = 236.0;
 
         egui::CentralPanel::default()
-            .frame(Frame::NONE.fill(BG_BASE))
+            .frame(Frame::NONE.fill(BG_BASE).stroke(Stroke::new(1.0, BORDER_HI)))
             .show(ui, |ui| {
+                let outer_ctx = ui.ctx().clone();
+                handle_frameless_resize(&outer_ctx, ui);
                 paint_ambient_background(ui.painter(), ui.max_rect());
                 let outer_h = ui.available_height();
 
                 let draw_content = |ui: &mut Ui, this: &mut Self| {
+                    let lang = this.lang;
+                    // Sleek integrated frameless title strip with drag + min/max/close controls
+                    let title_h = 32.0;
+                    ui.horizontal(|ui| {
+                        let drag_w = (ui.available_width() - 118.0).max(100.0);
+                        let (drag_rect, drag_resp) =
+                            ui.allocate_exact_size(Vec2::new(drag_w, title_h), Sense::click_and_drag());
+                        if drag_resp.double_clicked() {
+                            let is_max = outer_ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                            outer_ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_max));
+                        } else if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                            outer_ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                        }
+                        let page_title = match this.active_tab {
+                            NavTab::Dashboard => tr(lang, "nav_dashboard"),
+                            NavTab::Devices => tr(lang, "nav_devices"),
+                            NavTab::Profiles => tr(lang, "nav_profiles"),
+                            NavTab::Automation => tr(lang, "nav_automation"),
+                            NavTab::System => tr(lang, "nav_system"),
+                        };
+                        ui.painter().text(
+                            egui::Pos2::new(drag_rect.left() + 14.0, drag_rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            page_title,
+                            egui::FontId::proportional(12.5),
+                            TEXT_MUTED,
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(4.0);
+                            draw_window_titlebar_controls(ui, &outer_ctx);
+                        });
+                    });
+
                     Frame::NONE
                         .inner_margin(Margin {
-                            left: if use_sidebar { 14 } else { 14 },
+                            left: 14,
                             right: 6,
-                            top: 14,
+                            top: 2,
                             bottom: 14,
                         })
                         .show(ui, |ui| {
@@ -3093,6 +3144,25 @@ impl eframe::App for RgbUiApp {
 
                                             match this.active_tab {
                                                 NavTab::Dashboard => {
+                                                    if this.daemon_online {
+                                                        ui.horizontal_wrapped(|ui| {
+                                                            ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                                                            let dver = this
+                                                                .status
+                                                                .as_ref()
+                                                                .map(|s| s.version.as_str())
+                                                                .unwrap_or(UI_VERSION);
+                                                            icon_pill_badge(
+                                                                ui,
+                                                                VectorIcon::Check,
+                                                                &format!("{} ({dver})", tr(lang, "daemon_online")),
+                                                                EMERALD_SOFT,
+                                                                Color32::from_rgba_unmultiplied(34, 197, 94, 24),
+                                                                Color32::from_rgba_unmultiplied(34, 197, 94, 80),
+                                                            );
+                                                            this.draw_topbar_pills(ui);
+                                                        });
+                                                    }
                                                     let avail_w = ui.available_width();
                                                     if avail_w >= 760.0 {
                                                         let gap = 12.0;
@@ -3176,16 +3246,16 @@ impl eframe::App for RgbUiApp {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;
                         ui.allocate_ui_with_layout(
-                            Vec2::new(216.0, outer_h),
+                            Vec2::new(sidebar_w, outer_h),
                             Layout::top_down(Align::Min),
                             |ui| {
-                                ui.set_min_width(216.0);
-                                ui.set_max_width(216.0);
+                                ui.set_min_width(sidebar_w);
+                                ui.set_max_width(sidebar_w);
                                 ui.set_min_height(outer_h);
                                 self.draw_sidebar(ui);
                             },
                         );
-                        let main_w = (total_w - 216.0).max(320.0);
+                        let main_w = (total_w - sidebar_w).max(320.0);
                         ui.allocate_ui_with_layout(
                             Vec2::new(main_w, outer_h),
                             Layout::top_down(Align::Min),

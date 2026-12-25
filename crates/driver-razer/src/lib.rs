@@ -143,6 +143,14 @@ fn guess_kind(product: Option<&str>) -> DeviceKind {
         || p.contains("deathstalker")
     {
         DeviceKind::Keyboard
+    } else if p.contains("kraken")
+        || p.contains("blackshark")
+        || p.contains("barracuda")
+        || p.contains("kaira")
+        || p.contains("headset")
+        || p.contains("opus")
+    {
+        DeviceKind::Headset
     } else {
         DeviceKind::Other
     }
@@ -378,6 +386,7 @@ mod tests {
         assert_eq!(guess_kind(Some("Razer Cobra Pro")), DeviceKind::Mouse);
         assert_eq!(guess_kind(Some("Razer Viper V3")), DeviceKind::Mouse);
         assert_eq!(guess_kind(Some("Razer Huntsman Mini")), DeviceKind::Keyboard);
+        assert_eq!(guess_kind(Some("Razer Kraken V3")), DeviceKind::Headset);
         assert!(discover(&[mock_hid(0x046D, 0xC539, 91, 0, "Other")]).is_empty());
     }
 }

@@ -155,8 +155,8 @@ pub fn build_effect(kind: EffectKind, color: RgbColor) -> Effect {
 pub struct UiSettings {
     #[serde(default = "default_url")]
     pub daemon_url: String,
-    #[serde(default)]
-    pub auto_start_daemon: bool,
+    #[serde(default = "default_true")]
+    pub auto_start_on_launch: bool,
     #[serde(default)]
     pub language: Option<Lang>,
     #[serde(default)]
@@ -171,7 +171,7 @@ impl Default for UiSettings {
     fn default() -> Self {
         Self {
             daemon_url: default_url(),
-            auto_start_daemon: false,
+            auto_start_on_launch: true,
             language: None,
             api_token: None,
         }
@@ -720,6 +720,14 @@ pub fn is_newer_semver(remote: &str, local: &str) -> bool {
 pub fn find_daemon_executable() -> Option<PathBuf> {
     let exe_name = if cfg!(windows) { "rgb4all.exe" } else { "rgb4all" };
     if let Ok(cur) = std::env::current_exe() {
+        let cur_name = cur
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if cur_name == exe_name {
+            return Some(cur);
+        }
         if let Some(dir) = cur.parent() {
             let sibling = dir.join(exe_name);
             if sibling.exists() {

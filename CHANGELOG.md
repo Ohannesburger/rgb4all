@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.6.1] - 2026-12-25
+
+### Unified Single-Exe (`rgb4all.exe`), Dedicated `uninstall.exe`, Frameless UI, Headset Preview & Branded `.msi`
+- **Unified Single Executable (`rgb4all.exe`):** Merged the native desktop UI library (`crates/rgb-ui`) directly into `rgb4all.exe`. Launching `rgb4all.exe` opens the native Windows UI by default and auto-starts the background daemon (`serve`) automatically; Web UI remains selectable inside Settings for ultra-low `~5 MB` RAM usage. Upgrading from `v0.6.0` via auto-updater cleanly removes the legacy `rgb4all-ui.exe` and migrates shortcuts.
+- **Strict Single-Instance Window Lock:** Enforced `Local\rgb4all_ui_single_instance_mutex` across all launch modes; launching a second instance restores and focuses the existing `rgb4all.exe` window via Win32 `EnumWindows`.
+- **Frameless Integrated Window Chrome & Bigger Lightbulb-Cat Logo:** Removed the duplicate Windows OS titlebar (`with_decorations(false)`) and added integrated Minimize / Maximize / Close controls, drag strip, and 8-direction edge/corner resizing. Enlarged the sidebar brand header with a full `68×68` lightbulb-cat logo box and bold `27pt` `rgb4all` title.
+- **Dedicated `uninstall.exe` & Cleaned Settings:** Removed legacy `Install Directory` / `Install / Update Now` / `Uninstall` controls from Settings and added a dedicated `uninstall.exe` inside the `.msi` installation folder. It checks if `rgb4all` is running, asks whether to keep settings (`config.toml` & `state.json`, **unchecked by default**), runs silent `msiexec /x` unregister if installed via `.msi`, and deletes the folder completely after exit.
+- **Headset in Live Hardware Preview:** Added `DeviceKind::Headset` across `rgb-core`, SteelSeries (`Arctis`), Razer (`Kraken`, `BlackShark`, `Barracuda`, `Kaira`, `Opus`), and Logitech (`G733`, `G933`, `G935`, `G633`, `G635`, `PRO X`, `Astro`), plus interactive Headset graphic in both native Desktop UI and Web UI rig previews.
+- **Branded WiX `.msi` & Renamed Release Packages:** Added custom lightbulb-cat `dialog.bmp` and `banner.bmp` bitmaps to the `.msi` setup wizard, and renamed release assets to **`rgb4all-v0.6.1-installer-x64.msi`** and **`rgb4all-v0.6.1-portable-windows-x86_64.zip`**.
+
 ## [v0.6.0] - 2026-12-25
 
 ### Official `.msi` Setup Wizard, Zero-PowerShell Defender Hygiene, Dual-Binary Auto-Updater & Fluent Sidebar UI

@@ -33,8 +33,8 @@
         <File Id="Rgb4allDaemonExe" Source="$(var.StageDir)\rgb4all.exe" KeyPath="yes" />
       </Component>
 
-      <Component Id="Rgb4allUiComp" Guid="B7D92C14-4A0F-4E28-93C2-A145D3B7F202">
-        <File Id="Rgb4allUiExe" Source="$(var.StageDir)\rgb4all-ui.exe" KeyPath="yes" />
+      <Component Id="Rgb4allUninstallComp" Guid="B7D92C14-4A0F-4E28-93C2-A145D3B7F202">
+        <File Id="Rgb4allUninstallExe" Source="$(var.StageDir)\uninstall.exe" KeyPath="yes" />
       </Component>
 
       <Component Id="Rgb4allConfigExampleComp" Guid="C8E03D25-5B1A-4F39-A4D3-B256E4C8A303">
@@ -61,15 +61,13 @@
         <Shortcut Id="StartMenuUiShortcut"
                   Name="rgb4all"
                   Description="Unified Multi-Vendor RGB Controller"
-                  Target="[#Rgb4allUiExe]"
-                  Arguments="--launch-daemon"
+                  Target="[#Rgb4allDaemonExe]"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="Rgb4allIcon" />
-        <Shortcut Id="StartMenuDaemonShortcut"
-                  Name="rgb4all Background Service"
-                  Description="Start rgb4all background RGB daemon"
-                  Target="[#Rgb4allDaemonExe]"
-                  Arguments="serve"
+        <Shortcut Id="StartMenuUninstallShortcut"
+                  Name="Uninstall rgb4all"
+                  Description="Uninstall rgb4all"
+                  Target="[#Rgb4allUninstallExe]"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="Rgb4allIcon" />
         <RemoveFolder Id="CleanUpStartMenuFolder"
@@ -89,8 +87,7 @@
         <Shortcut Id="DesktopUiShortcut"
                   Name="rgb4all"
                   Description="Unified Multi-Vendor RGB Controller"
-                  Target="[#Rgb4allUiExe]"
-                  Arguments="--launch-daemon"
+                  Target="[#Rgb4allDaemonExe]"
                   WorkingDirectory="INSTALLFOLDER"
                   Icon="Rgb4allIcon" />
         <RegistryValue Root="HKCU"
@@ -117,13 +114,15 @@
     </UI>
 
     <WixVariable Id="WixUILicenseRtf" Value="$(var.ProjectDir)\packaging\wix\license.rtf" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.ProjectDir)\packaging\wix\dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.ProjectDir)\packaging\wix\banner.bmp" />
 
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch rgb4all now" />
 
     <CustomAction Id="LaunchApplication"
-                  FileRef="Rgb4allUiExe"
-                  ExeCommand="--launch-daemon"
+                  FileRef="Rgb4allDaemonExe"
+                  ExeCommand=""
                   Impersonate="yes"
                   Return="asyncNoWait" />
   </Package>

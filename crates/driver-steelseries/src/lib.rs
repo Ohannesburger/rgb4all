@@ -31,7 +31,7 @@ pub fn classify_device(pid: u16, product: Option<&str>) -> Option<(SteelSeriesFa
         }
         // Arctis headsets
         0x1250 | 0x1252 | 0x12AA | 0x12AD | 0x12B3 | 0x12E0 | 0x12E5 | 0x2202 | 0x2204 | 0x2206 => {
-            Some((SteelSeriesFamily::Arctis, "SteelSeries Arctis Headset", DeviceKind::Other))
+            Some((SteelSeriesFamily::Arctis, "SteelSeries Arctis Headset", DeviceKind::Headset))
         }
         _ => {
             let p = product.unwrap_or("").to_ascii_lowercase();
@@ -40,7 +40,7 @@ pub fn classify_device(pid: u16, product: Option<&str>) -> Option<(SteelSeriesFa
             } else if p.contains("rival") || p.contains("aerox") || p.contains("sensei") || p.contains("prime") {
                 Some((SteelSeriesFamily::Rival, "SteelSeries Rival/Aerox Mouse", DeviceKind::Mouse))
             } else if p.contains("arctis") {
-                Some((SteelSeriesFamily::Arctis, "SteelSeries Arctis Headset", DeviceKind::Other))
+                Some((SteelSeriesFamily::Arctis, "SteelSeries Arctis Headset", DeviceKind::Headset))
             } else {
                 None
             }
@@ -191,7 +191,7 @@ mod tests {
     fn classify_device_matches_pids_and_names() {
         assert_eq!(classify_device(0x1618, None).map(|x| (x.0, x.2)), Some((SteelSeriesFamily::Apex, DeviceKind::Keyboard)));
         assert_eq!(classify_device(0x1830, None).map(|x| (x.0, x.2)), Some((SteelSeriesFamily::Rival, DeviceKind::Mouse)));
-        assert_eq!(classify_device(0x12AA, None).map(|x| (x.0, x.2)), Some((SteelSeriesFamily::Arctis, DeviceKind::Other)));
+        assert_eq!(classify_device(0x12AA, None).map(|x| (x.0, x.2)), Some((SteelSeriesFamily::Arctis, DeviceKind::Headset)));
         assert_eq!(classify_device(0x9999, Some("SteelSeries Aerox 5 Wireless")).map(|x| x.0), Some(SteelSeriesFamily::Rival));
         assert_eq!(classify_device(0x9999, Some("Unknown")), None);
     }

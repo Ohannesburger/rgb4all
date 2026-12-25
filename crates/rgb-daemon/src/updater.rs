@@ -220,14 +220,14 @@ pub async fn check_latest_release() -> Result<UpdateCheckResult> {
         .context("Failed to parse GitHub release JSON")?;
 
     let current = current_version_tag();
-    let zip_asset = rel
-        .assets
-        .iter()
-        .find(|a| a.name.to_ascii_lowercase().ends_with("-windows-x86_64.zip"));
-    let msi_asset = rel
-        .assets
-        .iter()
-        .find(|a| a.name.to_ascii_lowercase().ends_with("-x64.msi"));
+    let zip_asset = rel.assets.iter().find(|a| {
+        let low = a.name.to_ascii_lowercase();
+        low.ends_with("-windows-x86_64.zip") || low.ends_with(".zip")
+    });
+    let msi_asset = rel.assets.iter().find(|a| {
+        let low = a.name.to_ascii_lowercase();
+        low.ends_with("-x64.msi") || low.ends_with(".msi")
+    });
     let sha_asset = rel.assets.iter().find(|a| {
         let low = a.name.to_ascii_lowercase();
         low == "sha256sums.txt" || (low.starts_with("sha256sums") && low.ends_with(".txt"))

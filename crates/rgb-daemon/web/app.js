@@ -70,7 +70,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Full Red',
     'prof_Tam Beyaz': 'Full White',
     prof_Rainbow: 'Rainbow',
-    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.6.0 Setup & Updater',
+    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.6.1 Unified Exe',
     updateAvailable: 'New update available',
     updateNow: 'Update Now',
     updating: 'Updating...',
@@ -151,7 +151,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Tam Kırmızı',
     'prof_Tam Beyaz': 'Tam Beyaz',
     prof_Rainbow: 'Gökkuşağı (Rainbow)',
-    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.0 Kurulum & Güncelleyici',
+    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.1 Tek Exe',
     updateAvailable: 'Yeni güncelleme mevcut',
     updateNow: 'Şimdi Güncelle',
     updating: 'Güncelleniyor...',
@@ -165,7 +165,7 @@ const I18N = {
   },
 };
 
-const CURRENT_VERSION = 'v0.6.0';
+const CURRENT_VERSION = 'v0.6.1';
 const BUILTIN_PROFILES = new Set(['Work', 'Gaming', 'Cinema', 'AI Load', 'Night', 'Off']);
 
 const urlLang = new URLSearchParams(location.search).get('lang');
@@ -412,6 +412,7 @@ const smoothZones = {
   Cooler: makeOlaColor(0, 180, 255, 1),
   Memory: makeOlaColor(0, 180, 255, 1),
   Gpu: makeOlaColor(0, 180, 255, 1),
+  Headset: makeOlaColor(0, 180, 255, 1),
   Keyboard: makeOlaColor(0, 180, 255, 1),
   Mouse: makeOlaColor(0, 180, 255, 1),
 };
@@ -524,15 +525,27 @@ function initRigPreview() {
   gpuLed.fill = '#00b4ff';
   gpuLed.noStroke();
 
+  // Headset (RGB headband + left/right earcups)
+  const hsBand = twoInstance.makeRoundedRectangle(W * 0.5 - 114, 224, 34, 18, 9);
+  hsBand.fill = 'rgba(0,0,0,0)';
+  hsBand.stroke = '#00b4ff';
+  hsBand.linewidth = 2.6;
+  const hsCupL = twoInstance.makeRoundedRectangle(W * 0.5 - 131, 240, 10, 20, 4);
+  hsCupL.fill = '#00b4ff';
+  hsCupL.noStroke();
+  const hsCupR = twoInstance.makeRoundedRectangle(W * 0.5 - 97, 240, 10, 20, 4);
+  hsCupR.fill = '#00b4ff';
+  hsCupR.noStroke();
+
   // Keyboard (G915 TKL)
-  const kbBody = twoInstance.makeRoundedRectangle(W * 0.5 - 28, 238, 188, 42, 9);
+  const kbBody = twoInstance.makeRoundedRectangle(W * 0.5 + 4, 238, 162, 42, 9);
   kbBody.fill = 'rgba(13, 20, 34, 0.95)';
   kbBody.stroke = '#00b4ff';
   kbBody.linewidth = 1.6;
   const kbKeys = [];
   for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 11; c++) {
-      const k = twoInstance.makeRoundedRectangle(W * 0.5 - 103 + c * 15, 228 + r * 10, 11, 6, 2);
+    for (let c = 0; c < 10; c++) {
+      const k = twoInstance.makeRoundedRectangle(W * 0.5 - 63.5 + c * 15, 228 + r * 10, 11, 6, 2);
       k.fill = '#00b4ff';
       k.noStroke();
       kbKeys.push(k);
@@ -540,14 +553,14 @@ function initRigPreview() {
   }
 
   // Mouse (G903)
-  const mouseBody = twoInstance.makeRoundedRectangle(W * 0.5 + 98, 238, 30, 44, 13);
+  const mouseBody = twoInstance.makeRoundedRectangle(W * 0.5 + 114, 238, 30, 44, 13);
   mouseBody.fill = 'rgba(13, 20, 34, 0.95)';
   mouseBody.stroke = '#00b4ff';
   mouseBody.linewidth = 1.6;
-  const mouseLogo = twoInstance.makeCircle(W * 0.5 + 98, 244, 5);
+  const mouseLogo = twoInstance.makeCircle(W * 0.5 + 114, 244, 5);
   mouseLogo.fill = '#00b4ff';
   mouseLogo.noStroke();
-  const mouseWheel = twoInstance.makeRoundedRectangle(W * 0.5 + 98, 226, 4, 9, 2);
+  const mouseWheel = twoInstance.makeRoundedRectangle(W * 0.5 + 114, 226, 4, 9, 2);
   mouseWheel.fill = '#00b4ff';
   mouseWheel.noStroke();
 
@@ -562,12 +575,13 @@ function initRigPreview() {
   makeLabel('AIO', W * 0.5 - 32, 104);
   makeLabel('RAM', W * 0.5 + 30, 139);
   makeLabel('GPU', W * 0.5 - 6, 179);
-  makeLabel('KB', W * 0.5 - 28, 270);
-  makeLabel('MOUSE', W * 0.5 + 98, 270);
+  makeLabel('HEADSET', W * 0.5 - 114, 270);
+  makeLabel('KB', W * 0.5 + 4, 270);
+  makeLabel('MOUSE', W * 0.5 + 114, 270);
 
   rigShapes = {
     chassisGlow, mbStrip, fans, aioOuter, aioCore, ramBars, frontStrip,
-    gpuLed, kbBody, kbKeys, mouseBody, mouseLogo, mouseWheel,
+    gpuLed, hsBand, hsCupL, hsCupR, kbBody, kbKeys, mouseBody, mouseLogo, mouseWheel,
   };
 
   // Interactive hover/click hit-zones (exact logical coords matching rendered SVG shapes)
@@ -575,8 +589,9 @@ function initRigPreview() {
     { kind: 'Cooler', x: W * 0.5 - 32, y: 104, w: 62, h: 62 },
     { kind: 'Memory', x: W * 0.5 + 30, y: 108, w: 48, h: 72 },
     { kind: 'Gpu', x: W * 0.5 - 6, y: 162, w: 178, h: 42 },
-    { kind: 'Keyboard', x: W * 0.5 - 28, y: 244, w: 196, h: 64 },
-    { kind: 'Mouse', x: W * 0.5 + 98, y: 244, w: 44, h: 64 },
+    { kind: 'Headset', x: W * 0.5 - 114, y: 242, w: 54, h: 64 },
+    { kind: 'Keyboard', x: W * 0.5 + 4, y: 244, w: 168, h: 64 },
+    { kind: 'Mouse', x: W * 0.5 + 114, y: 244, w: 44, h: 64 },
     { kind: 'Motherboard', x: W * 0.5, y: 112, w: 236, h: 178 },
   ];
 
@@ -650,6 +665,7 @@ function initRigPreview() {
     const aio = smoothZones.Cooler;
     const ram = smoothZones.Memory;
     const gpu = smoothZones.Gpu;
+    const hs = smoothZones.Headset;
     const kb = smoothZones.Keyboard;
     const ms = smoothZones.Mouse;
 
@@ -671,6 +687,9 @@ function initRigPreview() {
     rigShapes.aioCore.fill = rgbCss(aio, 0.36);
     rigShapes.ramBars.forEach((b) => { b.fill = rgbCss(ram, 0.95); });
     rigShapes.gpuLed.fill = rgbCss(gpu, 0.95);
+    rigShapes.hsBand.stroke = rgbCss(hs, 0.9);
+    rigShapes.hsCupL.fill = rgbCss(hs, 0.95);
+    rigShapes.hsCupR.fill = rgbCss(hs, 0.95);
     rigShapes.kbBody.stroke = rgbCss(kb, 0.8);
     rigShapes.kbKeys.forEach((k, idx) => {
       const waveShift = (idx % 11) * 0.04;

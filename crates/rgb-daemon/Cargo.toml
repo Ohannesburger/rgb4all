@@ -10,6 +10,10 @@ description.workspace = true
 name = "rgb4all"
 path = "src/main.rs"
 
+[[bin]]
+name = "uninstall"
+path = "src/bin/uninstall.rs"
+
 [dependencies]
 anyhow.workspace = true
 axum.workspace = true
@@ -23,6 +27,7 @@ driver-razer = { path = "../driver-razer" }
 driver-steelseries = { path = "../driver-steelseries" }
 rgb-core = { path = "../rgb-core" }
 rgb-hid = { path = "../rgb-hid" }
+rgb-ui = { path = "../rgb-ui" }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true

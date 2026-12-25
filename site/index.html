@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rgb4all v0.6.0 — One ~4 MB Rust Daemon &amp; Native Windows UI</title>
+  <title>rgb4all v0.6.1 — One ~4 MB Rust Daemon &amp; Native Windows UI</title>
   <meta name="description" content="Control multi-vendor PC RGB hardware from one ~5 MB RAM native Rust daemon plus optional native Windows UI. Zero bloatware, zero telemetry." />
   <link rel="icon" type="image/png" href="assets/logo-icon.png" />
   <link rel="stylesheet" href="style.css?v=0.5.2" />
@@ -16,7 +16,7 @@
     <a class="nav-brand" href="#top">
       <img src="assets/logo-icon.png" alt="rgb4all" />
       <span class="gradient-text">rgb4all</span>
-      <span class="pill-ver">v0.6.0</span>
+      <span class="pill-ver">v0.6.1</span>
     </a>
     <div class="nav-links">
       <a href="#live-demo" data-i18n="navDemo">Canlı Önizleme</a>
@@ -49,7 +49,7 @@
         Farklı markaların GB'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus ve DXGI Screen Ambience — sıfır Electron, sıfır WebView2, sıfır telemetri.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.6.0" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">.msi Kurulumu İndir (v0.6.0)</a>
+        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.6.1" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Installer İndir (v0.6.1)</a>
         <a class="btn btn-ghost" href="https://github.com/Ohannesburger/rgb4all" target="_blank" rel="noopener noreferrer" data-i18n="ctaGithub">GitHub'da İncele</a>
       </div>
       <div class="hero-stats">
@@ -252,7 +252,7 @@
         <div class="rm-item glass done"><span class="rm-ver">v0.5.0</span><span data-i18n="rm050">Yerel Windows Masaüstü Arayüzü (<code>rgb4all-ui.exe</code>, sıfır Electron/WebView2), grafik Setup/Uninstaller &amp; Tray <code>preferred_ui</code> seçici</span></div>
         <div class="rm-item glass done"><span class="rm-ver">v0.5.1–2</span><span data-i18n="rm052">Güvenlik sertleştirmesi (CSP, loopback varsayılan, zip-bomb &amp; allowlist, poison-safe lock) &amp; ortak <code>rgb-smbus</code> refactor</span></div>
         <div class="rm-item glass done"><span class="rm-ver">v0.5.3</span><span data-i18n="rm053">Razer Bugfix — Cobra Pro (<code>0x00B0</code>) &amp; modern fareler için <code>tx=0x1F</code> ve yanıt doğrulama</span></div>
-        <div class="rm-item glass done accent-border"><span class="rm-ver">v0.6.0</span><span data-i18n="rm060">Resmi <code>.msi</code> kurulum sihirbazı, sıfır PowerShell/cmd, çift ikili auto-updater (tray), kenar çubuğu UI &amp; G915 uyku düzeltmesi</span></div>
+        <div class="rm-item glass done accent-border"><span class="rm-ver">v0.6.0–1</span><span data-i18n="rm060">Tekil <code>rgb4all.exe</code>, markalı <code>.msi</code> kurulum &amp; <code>uninstall.exe</code>, çerçevesiz UI, Kulaklık önizleme, tray auto-updater &amp; G915 uyku düzeltmesi</span></div>
         <div class="rm-item glass"><span class="rm-ver">v0.7</span><span data-i18n="rmNext">Tam ev destekli Home Assistant entegrasyonu (planlandı) — MQTT, OpenRGB SDK, Nanoleaf, Philips Hue &amp; Govee</span></div>
         <div class="rm-item glass"><span class="rm-ver">v0.8</span><span data-i18n="rm08">Kablosuz Pil &amp; Çevre Birimi Merkezi (planlandı) — tray pil %, 12 saat tahmin &amp; hızlı mouse DPI seçici</span></div>
       </div>
@@ -321,7 +321,7 @@
   <footer class="footer">
     <div class="footer-left">
       <img src="assets/logo-full.png" alt="rgb4all" />
-      <span>rgb4all v0.6.0 · GPL-2.0-or-later · Open Source</span>
+      <span>rgb4all v0.6.1 · GPL-2.0-or-later · Open Source</span>
     </div>
     <a class="footer-gh" href="https://github.com/Ohannesburger" target="_blank" rel="noopener noreferrer">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18.92-.26 1.9-.38 2.88-.39.98.01 1.96.13 2.88.39 2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>

@@ -44,11 +44,9 @@ fn find_windows_ui_exe() -> Option<PathBuf> {
 
 #[cfg(windows)]
 fn open_windows_ui_with_arg(panel_url: &str, arg: Option<&str>) {
-    if let Some(exe) = find_windows_ui_exe() {
+    if let Ok(exe) = std::env::current_exe() {
         let mut cmd = std::process::Command::new(&exe);
-        if let Some(a) = arg {
-            cmd.arg(a);
-        }
+        cmd.arg(arg.unwrap_or("--ui"));
         if let Some(parent) = exe.parent() {
             cmd.current_dir(parent);
         }

@@ -48,6 +48,7 @@ pub struct RigPreviewState {
     pub cooler: SmoothRgb,
     pub memory: SmoothRgb,
     pub gpu: SmoothRgb,
+    pub headset: SmoothRgb,
     pub keyboard: SmoothRgb,
     pub mouse: SmoothRgb,
     pub master: SmoothRgb,
@@ -61,6 +62,7 @@ impl Default for RigPreviewState {
             cooler: SmoothRgb::cyan(),
             memory: SmoothRgb::cyan(),
             gpu: SmoothRgb::cyan(),
+            headset: SmoothRgb::cyan(),
             keyboard: SmoothRgb::cyan(),
             mouse: SmoothRgb::cyan(),
             master: SmoothRgb::cyan(),
@@ -167,6 +169,8 @@ pub fn kind_label(kind: DeviceKind, lang: Lang) -> &'static str {
         (DeviceKind::Memory, Lang::Tr) => "Bellek (RAM)",
         (DeviceKind::Memory, Lang::En) => "Memory (RAM)",
         (DeviceKind::Gpu, _) => "GPU",
+        (DeviceKind::Headset, Lang::Tr) => "Kulaklık",
+        (DeviceKind::Headset, Lang::En) => "Headset",
         (DeviceKind::Keyboard, Lang::Tr) => "Klavye",
         (DeviceKind::Keyboard, Lang::En) => "Keyboard",
         (DeviceKind::Mouse, Lang::Tr) => "Fare",
@@ -289,6 +293,13 @@ impl RigPreviewState {
             t_sec,
             &lhm,
         );
+        let hs_tgt = compute_target_color(
+            by_kind(DeviceKind::Headset).or(fallback_dev),
+            master_color,
+            master_on,
+            t_sec,
+            &lhm,
+        );
         let kb_tgt = compute_target_color(
             by_kind(DeviceKind::Keyboard).or(fallback_dev),
             master_color,
@@ -308,6 +319,7 @@ impl RigPreviewState {
         self.cooler.approach(aio_tgt, dt);
         self.memory.approach(ram_tgt, dt);
         self.gpu.approach(gpu_tgt, dt);
+        self.headset.approach(hs_tgt, dt);
         self.keyboard.approach(kb_tgt, dt);
         self.mouse.approach(ms_tgt, dt);
         self.master.approach(
@@ -333,9 +345,11 @@ impl RigPreviewState {
         let ram_hit = ram_group.expand(8.0);
         let gpu_body = Rect::from_center_size(Pos2::new(cx - 12.0, top + 171.0), Vec2::new(192.0, 28.0));
         let gpu_hit = gpu_body.expand(6.0);
-        let kb_body = Rect::from_center_size(Pos2::new(cx - 28.0, top + 266.0), Vec2::new(196.0, 44.0));
+        let hs_body = Rect::from_center_size(Pos2::new(cx - 116.0, top + 266.0), Vec2::new(48.0, 44.0));
+        let hs_hit = hs_body.expand(5.0);
+        let kb_body = Rect::from_center_size(Pos2::new(cx + 4.0, top + 266.0), Vec2::new(166.0, 44.0));
         let kb_hit = kb_body.expand(5.0);
-        let ms_body = Rect::from_center_size(Pos2::new(cx + 102.0, top + 266.0), Vec2::new(34.0, 44.0));
+        let ms_body = Rect::from_center_size(Pos2::new(cx + 120.0, top + 266.0), Vec2::new(34.0, 44.0));
         let ms_hit = ms_body.expand(6.0);
 
         // Hit zones ordered inner-to-outer so Motherboard/Case catches remaining chassis area
@@ -343,6 +357,7 @@ impl RigPreviewState {
             (DeviceKind::Cooler, cooler_hit),
             (DeviceKind::Memory, ram_hit),
             (DeviceKind::Gpu, gpu_hit),
+            (DeviceKind::Headset, hs_hit),
             (DeviceKind::Keyboard, kb_hit),
             (DeviceKind::Mouse, ms_hit),
             (DeviceKind::Motherboard, case_rect),
@@ -468,6 +483,40 @@ impl RigPreviewState {
             p.rect_filled(gpu_led, CornerRadius::same(4), self.gpu.to_color32(0.96));
             paint_white_rect_highlight(&p, gpu_body, 7, gpu_hov, gpu_sel);
 
+            // Headset (RGB headband arc + dual glowing earcups)
+            let hs_hov = self.hovered_kind == Some(DeviceKind::Headset);
+            let hs_sel = selected_kind == Some(DeviceKind::Headset);
+            let hs_center = Pos2::new(cx - 116.0, top + 264.0);
+            let arc_pts: Vec<Pos2> = (0..=14)
+                .map(|i| {
+                    let a = std::f32::consts::PI + (i as f32 / 14.0) * std::f32::consts::PI;
+                    Pos2::new(hs_center.x + 17.0 * a.cos(), hs_center.y + 15.0 * a.sin())
+                })
+                .collect();
+            p.add(egui::Shape::line(
+                arc_pts,
+                Stroke::new(3.0, self.headset.to_color32(0.92)),
+            ));
+            for dx in [-17.0_f32, 17.0_f32] {
+                let cup = Rect::from_center_size(
+                    Pos2::new(hs_center.x + dx, top + 271.0),
+                    Vec2::new(9.5, 20.0),
+                );
+                p.rect(
+                    cup,
+                    CornerRadius::same(4),
+                    Color32::from_rgba_unmultiplied(13, 20, 34, 246),
+                    Stroke::new(1.5, self.headset.to_color32(0.96)),
+                    StrokeKind::Inside,
+                );
+                p.rect_filled(
+                    Rect::from_center_size(cup.center(), Vec2::new(3.5, 11.0)),
+                    CornerRadius::same(2),
+                    self.headset.to_color32(0.96),
+                );
+            }
+            paint_white_rect_highlight(&p, hs_body, 10, hs_hov, hs_sel);
+
             // Keyboard (G915 TKL — spacious gap below case)
             let kb_hov = self.hovered_kind == Some(DeviceKind::Keyboard);
             let kb_sel = selected_kind == Some(DeviceKind::Keyboard);
@@ -484,8 +533,8 @@ impl RigPreviewState {
                 .unwrap_or(false)
                 && master_on;
             for r in 0..3 {
-                for c in 0..11 {
-                    let kx = cx - 103.0 + (c as f32) * 15.0;
+                for c in 0..10 {
+                    let kx = cx - 63.5 + (c as f32) * 15.0;
                     let ky = top + 256.0 + (r as f32) * 10.0;
                     let key_col = if kb_is_rainbow {
                         let c_rgb = RgbColor::from_hsv(
@@ -517,12 +566,12 @@ impl RigPreviewState {
                 StrokeKind::Inside,
             );
             p.rect_filled(
-                Rect::from_center_size(Pos2::new(cx + 102.0, top + 255.0), Vec2::new(4.2, 9.5)),
+                Rect::from_center_size(Pos2::new(cx + 120.0, top + 255.0), Vec2::new(4.2, 9.5)),
                 CornerRadius::same(2),
                 self.mouse.to_color32(0.96),
             );
             p.circle_filled(
-                Pos2::new(cx + 102.0, top + 273.0),
+                Pos2::new(cx + 120.0, top + 273.0),
                 5.0,
                 self.mouse.to_color32(0.96),
             );
@@ -559,14 +608,21 @@ impl RigPreviewState {
                 lbl_col(gpu_hov || gpu_sel),
             );
             p.text(
-                Pos2::new(cx - 28.0, top + 298.0),
+                Pos2::new(cx - 116.0, top + 298.0),
+                Align2::CENTER_CENTER,
+                "HEADSET",
+                lbl_font.clone(),
+                lbl_col(hs_hov || hs_sel),
+            );
+            p.text(
+                Pos2::new(cx + 4.0, top + 298.0),
                 Align2::CENTER_CENTER,
                 "KB",
                 lbl_font.clone(),
                 lbl_col(kb_hov || kb_sel),
             );
             p.text(
-                Pos2::new(cx + 102.0, top + 298.0),
+                Pos2::new(cx + 120.0, top + 298.0),
                 Align2::CENTER_CENTER,
                 "MOUSE",
                 lbl_font,
