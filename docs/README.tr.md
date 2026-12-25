@@ -19,18 +19,18 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.6.2-00b4ff" alt="Sürüm v0.6.2">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.6.3-00b4ff" alt="Sürüm v0.6.3">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
-<p align="center"><img src="rgb4all-v0.5.2-promo.gif" width="854" alt="rgb4all v0.5.2 döngülü tanıtım: maskot giriş, native Windows UI, GIT it on GitHub"><br>
-<sub><code>rgb4all v0.5.2</code> — 5.2 saniyelik döngülü tanıtım: native Rust Windows UI (<code>rgb4all-ui.exe</code>) ile Logitech, NZXT, Colorful ve Corsair kontrolü.</sub></p>
+<p align="center"><img src="rgb4all-v0.5.2-promo.gif" width="854" alt="rgb4all döngülü tanıtım: maskot giriş, native Windows UI, GIT it on GitHub"><br>
+<sub><code>rgb4all</code> — 5.2 saniyelik döngülü tanıtım: native Rust Windows UI ile Logitech, NZXT, Colorful ve Corsair kontrolü.</sub></p>
 
-<p align="center"><img src="promo-preview-strip.jpg" width="920" alt="rgb4all v0.5.2 önizleme şeridi: Giriş, Native Windows UI, GIT it on GitHub"><br>
-<sub>Önizleme şeridi: <b>Giriş</b> · <b>Native Windows UI (<code>rgb4all-ui.exe</code>)</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="hero-v0.5.2-tr.png">Web UI Ekran Görüntüsü (TR)</a></sub></p>
+<p align="center"><img src="promo-preview-strip.jpg" width="920" alt="rgb4all önizleme şeridi: Giriş, Native Windows UI, GIT it on GitHub"><br>
+<sub>Önizleme şeridi: <b>Giriş</b> · <b>Native Windows UI</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="hero-v0.6.3-tr.png">v0.6.3 Kontrol Paneli Ekran Görüntüsü (TR)</a></sub></p>
 
 ---
 
@@ -50,9 +50,9 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Neler Yapabilirsiniz? (`v0.5.2`)
+## Neler Yapabilirsiniz? (`v0.6.3`)
 
-- **Native Windows Masaüstü Arayüzü (`rgb4all-ui.exe`) + Web UI (`:7878`)** — Ayarlardan görev çubuğu varsayılan arayüzünü seçin (`Windows UI Kullan` / `Web UI Kullan`). Sol tık seçili arayüzü, sağ tık her ikisini birden sunar. Grafik arayüzlü Kurulum/Kaldırma sihirbazı (`--setup` / `--uninstall`) dahildir.
+- **Tekil `rgb4all.exe` + Özel `uninstall.exe` + Web UI (`:7878`)** — `rgb4all.exe` çalıştırıldığında çerçevesiz native Windows UI açılır ve arka plan servisini otomatik başlatır; ~5 MB RAM isteyenler Ayarlar'dan Web UI'a geçebilir (`Windows UI Kullan` / `Web UI Kullan`). Markalı WiX `.msi` kurulumu (`rgb4all-v0.6.3-installer-x64.msi`) ve donmayan `uninstall.exe` dahildir.
 
 - **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR4/DDR5 RAM aydınlatmasını marka filtreleri ve cihaz bazlı parlaklık kaydırıcılarıyla yönetin.
 - **Donanım İçi Efektler (%0 RF / CPU)** — Destekleyen Logitech HID++ `0x8071` cihazlarda (`hardware_offload = true` varsayılan) `Breathing` (`0x02`) ve `Rainbow` (`0x03`) efektlerini doğrudan donanım çipine yükler; daemon loop sıfır RF/CPU trafiği üretir.
@@ -66,7 +66,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **Sıfır arayüz RAM yükü** — Görev çubuğundaki özel `rgb4all` simgesine sol tıkladığınızda `http://127.0.0.1:7878` açılır; kapattığınızda arka planda hiçbir tarayıcı/WebView motoru çalışmaz.
 - **Çift dil desteği (`TR | EN`)** — Kalıcı Türkçe / İngilizce geçişi (`/?lang=tr`, `/?lang=en`).
 - **Kablosuz pil dostu uyku yönetimi** — Kablosuz klavye ve fare uyurken RF paketi gönderip pili tüketmez; cihaz uyandığında HID++ `0x1D4B` olayını pasif yakalayıp statik rengi veya donanım içi efekti ~50 ms içinde otomatik geri yükler.
-- **Hazır efektler & sıcaklık reaktif mod** — `Sabit`, `Nefes`, `Gökkuşağı`, `Dalga`, `Ekran Ambiyansı` (*DXGI*), `Kapalı` (*Karartma / Blackout*) ve LibreHardwareMonitor (`:8085`) üzerinden canlı CPU/GPU sıcaklığına göre renk değiştiren `TempReactive` modu.
+- **15 hazır efekt, 16 Global Renk & 28 profil** — `Sabit`, `Nefes`, `Çift Renk Nabız`, `Gökkuşağı`, `Spektrum Döngü`, `Dalga`, `Cyberpunk`, `Kuzey Işıkları`, `Gün Batımı`, `Mum / Ateş`, `Flaş`, `Polis Sireni`, `Ekran Ambiyansı` (*DXGI*), `Kapalı` (*Karartma*) ve `TempReactive` (LHM `:8085`). Üst barda maks. 10 Hızlı Profil, Genel Kontrol'de 16 tek-tık renk ve 18+ profil açılır menüsü bulunur.
 - **Home Assistant & Deskpanel entegrasyonu** — Dahili JSON REST API ve `/ws` WebSocket yayını ([ha-integration-example.yaml](../ha-integration-example.yaml) şablonu dahil).
 
 ---
@@ -75,24 +75,24 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 6 fiziksel RGB kontrolcünün tamamı bağlıyken Windows 11 Pro x64 üzerinde yapılan canlı ölçüm sonuçları:
 
-| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.5.2` *(Saf Rust)* |
+| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.6.3` *(Saf Rust)* |
 | :--- | :--- | :--- |
 | **Arka Plan Süreç / Servis Sayısı** | 15+ süreç ve servis | **Tek sessiz `.exe`** (`windows_subsystem`) |
-| **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **~4 MB** tek taşınabilir dosya |
+| **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **~8 MB** birleşik dosya (`.msi` veya `.zip`) |
 | **Boşta (Idle) RAM Tüketimi** | ~1.5 – 2.5 GB | **`4.85 MB`** Working Set *(Private: `6.45 MB`)* |
 | **Yoğun Kullanım Tepe RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
-| **Opsiyonel Native Masaüstü UI (`rgb4all-ui.exe`, `v0.5.2`)** | Sürekli arka planda (yüzlerce MB) | **`~55–60 MB`** *yalnızca pencere açıkken* (kapatıldığında **`0 MB`**) |
+| **Native Masaüstü Penceresi (açıkken)** | Sürekli arka planda (yüzlerce MB) | **`~55–60 MB`** *yalnızca pencere açıkken* (kapatıldığında **`0 MB`**) |
 | **Boşta CPU Kullanımı (Sabit / Kapalı)** | %1.5 – %6.0 sürekli | **`%0.0`** (`tokio::Notify` sıfır döngü uyku) |
 | **75 Döngülük Stres & Sızıntı (Leak) Testi** | — | **`238 → 238` handle (`Δ = 0`, sıfır sızıntı)** |
 
-<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. `v0.5.2` ile gelen opsiyonel native masaüstü arayüzü (`rgb4all-ui.exe`, `~6.02 MB`), OpenGL (`glow`) ve Türkçe/sembol font atlas yüzeyleri nedeniyle **yalnızca penceresi açıkken ~55–60 MB ek RAM** kullanır; pencere kapatıldığında arka planda çalışmaz (**0 MB** ek yük) ve yalnızca ~5–7 MB tüketen `rgb4all.exe` servisi aktif kalır.*</sub>
+<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. `v0.6.3` sürümünde arka plan servisi (`rgb4all.exe serve`) boşta ~5–7 MB RAM tüketir; birleşik `eframe`/`glow` penceresi yalnızca açıkken ~55–60 MB ek bellek kullanır, kapatıldığında (`0 MB`) tamamen serbest bırakır.*</sub>
 
 ---
 
-## Desteklenen Markalar & Referans Test Sistemi (`v0.5.2`)
+## Desteklenen Markalar & Referans Test Sistemi (`v0.6.3`)
 
 > [!IMPORTANT]
-> **`v0.5.2` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.5.2` toplam **8 büyük RGB markasını** destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri ortak `crates/rgb-smbus` crate'i ile birlikte aktif** çalışır! Corsair DDR5 / AMD SMBus RAM kontrolü için `rgb4all.exe` **Yönetici olarak** çalıştırılmalıdır.
+> **`v0.6.3` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.6.3` toplam **8 büyük RGB markasını** (ve canlı önizlemede **Kulaklık (`Headset`)** cihazlarını) destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri ortak `crates/rgb-smbus` crate'i ile birlikte aktif** çalışır! Corsair DDR5 / AMD SMBus RAM kontrolü için `rgb4all.exe` **Yönetici olarak** çalıştırılmalıdır.
 
 ### Test Edilen Referans Sistem
 - **İşlemci (CPU):** Intel Core i9-14900KF
@@ -103,7 +103,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **Klavye & Fare:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
 - **İşletim Sistemi:** Windows 11 Pro x64
 
-### `v0.5.2` Desteklenen RGB Kontrolcüleri
+### `v0.6.3` Desteklenen RGB Kontrolcüleri
 
 | Marka | Model | Veri Yolu / Protokol | Kimlik (VID:PID / Adres) | Özellikler |
 | :--- | :--- | :--- | :--- | :--- |
@@ -121,16 +121,16 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ## Hızlı Başlangıç
 
-1. [**Releases**](../../releases) sayfasından en güncel `rgb4all-v0.5.2-windows-x86_64.zip` arşivini indirin ve çıkartın; dilerseniz `.\rgb4all-ui.exe --setup` / `.\rgb4all.exe setup --wizard` (veya `.\setup.ps1`) ile kurulum/başlangıç görevini otomatik yapın.
+1. [**Releases**](../../releases) sayfasından en güncel **`rgb4all-v0.6.3-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.6.3-portable-windows-x86_64.zip`** paketini indirin.
 2. *(İsteğe Bağlı — Intel Corsair & AMD AM4/AM5 SMBus DRAM için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, **Intel** için `SmbusI801.bin` ve/veya **AMD** için `SmbusPIIX4.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde ilgili `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın. Her iki platform birlikte aktiftir.
-3. `rgb4all.exe` dosyasını çalıştırın; pencere açmadan görev çubuğuna yerleşir. Görev çubuğundaki **rgb4all** simgesine sol tıklayarak `http://127.0.0.1:7878` kontrol panelini açın. Güncellemeler için `rgb4all.exe update --apply` veya panel alt çubuğundaki **Şimdi Güncelle** butonunu kullanabilirsiniz.
+3. `rgb4all.exe` dosyasını çalıştırdığınızda çerçevesiz Windows arayüzü açılır ve arka plan servisi otomatik başlar. **Sistem & Güncelleme** sekmesinden **"Windows açılışında rgb4all'u otomatik başlat"** seçeneğini açabilir, güncellemeler için tray veya UI üzerinden **Güncelleme Kontrol** kullanabilirsiniz.
 
 > [!NOTE]
 > **Windows SmartScreen Uyarısı (İmzasız İkili Dosya):** Sürümler, SignPath Foundation açık kaynak imzalama başvurusu yenilenene kadar şimdilik imzasız yayınlanmaktadır (detaylar: [Issues](https://github.com/Ohannesburger/rgb4all/issues)). Tüm derlemeler GitHub Actions üzerinde şeffaf olarak üretilir; `SHA256SUMS.txt` ile doğrulayıp (`Get-FileHash .\rgb4all.exe -Algorithm SHA256`), uyarıda **Ek bilgi → Yine de çalıştır** seçebilir (veya `Unblock-File .\rgb4all.exe` çalıştırabilirsiniz).
 
 ---
 
-## Yol Haritası (`v0.1.x` → `v0.5.2+`)
+## Yol Haritası (`v0.1.x` → `v0.6.3+`)
 
 - **`v0.1.0` *(İlk Sürüm)*:** Çekirdek servis, 4 marka (Logitech, NZXT, Colorful, Corsair), gömülü Web UI (`:7878`), System Tray, REST/WS API ve LHM `TempReactive`.
 - **`v0.1.1` *(Minor)*:** Atomik `state.json` kalıcılığı, dinamik `PawnIO` keşfi ve anonim HA şablonu.
@@ -147,7 +147,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.5.3` *(Razer Bugfix)*:** **Razer Cobra Pro (`1532:00B0`/`0x00AF`)** ve modern Razer fareler (`0x0078..=0x00FF`) için `tx_id = 0x1F` düzeltmesi, `HidD_GetFeature` yanıt doğrulaması ve otomatik `0x1F ↔ 0xFF` fallback.
 - **`v0.6.0` *(MSI & Otomatik Güncelleyici)*:** Klasör seçilebilir resmi WiX v5 `.msi` kurulum sihirbazı, sıfır `powershell.exe`/`cmd.exe`, tray **"Güncellemeleri Kontrol Et..."**, **`All done`** ekranı, sol kenar çubuğu UI ve **Logitech G915 TKL uyku düzeltmesi**.
 - **`v0.6.1` *(Tek Exe, Çerçevesiz UI, Kulaklık Önizleme & Markalı Installer)*:** Masaüstü UI ve servis **tek `rgb4all.exe`** içinde birleştirildi (Windows UI varsayılan, ~5 MB RAM isteyenlere Web UI opsiyonel), tekil instance odaklama kilidi, entegre pencere kontrolleri + tam kutu ampullü kedi logosu, özel **`uninstall.exe`**, **Kulaklık (`Headset`)** desteği ve canlı önizlemesi, markalı `.msi` görselleri ve **`installer` / `portable`** paket isimlendirmesi.
-- **`v0.6.2` *(Güncel — Tray Çıkış Senkronizasyonu, Başlangıç Anahtarı, 15 Global Efekt / 28 Profil & Donmayan Kaldırıcı)*:** Görev çubuğundan çıkışta UI'ın açık kalıp servisi yeniden başlatması düzeltildi, `pill_toggle_switch` tıklama hatası giderilip **"Windows ile Başlat"** anahtarı eklendi, `uninstall.exe` `%TEMP%`'e kopyalanıp arka planda çalışacak şekilde güncellendi (*"Ayarlarımı koru"* seçiliyken kilitlenme giderildi), üst Hızlı Profiller **10** adetle sınırlandırılıp **16 Global Renk + 15 Efekt + 18 ekstra hazır profil** Genel Kontrol açılır menüsüne eklendi.
+- **`v0.6.2` *(Tray Çıkış Senkronizasyonu, Başlangıç Anahtarı, 15 Global Efekt / 28 Profil & Donmayan Kaldırıcı)*:** Görev çubuğundan çıkışta UI'ın açık kalıp servisi yeniden başlatması düzeltildi, `pill_toggle_switch` tıklama hatası giderilip **"Windows ile Başlat"** anahtarı eklendi, `uninstall.exe` `%TEMP%`'e kopyalanıp arka planda çalışacak şekilde güncellendi (*"Ayarlarımı koru"* seçiliyken kilitlenme giderildi), üst Hızlı Profiller **10** adetle sınırlandırılıp **16 Global Renk + 15 Efekt + 18 ekstra hazır profil** Genel Kontrol açılır menüsüne eklendi.
+- **`v0.6.3` *(Güncel — Güvenlik Sertleştirmesi & Supply-Chain Güncellemesi)*:** `zip` crate'i `2.6.1` → `9.10.1` sürümüne yükseltildi (9 OSV/RustSec açığı kapatıldı), `release.yml` içindeki tüm GitHub Actions adımları commit SHA'lara sabitlendi (`attest-build-provenance@v4.2.2`), Web UI'daki `innerHTML` temizlemeleri `replaceChildren()` ile değiştirildi ve `rgb4all.com` için KVKK/GDPR `/aydinlatma-metni` & `/cerez-politikasi` sayfaları eklendi.
 - **`v0.7.0` *(Planlandı)*:** **Tam ev destekli Home Assistant entegrasyonu** — MQTT Auto-Discovery, dahili OpenRGB SDK sunucusu (`:6742`) ve Nanoleaf / Philips Hue / Govee oda/ev senkronizasyonu.
 - **`v0.8.0` *(Planlandı)*:** **Kablosuz Pil & Çevre Birimi Merkezi** — görev çubuğu pil yüzdesi, 12 saatlik şarj tahmini, hızlı mouse DPI seçici ve HA pil sensörleri.
 
