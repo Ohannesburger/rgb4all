@@ -105,7 +105,7 @@ impl eframe::App for UninstallerApp {
                     );
                     let drag_resp = ui.interact(
                         drag_rect,
-                        ui.id().with("uninst_drag"),
+                        ui.scope_id().with("uninst_drag"),
                         Sense::drag(),
                     );
                     if drag_resp.drag_started_by(egui::PointerButton::Primary) {

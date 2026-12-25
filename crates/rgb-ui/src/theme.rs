@@ -818,13 +818,13 @@ pub fn handle_frameless_resize(ctx: &egui::Context, ui: &mut Ui) {
         ("rne", Rect::from_min_max(Pos2::new(rect.right() - c, rect.top()), Pos2::new(rect.right(), rect.top() + c)), egui::ResizeDirection::NorthEast, egui::CursorIcon::ResizeNeSw),
         ("rsw", Rect::from_min_max(Pos2::new(rect.left(), rect.bottom() - c), Pos2::new(rect.left() + c, rect.bottom())), egui::ResizeDirection::SouthWest, egui::CursorIcon::ResizeNeSw),
         ("rse", Rect::from_min_max(rect.max - Vec2::splat(c), rect.max), egui::ResizeDirection::SouthEast, egui::CursorIcon::ResizeNwSe),
-        ("rn", Rect::from_min_max(Pos2::new(rect.left() + c, rect.top()), Pos2::new(rect.right() - c, rect.top() + m)), egui::ResizeDirection::North, egui::CursorIcon::ResizeNorthSouth),
-        ("rs", Rect::from_min_max(Pos2::new(rect.left() + c, rect.bottom() - m), Pos2::new(rect.right() - c, rect.bottom())), egui::ResizeDirection::South, egui::CursorIcon::ResizeNorthSouth),
-        ("rw", Rect::from_min_max(Pos2::new(rect.left(), rect.top() + c), Pos2::new(rect.left() + m, rect.bottom() - c)), egui::ResizeDirection::West, egui::CursorIcon::ResizeEastWest),
-        ("re", Rect::from_min_max(Pos2::new(rect.right() - m, rect.top() + c), Pos2::new(rect.right(), rect.bottom() - c)), egui::ResizeDirection::East, egui::CursorIcon::ResizeEastWest),
+        ("rn", Rect::from_min_max(Pos2::new(rect.left() + c, rect.top()), Pos2::new(rect.right() - c, rect.top() + m)), egui::ResizeDirection::North, egui::CursorIcon::ResizeVertical),
+        ("rs", Rect::from_min_max(Pos2::new(rect.left() + c, rect.bottom() - m), Pos2::new(rect.right() - c, rect.bottom())), egui::ResizeDirection::South, egui::CursorIcon::ResizeVertical),
+        ("rw", Rect::from_min_max(Pos2::new(rect.left(), rect.top() + c), Pos2::new(rect.left() + m, rect.bottom() - c)), egui::ResizeDirection::West, egui::CursorIcon::ResizeHorizontal),
+        ("re", Rect::from_min_max(Pos2::new(rect.right() - m, rect.top() + c), Pos2::new(rect.right(), rect.bottom() - c)), egui::ResizeDirection::East, egui::CursorIcon::ResizeHorizontal),
     ];
     for (id, zrect, dir, cursor) in zones {
-        let resp = ui.interact(zrect, egui::Id::new(id), Sense::drag());
+        let resp = ui.interact(zrect, ui.scope_id().with(id), Sense::drag());
         if resp.hovered() {
             ctx.set_cursor_icon(cursor);
         }

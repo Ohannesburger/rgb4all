@@ -33,7 +33,7 @@
         <File Id="Rgb4allDaemonExe" Source="$(var.StageDir)\rgb4all.exe" KeyPath="yes" />
       </Component>
 
-      <Component Id="Rgb4allUninstallComp" Guid="B7D92C14-4A0F-4E28-93C2-A145D3B7F202">
+      <Component Id="Rgb4allUninstallComp" Guid="B7D92C14-4A0F-4E28-93C2-A145D3B7F299">
         <File Id="Rgb4allUninstallExe" Source="$(var.StageDir)\uninstall.exe" KeyPath="yes" />
       </Component>
 

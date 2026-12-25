@@ -347,6 +347,13 @@ pub fn apply_verified_bundle(
     logs.push(format!("Verified SHA-256 release bundle {}", bundle.version));
     logs.push(format!("Target folder: {}", install_dir.display()));
 
+    let stopped = rgb_core::win_os::terminate_rgb4all_processes(Some(install_dir), true);
+    if stopped > 0 {
+        logs.push(format!(
+            "Closed {stopped} running rgb4all UI/helper instance(s) in target folder."
+        ));
+    }
+
     replace_executable_with_backup(current_daemon_exe, &bundle.daemon_exe)?;
     logs.push(format!(
         "Installed {} ({} bytes, previous saved as .bak)",
@@ -355,10 +362,6 @@ pub fn apply_verified_bundle(
     ));
 
     if let Some(ref ui_bytes) = bundle.ui_exe {
-        let stopped = rgb_core::win_os::terminate_rgb4all_processes(Some(install_dir), true);
-        if stopped > 0 {
-            logs.push(format!("Closed {stopped} running rgb4all-ui.exe instance(s) in target folder."));
-        }
         let ui_exe = install_dir.join(if cfg!(windows) {
             "rgb4all-ui.exe"
         } else {
@@ -422,6 +425,46 @@ pub fn schedule_clean_restart(
     {
         let _ = (exe_path, no_tray, show_updated_ver);
         Ok(())
+    }
+}
+
+pub fn spawn_elevated_update_apply(exe_path: &Path, wait_pid: u32) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let verb: Vec<u16> = OsStr::new("runas").encode_wide().chain(Some(0)).collect();
+        let file: Vec<u16> = exe_path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let params_str = format!("--wait-pid {wait_pid} update --apply");
+        let params: Vec<u16> = OsStr::new(&params_str).encode_wide().chain(Some(0)).collect();
+        let dir_vec: Option<Vec<u16>> = exe_path
+            .parent()
+            .map(|p| p.as_os_str().encode_wide().chain(Some(0)).collect());
+        let dir_ptr = dir_vec.as_ref().map_or(null(), |v| v.as_ptr());
+
+        let ret = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                params.as_ptr(),
+                dir_ptr,
+                SW_SHOWNORMAL as i32,
+            )
+        };
+        if (ret as isize) <= 32 {
+            bail!("Administrator approval (UAC) is required to update rgb4all inside Program Files");
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (exe_path, wait_pid);
+        bail!("Elevated update helper is only supported on Windows")
     }
 }
 

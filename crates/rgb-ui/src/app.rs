@@ -11,7 +11,7 @@ use crate::rig_preview::RigPreviewState;
 use crate::theme::{
     apply_theme, danger_button, draw_window_titlebar_controls, github_icon_button, glass_frame,
     glass_subcard, gradient_button, handle_frameless_resize, icon_pill_badge, load_logo_texture,
-    paint_ambient_background, paint_brand_title_sized, paint_vector_icon, pill_badge,
+    paint_ambient_background, paint_brand_title, paint_brand_title_sized, paint_vector_icon, pill_badge,
     pill_toggle_switch, profile_chip_button, styled_icon_button, BtnStyle, VectorIcon, BG_BASE,
     BORDER_HI, BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT, SURFACE_DEEP,
     SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, VIOLET_SOFT, WARN_SOFT,
@@ -3053,7 +3053,7 @@ impl eframe::App for RgbUiApp {
                             ui.min_rect().min,
                             Vec2::new((ui.available_width() - 110.0).max(80.0), 26.0),
                         );
-                        let dr = ui.interact(drag_r, ui.id().with("done_drag"), Sense::drag());
+                        let dr = ui.interact(drag_r, ui.scope_id().with("done_drag"), Sense::drag());
                         if dr.drag_started_by(egui::PointerButton::Primary) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                         }

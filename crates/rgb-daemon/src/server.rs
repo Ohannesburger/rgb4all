@@ -494,15 +494,6 @@ async fn get_update_check() -> Result<Json<crate::updater::UpdateCheckResult>, (
 async fn post_update_apply(
     State(st): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let bundle = match crate::updater::download_and_verify_latest_bundle().await {
-        Ok(v) => v,
-        Err(e) => {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": e.to_string() })),
-            ));
-        }
-    };
     let cur_exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => {
@@ -512,25 +503,67 @@ async fn post_update_apply(
             ));
         }
     };
-    if let Err(e) = crate::updater::apply_verified_bundle(&cur_exe, &bundle) {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        ));
-    }
-    let new_ver = bundle.version;
+    let install_dir = cur_exe.parent().unwrap_or_else(|| std::path::Path::new("."));
+    let new_ver = if cfg!(windows) && !rgb_core::win_os::is_dir_writable(install_dir) {
+        let info = match crate::updater::check_latest_release().await {
+            Ok(v) => v,
+            Err(e) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": e.to_string() })),
+                ));
+            }
+        };
+        if !info.update_available {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({
+                    "error": format!(
+                        "Already running latest version {} (remote: {})",
+                        info.current_version, info.latest_version
+                    )
+                })),
+            ));
+        }
+        if let Err(e) = crate::updater::spawn_elevated_update_apply(&cur_exe, std::process::id()) {
+            return Err((
+                StatusCode::FORBIDDEN,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            ));
+        }
+        info.latest_version
+    } else {
+        let bundle = match crate::updater::download_and_verify_latest_bundle().await {
+            Ok(v) => v,
+            Err(e) => {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(serde_json::json!({ "error": e.to_string() })),
+                ));
+            }
+        };
+        if let Err(e) = crate::updater::apply_verified_bundle(&cur_exe, &bundle) {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            ));
+        }
+        let no_tray = st.no_tray;
+        if let Err(e) =
+            crate::updater::schedule_clean_restart(&cur_exe, no_tray, Some(&bundle.version))
+        {
+            return Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({ "error": e.to_string() })),
+            ));
+        }
+        bundle.version
+    };
     st.engine.record_history(
         "system",
         format!("Updated to {new_ver}, restarting..."),
         format!("{new_ver} sürümüne güncellendi, yeniden başlatılıyor..."),
     );
-    let no_tray = st.no_tray;
-    if let Err(e) = crate::updater::schedule_clean_restart(&cur_exe, no_tray, Some(&new_ver)) {
-        return Err((
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(serde_json::json!({ "error": e.to_string() })),
-        ));
-    }
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         std::process::exit(0);

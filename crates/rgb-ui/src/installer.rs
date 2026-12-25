@@ -174,17 +174,29 @@ pub fn locate_source_binaries(target_dir: &Path) -> (Option<PathBuf>, Option<Pat
         "rgb4all-ui"
     };
 
-    let cur_exe = std::env::current_exe().ok();
+    let cur_exe = std::env::current_exe().ok().filter(|p| p.is_file());
     let cur_dir = cur_exe.as_ref().and_then(|p| p.parent().map(Path::to_path_buf));
+    let cur_is_separate_ui = cur_exe
+        .as_ref()
+        .and_then(|p| p.file_name())
+        .and_then(|s| s.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case(ui_name));
 
-    let ui_src = cur_exe.filter(|p| p.is_file()).or_else(|| {
+    let ui_src = if cur_is_separate_ui {
+        cur_exe.clone()
+    } else {
         cur_dir
             .as_ref()
             .map(|d| d.join(ui_name))
             .filter(|p| p.is_file())
-    });
+    };
 
     let mut daemon_candidates = Vec::new();
+    if !cur_is_separate_ui {
+        if let Some(ref exe) = cur_exe {
+            daemon_candidates.push(exe.clone());
+        }
+    }
     if let Some(ref d) = cur_dir {
         daemon_candidates.push(d.join(daemon_name));
     }
@@ -526,7 +538,7 @@ pub fn perform_install(plan: &InstallPlan) -> Result<InstallReport> {
                 if create_windows_shortcut(
                     &main_lnk,
                     primary_exe,
-                    if primary_exe == &dst_ui { "" } else { "serve" },
+                    "",
                     target,
                 )
                 .is_ok()
@@ -541,14 +553,16 @@ pub fn perform_install(plan: &InstallPlan) -> Result<InstallReport> {
                         target,
                     );
                 }
+                let uninst_exe = target.join("uninstall.exe");
+                let (uninst_target, uninst_args) = if uninst_exe.is_file() {
+                    (uninst_exe.as_path(), "")
+                } else {
+                    (primary_exe.as_path(), "--uninstall")
+                };
                 let _ = create_windows_shortcut(
                     &sm_dir.join("Uninstall rgb4all.lnk"),
-                    primary_exe,
-                    if primary_exe == &dst_ui {
-                        "--uninstall"
-                    } else {
-                        "setup --uninstall"
-                    },
+                    uninst_target,
+                    uninst_args,
                     target,
                 );
             }
@@ -558,7 +572,7 @@ pub fn perform_install(plan: &InstallPlan) -> Result<InstallReport> {
                 if create_windows_shortcut(
                     &desk,
                     primary_exe,
-                    if primary_exe == &dst_ui { "" } else { "serve" },
+                    "",
                     target,
                 )
                 .is_ok()
@@ -568,7 +582,7 @@ pub fn perform_install(plan: &InstallPlan) -> Result<InstallReport> {
             }
         }
 
-        register_uninstall_entry(target, primary_exe, dst_ui.is_file())?;
+        register_uninstall_entry(target, primary_exe, true)?;
         steps.push((true, format!("Registered in Settings > Apps: {UNINSTALL_REG_KEY}")));
     }
 

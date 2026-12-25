@@ -150,11 +150,16 @@ fn run_tray_update_check(engine: Arc<RgbEngine>, main_tid: u32, busy: Arc<std::s
     }
 
     let apply_res = (|| -> anyhow::Result<String> {
+        let cur_exe = std::env::current_exe()?;
+        let install_dir = cur_exe.parent().unwrap_or_else(|| std::path::Path::new("."));
+        if !rgb_core::win_os::is_dir_writable(install_dir) {
+            crate::updater::spawn_elevated_update_apply(&cur_exe, std::process::id())?;
+            return Ok(info.latest_version.clone());
+        }
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
         let bundle = rt.block_on(crate::updater::download_and_verify_latest_bundle())?;
-        let cur_exe = std::env::current_exe()?;
         crate::updater::apply_verified_bundle(&cur_exe, &bundle)?;
         crate::updater::schedule_clean_restart(&cur_exe, false, Some(&bundle.version))?;
         Ok(bundle.version)
