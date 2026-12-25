@@ -51,7 +51,17 @@ pub struct UpdateCheckResult {
     pub release_url: String,
     pub zip_url: Option<String>,
     pub zip_name: Option<String>,
+    pub msi_url: Option<String>,
+    pub msi_name: Option<String>,
     pub sha256_url: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct VerifiedUpdateBundle {
+    pub version: String,
+    pub daemon_exe: Vec<u8>,
+    pub ui_exe: Option<Vec<u8>>,
+    pub config_example: Option<Vec<u8>>,
 }
 
 pub fn current_version_tag() -> String {
@@ -122,29 +132,64 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn extract_exe_from_zip(zip_bytes: &[u8]) -> Result<Vec<u8>> {
+pub fn extract_file_from_zip(zip_bytes: &[u8], filename: &str) -> Result<Option<Vec<u8>>> {
     let reader = Cursor::new(zip_bytes);
     let mut archive = zip::ZipArchive::new(reader).context("Invalid release zip archive")?;
+    let target_low = filename.to_ascii_lowercase();
+    let suffix = format!("/{target_low}");
     for i in 0..archive.len() {
         let file = archive.by_index(i)?;
         if file.is_dir() {
             continue;
         }
-        let name = file.name().replace('\\', "/");
-        if name.eq_ignore_ascii_case("rgb4all.exe") || name.to_ascii_lowercase().ends_with("/rgb4all.exe") {
+        let name = file.name().replace('\\', "/").to_ascii_lowercase();
+        if name == target_low || name.ends_with(&suffix) {
             let cap = file.size().min(MAX_RELEASE_BYTES) as usize;
             let mut buf = Vec::with_capacity(cap);
             file.take(MAX_RELEASE_BYTES + 1).read_to_end(&mut buf)?;
             if buf.len() as u64 > MAX_RELEASE_BYTES {
-                bail!("Extracted rgb4all.exe exceeds safety limit ({MAX_RELEASE_BYTES} bytes)");
+                bail!("Extracted {filename} exceeds safety limit ({MAX_RELEASE_BYTES} bytes)");
             }
             if buf.is_empty() {
-                bail!("Extracted rgb4all.exe from zip is empty");
+                bail!("Extracted {filename} from zip is empty");
             }
-            return Ok(buf);
+            return Ok(Some(buf));
         }
     }
-    bail!("rgb4all.exe not found inside release zip archive")
+    Ok(None)
+}
+
+pub fn extract_exe_from_zip(zip_bytes: &[u8]) -> Result<Vec<u8>> {
+    extract_file_from_zip(zip_bytes, "rgb4all.exe")?
+        .context("rgb4all.exe not found inside release zip archive")
+}
+
+pub fn extract_bundle_from_zip(
+    zip_bytes: &[u8],
+    version: String,
+    sha_txt: Option<&str>,
+) -> Result<VerifiedUpdateBundle> {
+    let daemon_exe = extract_exe_from_zip(zip_bytes)?;
+    if let Some(txt) = sha_txt {
+        if let Some(expected_exe_hash) = parse_sha256sums(txt, "rgb4all.exe") {
+            verify_sha256(&daemon_exe, &expected_exe_hash)
+                .context("Extracted rgb4all.exe failed SHA-256 verification")?;
+        }
+    }
+    let ui_exe = extract_file_from_zip(zip_bytes, "rgb4all-ui.exe")?;
+    if let (Some(ref ui_bytes), Some(txt)) = (&ui_exe, sha_txt) {
+        if let Some(expected_ui_hash) = parse_sha256sums(txt, "rgb4all-ui.exe") {
+            verify_sha256(ui_bytes, &expected_ui_hash)
+                .context("Extracted rgb4all-ui.exe failed SHA-256 verification")?;
+        }
+    }
+    let config_example = extract_file_from_zip(zip_bytes, "config.example.toml")?;
+    Ok(VerifiedUpdateBundle {
+        version,
+        daemon_exe,
+        ui_exe,
+        config_example,
+    })
 }
 
 fn http_client() -> Result<&'static reqwest::Client> {
@@ -179,6 +224,10 @@ pub async fn check_latest_release() -> Result<UpdateCheckResult> {
         .assets
         .iter()
         .find(|a| a.name.to_ascii_lowercase().ends_with("-windows-x86_64.zip"));
+    let msi_asset = rel
+        .assets
+        .iter()
+        .find(|a| a.name.to_ascii_lowercase().ends_with("-x64.msi"));
     let sha_asset = rel.assets.iter().find(|a| {
         let low = a.name.to_ascii_lowercase();
         low == "sha256sums.txt" || (low.starts_with("sha256sums") && low.ends_with(".txt"))
@@ -191,11 +240,13 @@ pub async fn check_latest_release() -> Result<UpdateCheckResult> {
         release_url: rel.html_url,
         zip_url: zip_asset.map(|a| a.browser_download_url.clone()),
         zip_name: zip_asset.map(|a| a.name.clone()),
+        msi_url: msi_asset.map(|a| a.browser_download_url.clone()),
+        msi_name: msi_asset.map(|a| a.name.clone()),
         sha256_url: sha_asset.map(|a| a.browser_download_url.clone()),
     })
 }
 
-pub async fn download_and_verify_latest() -> Result<(String, Vec<u8>)> {
+pub async fn download_and_verify_latest_bundle() -> Result<VerifiedUpdateBundle> {
     let info = check_latest_release().await?;
     if !info.update_available {
         bail!(
@@ -248,13 +299,13 @@ pub async fn download_and_verify_latest() -> Result<(String, Vec<u8>)> {
     verify_sha256(&zip_bytes, &expected_zip_hash)
         .context("Downloaded release zip failed SHA-256 verification")?;
 
-    let exe_bytes = extract_exe_from_zip(&zip_bytes)?;
-    if let Some(expected_exe_hash) = parse_sha256sums(&sha_txt, "rgb4all.exe") {
-        verify_sha256(&exe_bytes, &expected_exe_hash)
-            .context("Extracted rgb4all.exe failed SHA-256 verification")?;
-    }
+    extract_bundle_from_zip(&zip_bytes, info.latest_version, Some(&sha_txt))
+}
 
-    Ok((info.latest_version, exe_bytes))
+#[allow(dead_code)]
+pub async fn download_and_verify_latest() -> Result<(String, Vec<u8>)> {
+    let b = download_and_verify_latest_bundle().await?;
+    Ok((b.version, b.daemon_exe))
 }
 
 /// Atomically swap the running executable using a `.bak` backup so Windows allows replacing an active binary.
@@ -285,29 +336,91 @@ pub fn replace_executable_with_backup(current_exe: &Path, new_exe_bytes: &[u8]) 
     Ok(())
 }
 
-/// Spawn a detached helper that waits for this PID to exit (releasing single-instance mutex & :7878),
-/// then launches the updated executable cleanly.
-pub fn schedule_clean_restart(exe_path: &Path, no_tray: bool) -> Result<()> {
+/// Apply a verified dual-binary update bundle (`rgb4all.exe` + optional `rgb4all-ui.exe` + `config.example.toml`).
+/// Writes detailed progress lines to `<install_dir>\install.log` and preserves `config.toml` & `state.json`.
+pub fn apply_verified_bundle(
+    current_daemon_exe: &Path,
+    bundle: &VerifiedUpdateBundle,
+) -> Result<Vec<String>> {
+    let install_dir = current_daemon_exe.parent().unwrap_or_else(|| Path::new("."));
+    let mut logs = Vec::new();
+    logs.push(format!("Verified SHA-256 release bundle {}", bundle.version));
+    logs.push(format!("Target folder: {}", install_dir.display()));
+
+    replace_executable_with_backup(current_daemon_exe, &bundle.daemon_exe)?;
+    logs.push(format!(
+        "Installed {} ({} bytes, previous saved as .bak)",
+        current_daemon_exe.display(),
+        bundle.daemon_exe.len()
+    ));
+
+    if let Some(ref ui_bytes) = bundle.ui_exe {
+        let stopped = rgb_core::win_os::terminate_rgb4all_processes(Some(install_dir), true);
+        if stopped > 0 {
+            logs.push(format!("Closed {stopped} running rgb4all-ui.exe instance(s) in target folder."));
+        }
+        let ui_exe = install_dir.join(if cfg!(windows) {
+            "rgb4all-ui.exe"
+        } else {
+            "rgb4all-ui"
+        });
+        if ui_exe.exists() {
+            replace_executable_with_backup(&ui_exe, ui_bytes)?;
+        } else {
+            std::fs::write(&ui_exe, ui_bytes).context("Failed to write rgb4all-ui.exe")?;
+        }
+        logs.push(format!(
+            "Installed {} ({} bytes, verified).",
+            ui_exe.display(),
+            ui_bytes.len()
+        ));
+    }
+
+    if let Some(ref cfg_ex) = bundle.config_example {
+        let _ = std::fs::write(install_dir.join("config.example.toml"), cfg_ex);
+        logs.push("Updated config.example.toml (kept existing config.toml & state.json).".into());
+    }
+
+    rgb_core::win_os::update_uninstall_display_version(&bundle.version);
+    logs.push("Updated Windows Uninstall registry version.".into());
+
+    let log_path = install_dir.join("install.log");
+    let content = logs.join("\r\n") + "\r\n";
+    let _ = std::fs::write(&log_path, content);
+    Ok(logs)
+}
+
+/// Spawn the newly installed executable directly with `--wait-pid <PID>` (zero PowerShell!)
+/// so it waits for this PID to release the single-instance mutex & `:7878` before starting.
+pub fn schedule_clean_restart(
+    exe_path: &Path,
+    no_tray: bool,
+    show_updated_ver: Option<&str>,
+) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let pid = std::process::id();
-        let exe_s = exe_path.display().to_string().replace('\'', "''");
-        let arg = if no_tray { "serve --no-tray" } else { "serve" };
-        let ps = format!(
-            "Wait-Process -Id {pid} -Timeout 10 -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 350; Start-Process -FilePath '{exe_s}' -ArgumentList '{arg}'"
-        );
-        std::process::Command::new("powershell")
-            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
-            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+        let mut cmd = std::process::Command::new(exe_path);
+        cmd.args(["--wait-pid", &pid.to_string(), "serve"]);
+        if no_tray {
+            cmd.arg("--no-tray");
+        }
+        if let Some(ver) = show_updated_ver {
+            cmd.args(["--show-updated", ver]);
+        }
+        if let Some(parent) = exe_path.parent() {
+            cmd.current_dir(parent);
+        }
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
             .spawn()?;
         Ok(())
     }
     #[cfg(not(windows))]
     {
-        let _ = (exe_path, no_tray);
+        let _ = (exe_path, no_tray, show_updated_ver);
         Ok(())
     }
 }
@@ -333,14 +446,13 @@ pub fn run_update_cli(args: &[String]) -> Result<()> {
     }
 
     println!("Checking GitHub Releases for latest rgb4all build...");
-    let (new_ver, exe_bytes) = rt.block_on(download_and_verify_latest())?;
-    println!("Verified SHA-256 for {new_ver} ({} bytes).", exe_bytes.len());
-
+    let bundle = rt.block_on(download_and_verify_latest_bundle())?;
     let cur_exe = std::env::current_exe()?;
-    replace_executable_with_backup(&cur_exe, &exe_bytes)?;
-    println!("Updated {} -> {new_ver} (previous binary saved as .bak).", cur_exe.display());
+    for line in apply_verified_bundle(&cur_exe, &bundle)? {
+        println!("{line}");
+    }
     println!("Restarting rgb4all daemon cleanly...");
-    schedule_clean_restart(&cur_exe, false)?;
+    schedule_clean_restart(&cur_exe, false, Some(&bundle.version))?;
     std::thread::sleep(std::time::Duration::from_millis(200));
     std::process::exit(0);
 }
@@ -414,5 +526,33 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"new-bin");
         assert_eq!(std::fs::read(dir.join("rgb4all.exe.bak")).unwrap(), b"old-bin");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_bundle_verifies_daemon_and_ui_binaries() {
+        let daemon_bytes = b"MZ-daemon-v060";
+        let ui_bytes = b"MZ-ui-v060";
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("rgb4all-v0.6.0-windows-x86_64/rgb4all.exe", opts)
+                .unwrap();
+            zw.write_all(daemon_bytes).unwrap();
+            zw.start_file("rgb4all-v0.6.0-windows-x86_64/rgb4all-ui.exe", opts)
+                .unwrap();
+            zw.write_all(ui_bytes).unwrap();
+            zw.finish().unwrap();
+        }
+        let zip_bytes = cursor.into_inner();
+        let sha_txt = format!(
+            "{}  rgb4all.exe\n{}  rgb4all-ui.exe\n",
+            sha256_hex(daemon_bytes),
+            sha256_hex(ui_bytes)
+        );
+        let bundle = extract_bundle_from_zip(&zip_bytes, "v0.6.0".into(), Some(&sha_txt)).unwrap();
+        assert_eq!(bundle.version, "v0.6.0");
+        assert_eq!(bundle.daemon_exe, daemon_bytes);
+        assert_eq!(bundle.ui_exe.as_deref(), Some(ui_bytes.as_slice()));
     }
 }

@@ -288,7 +288,8 @@ impl LogitechDevice {
                     if let Some(f8040) = self.feat_8040_idx {
                         let _ = self.hidpp_tx(f8040, 0x20, &[0x00, 0x64]);
                     }
-                    let _ = self.hidpp_tx(feat_8071, 0x80, &[0x01, 0x00]);
+                    // NOTE: Do NOT send 0x8071 func 0x80 [0x01, 0x00] here — on G915 TKL firmware
+                    // that overrides the keyboard's internal inactivity sleep timer persistently.
                 }
                 if let Err(e) = self.hidpp_tx(feat_8071, 0x50, &[0x01, 0x03, 0x07]) {
                     tracing::debug!("{}: InitializeModeSet note: {}", self.info.name, e);
@@ -355,13 +356,12 @@ impl LogitechDevice {
                     tracing::debug!("{}: 0x8100 setMode(HOST) note: {}", self.info.name, e);
                 }
             }
-            // 2. Ensure hardware brightness dimmer (0x8040) is at 100% when lighting is active
+            // 2. Ensure hardware brightness dimmer (0x8040) is at 100% when lighting is active.
+            // NOTE: Do NOT send 0x8071 func 0x80 [0x01, 0x00] — it disables G915 TKL auto-sleep.
             if color != RgbColor::BLACK {
                 if let Some(f8040) = self.feat_8040_idx {
                     let _ = self.hidpp_tx(f8040, 0x20, &[0x00, 0x64]);
                 }
-                // 3. Exit 0x8071 power-save sleep state (0x02 -> 0x01 active)
-                let _ = self.hidpp_tx(feat_8071, 0x80, &[0x01, 0x00]);
             }
             // 4. InitializeModeSet (software RGB & power control)
             if let Err(e) = self.hidpp_tx(feat_8071, 0x50, &[0x01, 0x03, 0x07]) {
@@ -546,10 +546,12 @@ impl RgbDevice for LogitechDevice {
         for _ in 0..8 {
             match self.hid.read_report_timeout(&mut buf, 0) {
                 Ok(n) if n >= 7 => {
-                    if buf[2] == 0x41
-                        || (buf[1] == self.dev_idx
-                            && (Some(buf[2]) == self.feat_1d4b_idx || !self.features_probed))
-                    {
+                    if is_wireless_wakeup_packet(
+                        &buf[..n],
+                        self.dev_idx,
+                        self.feat_1d4b_idx,
+                        self.features_probed,
+                    ) {
                         saw_wakeup = true;
                     }
                 }
@@ -568,6 +570,32 @@ impl RgbDevice for LogitechDevice {
             }
         }
     }
+}
+
+fn is_wireless_wakeup_packet(
+    buf: &[u8],
+    dev_idx: u8,
+    feat_1d4b_idx: Option<u8>,
+    features_probed: bool,
+) -> bool {
+    if buf.len() < 5 {
+        return false;
+    }
+    // DJ 0x41 wireless connection notification: bit 6 (0x40) is 1 on link drop/sleep, 0 on connect/wake.
+    if buf[2] == 0x41 {
+        return (buf[4] & 0x40) == 0;
+    }
+    if buf[1] == dev_idx {
+        if let Some(f1d4b) = feat_1d4b_idx {
+            if buf[2] == f1d4b {
+                // HID++ 0x1D4B Wireless Device Status: 0x01 = reconnection / awake, 0x00 = sleep/disconnect.
+                return buf[4] != 0;
+            }
+        } else if !features_probed {
+            return true;
+        }
+    }
+    false
 }
 
 fn hex(b: &[u8]) -> String {
@@ -786,5 +814,15 @@ mod tests {
         assert_eq!(r[12], 0x01);
 
         assert!(build_offload_params(0x00, &Effect::Off, 100).is_none());
+    }
+
+    #[test]
+    fn wireless_wakeup_filter_ignores_sleep_notifications() {
+        // DJ 0x41 with link=0 (awake, bit 6 clear) vs link=1 (sleep/disconnect, bit 6 set)
+        assert!(is_wireless_wakeup_packet(&[0x10, 0x01, 0x41, 0x04, 0x00, 0x00, 0x00], 0x01, Some(0x0B), true));
+        assert!(!is_wireless_wakeup_packet(&[0x10, 0x01, 0x41, 0x04, 0x40, 0x00, 0x00], 0x01, Some(0x0B), true));
+        // HID++ 0x1D4B status: 0x01 = reconnection, 0x00 = sleep/disconnect
+        assert!(is_wireless_wakeup_packet(&[0x11, 0x01, 0x0B, 0x00, 0x01, 0x00, 0x00], 0x01, Some(0x0B), true));
+        assert!(!is_wireless_wakeup_packet(&[0x11, 0x01, 0x0B, 0x00, 0x00, 0x00, 0x00], 0x01, Some(0x0B), true));
     }
 }

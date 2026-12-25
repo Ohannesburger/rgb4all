@@ -494,7 +494,7 @@ async fn get_update_check() -> Result<Json<crate::updater::UpdateCheckResult>, (
 async fn post_update_apply(
     State(st): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let (new_ver, exe_bytes) = match crate::updater::download_and_verify_latest().await {
+    let bundle = match crate::updater::download_and_verify_latest_bundle().await {
         Ok(v) => v,
         Err(e) => {
             return Err((
@@ -512,19 +512,20 @@ async fn post_update_apply(
             ));
         }
     };
-    if let Err(e) = crate::updater::replace_executable_with_backup(&cur_exe, &exe_bytes) {
+    if let Err(e) = crate::updater::apply_verified_bundle(&cur_exe, &bundle) {
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": e.to_string() })),
         ));
     }
+    let new_ver = bundle.version;
     st.engine.record_history(
         "system",
         format!("Updated to {new_ver}, restarting..."),
         format!("{new_ver} sürümüne güncellendi, yeniden başlatılıyor..."),
     );
     let no_tray = st.no_tray;
-    if let Err(e) = crate::updater::schedule_clean_restart(&cur_exe, no_tray) {
+    if let Err(e) = crate::updater::schedule_clean_restart(&cur_exe, no_tray, Some(&new_ver)) {
         return Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({ "error": e.to_string() })),

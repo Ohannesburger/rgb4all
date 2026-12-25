@@ -245,11 +245,57 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::Tr, "eff_Off") => "Kapalı (Off)",
 
         (Lang::En, "sig_roadmap") => {
-            "Open-source multi-vendor Rust RGB controller · v0.5.3 Razer Bugfix"
+            "Open-source multi-vendor Rust RGB controller · v0.6.0 Setup & Updater"
         }
         (Lang::Tr, "sig_roadmap") => {
-            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.5.3 Razer Bugfix"
+            "Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.0 Kurulum & Güncelleyici"
         }
+
+        (Lang::En, "nav_dashboard") => "Dashboard",
+        (Lang::Tr, "nav_dashboard") => "Genel Bakış",
+
+        (Lang::En, "nav_devices") => "My Devices",
+        (Lang::Tr, "nav_devices") => "Cihazlarım",
+
+        (Lang::En, "nav_profiles") => "Profiles",
+        (Lang::Tr, "nav_profiles") => "Profiller",
+
+        (Lang::En, "nav_automation") => "Automation",
+        (Lang::Tr, "nav_automation") => "Otomasyon",
+
+        (Lang::En, "nav_system") => "System & Updates",
+        (Lang::Tr, "nav_system") => "Sistem & Güncelleme",
+
+        (Lang::En, "btn_browse") => "Browse...",
+        (Lang::Tr, "btn_browse") => "Gözat...",
+
+        (Lang::En, "done_title") => "All done",
+        (Lang::Tr, "done_title") => "Kurulum Tamamlandı",
+
+        (Lang::En, "done_show_details") => "Show details",
+        (Lang::Tr, "done_show_details") => "Detayları göster",
+
+        (Lang::En, "done_hide_details") => "Hide details",
+        (Lang::Tr, "done_hide_details") => "Detayları gizle",
+
+        (Lang::En, "done_open_log") => "Open log file",
+        (Lang::Tr, "done_open_log") => "Günlük dosyasını aç",
+
+        (Lang::En, "done_open_app") => "Open rgb4all",
+        (Lang::Tr, "done_open_app") => "rgb4all'u Aç",
+
+        (Lang::En, "updates_card_title") => "Software Updates",
+        (Lang::Tr, "updates_card_title") => "Yazılım Güncellemeleri",
+
+        (Lang::En, "updates_card_desc") => {
+            "Checks GitHub Releases, verifies SHA-256 checksums, and updates both rgb4all.exe and rgb4all-ui.exe while preserving your settings."
+        }
+        (Lang::Tr, "updates_card_desc") => {
+            "GitHub sürümlerini kontrol eder, SHA-256 doğrulaması yapar ve ayarlarınızı koruyarak hem rgb4all.exe hem rgb4all-ui.exe dosyalarını günceller."
+        }
+
+        (Lang::En, "updates_download_msi") => "Download .msi Installer",
+        (Lang::Tr, "updates_download_msi") => ".msi Kurulum Dosyasını İndir",
 
         (Lang::En, "check_updates") => "Check Updates",
         (Lang::Tr, "check_updates") => "Güncelleme Kontrol",
@@ -471,6 +517,16 @@ mod tests {
             "eff_ScreenAmbience",
             "update_now",
             "tok_title",
+            "nav_dashboard",
+            "nav_devices",
+            "nav_profiles",
+            "nav_automation",
+            "nav_system",
+            "done_title",
+            "done_show_details",
+            "done_open_log",
+            "done_open_app",
+            "btn_browse",
         ];
         for k in keys {
             assert_ne!(tr(Lang::En, k), "?", "missing EN key {k}");

@@ -40,6 +40,11 @@ pub enum VectorIcon {
     Warn,
     Setup,
     Gear,
+    Dashboard,
+    Devices,
+    Sliders,
+    Bolt,
+    Folder,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -310,7 +315,116 @@ pub fn paint_vector_icon(painter: &egui::Painter, center: Pos2, r: f32, icon: Ve
             painter.circle_stroke(center, inner_r, Stroke::new(1.5, col));
             painter.circle_filled(center, r * 0.22, SURFACE_ELEVATED);
         }
+        VectorIcon::Dashboard => {
+            let s = r * 0.44;
+            let g = r * 0.14;
+            for (dx, dy) in [(-s - g, -s - g), (g, -s - g), (-s - g, g), (g, g)] {
+                let rect = Rect::from_min_size(
+                    Pos2::new(center.x + dx, center.y + dy),
+                    Vec2::splat(s),
+                );
+                painter.rect_stroke(rect, CornerRadius::same(2), Stroke::new(1.3, col), StrokeKind::Inside);
+            }
+        }
+        VectorIcon::Devices => {
+            let mon = Rect::from_center_size(Pos2::new(center.x, center.y - r * 0.12), Vec2::new(r * 1.65, r * 1.12));
+            painter.rect_stroke(mon, CornerRadius::same(2), Stroke::new(1.4, col), StrokeKind::Inside);
+            painter.line_segment(
+                [Pos2::new(center.x, mon.bottom()), Pos2::new(center.x, center.y + r * 0.80)],
+                Stroke::new(1.4, col),
+            );
+            painter.line_segment(
+                [Pos2::new(center.x - r * 0.45, center.y + r * 0.80), Pos2::new(center.x + r * 0.45, center.y + r * 0.80)],
+                Stroke::new(1.5, col),
+            );
+        }
+        VectorIcon::Sliders => {
+            for (y_off, kx) in [(-0.55, 0.35), (0.0, -0.35), (0.55, 0.20)] {
+                let y = center.y + r * y_off;
+                painter.line_segment(
+                    [Pos2::new(center.x - r * 0.85, y), Pos2::new(center.x + r * 0.85, y)],
+                    Stroke::new(1.35, col),
+                );
+                painter.circle_filled(Pos2::new(center.x + r * kx, y), r * 0.24, col);
+            }
+        }
+        VectorIcon::Bolt => {
+            let pts = vec![
+                Pos2::new(center.x + r * 0.18, center.y - r * 0.90),
+                Pos2::new(center.x - r * 0.65, center.y + r * 0.08),
+                Pos2::new(center.x - r * 0.02, center.y + r * 0.08),
+                Pos2::new(center.x - r * 0.22, center.y + r * 0.90),
+                Pos2::new(center.x + r * 0.65, center.y - r * 0.12),
+                Pos2::new(center.x + r * 0.02, center.y - r * 0.12),
+            ];
+            painter.add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
+        }
+        VectorIcon::Folder => {
+            let top = center.y - r * 0.62;
+            let bot = center.y + r * 0.66;
+            let left = center.x - r * 0.86;
+            let right = center.x + r * 0.86;
+            let pts = vec![
+                Pos2::new(left, bot),
+                Pos2::new(left, top),
+                Pos2::new(center.x - r * 0.15, top),
+                Pos2::new(center.x + r * 0.05, top + r * 0.26),
+                Pos2::new(right, top + r * 0.26),
+                Pos2::new(right, bot),
+                Pos2::new(left, bot),
+            ];
+            painter.add(egui::Shape::line(pts, Stroke::new(1.4, col)));
+        }
     }
+}
+
+/// BatteryHub / Windows 11-style rounded pill toggle switch.
+pub fn pill_toggle_switch(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
+    let desired = Vec2::new(38.0, 20.0);
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(desired, sense);
+    if enabled && resp.clicked() {
+        *on = !*on;
+    }
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let bg = if !enabled {
+            SURFACE_INPUT
+        } else if *on {
+            CYAN
+        } else {
+            Color32::from_rgb(28, 36, 54)
+        };
+        let border = if *on && enabled {
+            CYAN
+        } else if resp.hovered() && enabled {
+            BORDER_HI
+        } else {
+            rgba(148, 163, 184, 90)
+        };
+        p.rect(
+            rect,
+            CornerRadius::same(255),
+            bg,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        let knob_r = 6.5;
+        let knob_x = if *on {
+            rect.right() - knob_r - 3.5
+        } else {
+            rect.left() + knob_r + 3.5
+        };
+        let knob_col = if !enabled {
+            TEXT_MUTED
+        } else if *on {
+            Color32::from_rgb(8, 18, 30)
+        } else {
+            TEXT_PRIMARY
+        };
+        p.circle_filled(Pos2::new(knob_x, rect.center().y), knob_r, knob_col);
+    }
+    resp
 }
 
 pub fn pill_badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, border: Color32) {

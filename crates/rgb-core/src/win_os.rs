@@ -1,0 +1,536 @@
+use anyhow::Result;
+use std::path::{Path, PathBuf};
+
+/// Wait for a specific process ID to terminate using Win32 `OpenProcess(SYNCHRONIZE)` + `WaitForSingleObject`.
+pub fn wait_for_pid_exit(pid: u32, timeout_ms: u32) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject};
+
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        if pid == 0 || pid == std::process::id() {
+            return;
+        }
+        unsafe {
+            let h = OpenProcess(SYNCHRONIZE, 0, pid);
+            if !h.is_null() {
+                let _ = WaitForSingleObject(h, timeout_ms);
+                CloseHandle(h);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(350));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (pid, timeout_ms);
+    }
+}
+
+/// Handle global `--wait-pid <PID>` and optional deferred `--cleanup-dir <path>` / `--cleanup-file <path>` flags.
+/// Returns `true` if a cleanup action ran and the caller should exit immediately.
+pub fn run_cleanup_if_requested(args: &[String]) -> bool {
+    let mut wait_pid: Option<u32> = None;
+    let mut cleanup_dir: Option<PathBuf> = None;
+    let mut cleanup_file: Option<PathBuf> = None;
+
+    let mut i = 1usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--wait-pid" => {
+                if let Some(v) = args.get(i + 1) {
+                    wait_pid = v.parse::<u32>().ok();
+                    i += 1;
+                }
+            }
+            "--cleanup-dir" => {
+                if let Some(v) = args.get(i + 1) {
+                    cleanup_dir = Some(PathBuf::from(v));
+                    i += 1;
+                }
+            }
+            "--cleanup-file" => {
+                if let Some(v) = args.get(i + 1) {
+                    cleanup_file = Some(PathBuf::from(v));
+                    i += 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+
+    if let Some(pid) = wait_pid {
+        wait_for_pid_exit(pid, 10_000);
+    }
+
+    if let Some(dir) = cleanup_dir {
+        for _ in 0..10 {
+            if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        return true;
+    }
+
+    if let Some(file) = cleanup_file {
+        for _ in 0..10 {
+            if !file.exists() || std::fs::remove_file(&file).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        return true;
+    }
+
+    false
+}
+
+/// Terminate running `rgb4all.exe` (and optionally `rgb4all-ui.exe`) processes via Win32 ToolHelp.
+/// Never terminates the calling process.
+pub fn terminate_rgb4all_processes(only_in_dir: Option<&Path>, include_ui: bool) -> usize {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+            TH32CS_SNAPPROCESS,
+        };
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+            PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        };
+
+        let my_pid = std::process::id();
+        let target_norm = only_in_dir.map(|d| {
+            std::fs::canonicalize(d)
+                .unwrap_or_else(|_| d.to_path_buf())
+                .display()
+                .to_string()
+                .trim_start_matches(r"\\?\")
+                .trim_end_matches('\\')
+                .to_ascii_lowercase()
+        });
+
+        let mut killed = 0usize;
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+                return 0;
+            }
+
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+
+            if Process32FirstW(snap, &mut entry) != 0 {
+                loop {
+                    let pid = entry.th32ProcessID;
+                    if pid != my_pid && pid != 0 {
+                        let end = entry
+                            .szExeFile
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(entry.szExeFile.len());
+                        let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+                        let matches_name = name.eq_ignore_ascii_case("rgb4all.exe")
+                            || (include_ui && name.eq_ignore_ascii_case("rgb4all-ui.exe"));
+
+                        if matches_name {
+                            let h = OpenProcess(
+                                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                                0,
+                                pid,
+                            );
+                            if !h.is_null() {
+                                let mut should_kill = true;
+                                if let Some(ref prefix) = target_norm {
+                                    let mut buf = [0u16; 1024];
+                                    let mut len = buf.len() as u32;
+                                    if QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len)
+                                        != 0
+                                    {
+                                        let proc_path = String::from_utf16_lossy(&buf[..len as usize])
+                                            .trim_start_matches(r"\\?\")
+                                            .to_ascii_lowercase();
+                                        let prefix_sep = format!("{prefix}\\");
+                                        should_kill = proc_path.starts_with(&prefix_sep)
+                                            || proc_path == *prefix;
+                                    } else {
+                                        should_kill = false;
+                                    }
+                                }
+                                if should_kill {
+                                    if TerminateProcess(h, 0) != 0 {
+                                        let _ = WaitForSingleObject(h, 3000);
+                                        killed += 1;
+                                    }
+                                }
+                                CloseHandle(h);
+                            }
+                        }
+                    }
+
+                    if Process32NextW(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+        }
+        killed
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (only_in_dir, include_ui);
+        0
+    }
+}
+
+/// Spawn a detached temp copy of the current executable to remove `target` after this process exits.
+/// Eliminates `cmd.exe /C ping ... & rmdir` heuristics.
+pub fn spawn_deferred_cleanup(target: &Path, is_dir: bool) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let cur = std::env::current_exe()?;
+        let pid = std::process::id();
+        let helper = std::env::temp_dir().join(format!("rgb4all-cleanup-{pid}.exe"));
+        std::fs::copy(&cur, &helper)?;
+
+        let flag = if is_dir {
+            "--cleanup-dir"
+        } else {
+            "--cleanup-file"
+        };
+        std::process::Command::new(&helper)
+            .args([
+                "--wait-pid",
+                &pid.to_string(),
+                flag,
+                &target.display().to_string(),
+            ])
+            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
+            .spawn()?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (target, is_dir);
+        Ok(())
+    }
+}
+
+/// Create a Windows `.lnk` shortcut directly via COM `IShellLinkW` + `IPersistFile` (zero PowerShell).
+pub fn create_shell_shortcut(
+    lnk_path: &Path,
+    target_exe: &Path,
+    args: &str,
+    work_dir: &Path,
+    icon_exe: &Path,
+) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use anyhow::bail;
+        use std::ffi::{c_void, OsStr};
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        struct Guid {
+            data1: u32,
+            data2: u16,
+            data3: u16,
+            data4: [u8; 8],
+        }
+
+        const CLSID_SHELL_LINK: Guid = Guid {
+            data1: 0x0002_1401,
+            data2: 0x0000,
+            data3: 0x0000,
+            data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+        };
+        const IID_ISHELL_LINK_W: Guid = Guid {
+            data1: 0x0002_14F9,
+            data2: 0x0000,
+            data3: 0x0000,
+            data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+        };
+        const IID_IPERSIST_FILE: Guid = Guid {
+            data1: 0x0000_010B,
+            data2: 0x0000,
+            data3: 0x0000,
+            data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+        };
+
+        const COINIT_APARTMENTTHREADED: u32 = 0x2;
+        const CLSCTX_INPROC_SERVER: u32 = 0x1;
+        const S_OK: i32 = 0;
+        const S_FALSE: i32 = 1;
+        const RPC_E_CHANGED_MODE: i32 = -2147417850; // 0x80010106
+
+        #[repr(C)]
+        struct IShellLinkWVtbl {
+            query_interface: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32,
+            add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+            release: unsafe extern "system" fn(*mut c_void) -> u32,
+            get_path: *const c_void,
+            get_id_list: *const c_void,
+            set_id_list: *const c_void,
+            get_description: *const c_void,
+            set_description: unsafe extern "system" fn(*mut c_void, *const u16) -> i32,
+            get_working_directory: *const c_void,
+            set_working_directory: unsafe extern "system" fn(*mut c_void, *const u16) -> i32,
+            get_arguments: *const c_void,
+            set_arguments: unsafe extern "system" fn(*mut c_void, *const u16) -> i32,
+            get_hotkey: *const c_void,
+            set_hotkey: *const c_void,
+            get_show_cmd: *const c_void,
+            set_show_cmd: *const c_void,
+            get_icon_location: *const c_void,
+            set_icon_location: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> i32,
+            set_relative_path: *const c_void,
+            resolve: *const c_void,
+            set_path: unsafe extern "system" fn(*mut c_void, *const u16) -> i32,
+        }
+
+        #[repr(C)]
+        struct IPersistFileVtbl {
+            query_interface: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32,
+            add_ref: unsafe extern "system" fn(*mut c_void) -> u32,
+            release: unsafe extern "system" fn(*mut c_void) -> u32,
+            get_class_id: *const c_void,
+            is_dirty: *const c_void,
+            load: *const c_void,
+            save: unsafe extern "system" fn(*mut c_void, *const u16, i32) -> i32,
+            save_completed: *const c_void,
+            get_cur_file: *const c_void,
+        }
+
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(pv_reserved: *const c_void, dw_co_init: u32) -> i32;
+            fn CoCreateInstance(
+                rclsid: *const Guid,
+                p_unk_outer: *mut c_void,
+                dw_cls_context: u32,
+                riid: *const Guid,
+                ppv: *mut *mut c_void,
+            ) -> i32;
+            fn CoUninitialize();
+        }
+
+        if let Some(parent) = lnk_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+
+        let wide = |s: &OsStr| -> Vec<u16> { s.encode_wide().chain(Some(0)).collect() };
+        let lnk_w = wide(lnk_path.as_os_str());
+        let exe_w = wide(target_exe.as_os_str());
+        let args_w = wide(OsStr::new(args));
+        let work_w = wide(work_dir.as_os_str());
+        let icon_w = wide(icon_exe.as_os_str());
+
+        unsafe {
+            let co_hr = CoInitializeEx(null(), COINIT_APARTMENTTHREADED);
+            let should_uninit = co_hr == S_OK || co_hr == S_FALSE;
+            if co_hr < 0 && co_hr != RPC_E_CHANGED_MODE {
+                bail!("CoInitializeEx failed: 0x{:08X}", co_hr as u32);
+            }
+
+            let mut link_ptr: *mut c_void = null_mut();
+            let hr = CoCreateInstance(
+                &CLSID_SHELL_LINK,
+                null_mut(),
+                CLSCTX_INPROC_SERVER,
+                &IID_ISHELL_LINK_W,
+                &mut link_ptr,
+            );
+            if hr < 0 || link_ptr.is_null() {
+                if should_uninit {
+                    CoUninitialize();
+                }
+                bail!("CoCreateInstance(ShellLink) failed: 0x{:08X}", hr as u32);
+            }
+
+            let vtbl = *(link_ptr as *const *const IShellLinkWVtbl);
+            let _ = ((*vtbl).set_path)(link_ptr, exe_w.as_ptr());
+            let _ = ((*vtbl).set_arguments)(link_ptr, args_w.as_ptr());
+            let _ = ((*vtbl).set_working_directory)(link_ptr, work_w.as_ptr());
+            let _ = ((*vtbl).set_icon_location)(link_ptr, icon_w.as_ptr(), 0);
+
+            let mut pf_ptr: *mut c_void = null_mut();
+            let qi_hr = ((*vtbl).query_interface)(link_ptr, &IID_IPERSIST_FILE, &mut pf_ptr);
+            let save_hr = if qi_hr >= 0 && !pf_ptr.is_null() {
+                let pf_vtbl = *(pf_ptr as *const *const IPersistFileVtbl);
+                let shr = ((*pf_vtbl).save)(pf_ptr, lnk_w.as_ptr(), 1);
+                ((*pf_vtbl).release)(pf_ptr);
+                shr
+            } else {
+                qi_hr
+            };
+
+            ((*vtbl).release)(link_ptr);
+            if should_uninit {
+                CoUninitialize();
+            }
+
+            if save_hr < 0 {
+                bail!("IPersistFile::Save failed: 0x{:08X}", save_hr as u32);
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (lnk_path, target_exe, args, work_dir, icon_exe);
+        Ok(())
+    }
+}
+
+/// Open a native Windows folder selection dialog (`SHBrowseForFolderW`).
+pub fn browse_for_folder(title: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use std::ffi::{c_void, OsStr};
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        struct BrowseInfoW {
+            hwnd_owner: *mut c_void,
+            pidl_root: *const c_void,
+            psz_display_name: *mut u16,
+            lpsz_title: *const u16,
+            ul_flags: u32,
+            lpfn: *const c_void,
+            lparam: isize,
+            i_image: i32,
+        }
+
+        const BIF_RETURNONLYFSDIRS: u32 = 0x0001;
+        const BIF_NEWDIALOGSTYLE: u32 = 0x0040;
+        const COINIT_APARTMENTTHREADED: u32 = 0x2;
+
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(pv_reserved: *const c_void, dw_co_init: u32) -> i32;
+            fn CoTaskMemFree(pv: *const c_void);
+            fn CoUninitialize();
+        }
+        #[link(name = "shell32")]
+        extern "system" {
+            fn SHBrowseForFolderW(lpbi: *mut BrowseInfoW) -> *mut c_void;
+            fn SHGetPathFromIDListW(pidl: *const c_void, psz_path: *mut u16) -> i32;
+        }
+
+        let title_w: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
+        let mut display_buf = [0u16; 260];
+        let mut path_buf = [0u16; 1024];
+
+        unsafe {
+            let co_hr = CoInitializeEx(null(), COINIT_APARTMENTTHREADED);
+            let should_uninit = co_hr == 0 || co_hr == 1;
+
+            let mut bi = BrowseInfoW {
+                hwnd_owner: null_mut(),
+                pidl_root: null(),
+                psz_display_name: display_buf.as_mut_ptr(),
+                lpsz_title: title_w.as_ptr(),
+                ul_flags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+                lpfn: null(),
+                lparam: 0,
+                i_image: 0,
+            };
+
+            let pidl = SHBrowseForFolderW(&mut bi);
+            let result = if !pidl.is_null() {
+                let ok = SHGetPathFromIDListW(pidl, path_buf.as_mut_ptr());
+                CoTaskMemFree(pidl);
+                if ok != 0 {
+                    let end = path_buf
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(path_buf.len());
+                    if end > 0 {
+                        Some(PathBuf::from(String::from_utf16_lossy(&path_buf[..end])))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
+            if should_uninit {
+                CoUninitialize();
+            }
+            result
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        None
+    }
+}
+
+/// Update `DisplayVersion` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\rgb4all` if present.
+pub fn update_uninstall_display_version(version_tag: &str) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\rgb4all";
+
+        let ver = version_tag.trim().trim_start_matches(['v', 'V']);
+        if ver.is_empty() {
+            return;
+        }
+        let exists = std::process::Command::new("reg")
+            .args(["query", KEY])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+        if exists {
+            let _ = std::process::Command::new("reg")
+                .args(["add", KEY, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", ver, "/f"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = version_tag;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_flag_parser_ignores_normal_args() {
+        let args = vec!["rgb4all.exe".into(), "serve".into()];
+        assert!(!run_cleanup_if_requested(&args));
+    }
+
+    #[test]
+    fn cleanup_file_removes_temp_file() {
+        let p = std::env::temp_dir().join(format!("rgb4all-cleanup-test-{}.tmp", std::process::id()));
+        std::fs::write(&p, b"temp").unwrap();
+        let args = vec![
+            "rgb4all.exe".into(),
+            "--cleanup-file".into(),
+            p.display().to_string(),
+        ];
+        assert!(run_cleanup_if_requested(&args));
+        assert!(!p.exists());
+    }
+}

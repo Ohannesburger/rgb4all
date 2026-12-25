@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.5.3-00b4ff" alt="Release v0.5.3">
+  <img src="https://img.shields.io/badge/release-v0.6.0-00b4ff" alt="Release v0.6.0">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-4.85%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="4.85 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -247,8 +247,10 @@ cargo build --release
 - **`v0.5.0` *(Native Windows UI)*:** Dedicated lightweight native Rust desktop application (`crates/rgb-ui` → `rgb4all-ui.exe`, `~6.04 MB`, built on `eframe` / `egui` — zero Electron/WebView2) paired with the daemon's `:7878` REST API, featuring glassmorphism theme, interactive `Painter` rig preview, TR/EN switching, DXGI `ScreenAmbience`, Smart Automation toggles, Process History, offline daemon launcher, integrated Update Checker, **Native GUI Setup & Uninstaller (`--setup` / `--uninstall`)**, and synchronized **`preferred_ui` tray interface toggle** (`Use Windows UI` / `Use Web UI`).
 - **`v0.5.1` *(Security & Robustness)*:** Loopback-by-default (`lan_enabled = false`), CSP/`nosniff`/`X-Frame-Options` headers, `constant_time_eq` token auth, updater `https` host allowlist + `50 MB` zip-bomb cap, poison-safe `lock_unpoisoned()` mutexes, `safeHex()`/`escapeHtml()` XSS hardening, and `http(s)`-only URL opening.
 - **`v0.5.2` *(Compactness & Refactor)*:** Extracted shared **`crates/rgb-smbus`** (ProgramFiles-first `PawnIOLib.dll` lookup; `-650+` duplicate lines across `driver-corsair` & `driver-amd`) and reduced `rgb-ui` idle repaint to `1000 ms`.
-- **`v0.5.3` *(Razer Bugfix — Current)*:** Fixed **Razer Cobra Pro (`1532:00B0`/`0x00AF`)** and modern Razer mice (`0x0078..=0x00FF`) using `tx_id = 0x1F` instead of `0xFF`, plus `HidD_GetFeature` response status check and automatic `0x1F ↔ 0xFF` fallback.
-- **`v0.6.0` *(Planned)*:** **HA integration with full home support** — MQTT Auto-Discovery, HACS companion, and whole-room/whole-home lighting sync (Nanoleaf, Philips Hue, Govee, and more). REST + WebSocket APIs are already available today.
+- **`v0.5.3` *(Razer Bugfix)*:** Fixed **Razer Cobra Pro (`1532:00B0`/`0x00AF`)** and modern Razer mice (`0x0078..=0x00FF`) using `tx_id = 0x1F` instead of `0xFF`, plus `HidD_GetFeature` response status check and automatic `0x1F ↔ 0xFF` fallback.
+- **`v0.6.0` *(Current — `.msi` Installer, Dual-Binary Auto-Updater & Fluent Sidebar UI)*:** Official WiX v5 `.msi` installer wizard (`rgb4all-v0.6.0-x64.msi`) with user-selectable install folder & Launch checkbox, **zero `powershell.exe`/`cmd.exe` subprocesses** (Win32 ToolHelp, COM `IShellLinkW`, `--wait-pid`, `panic = "abort"`), dual-binary SHA-256 auto-updater (`rgb4all.exe` + `rgb4all-ui.exe`) with tray **"Check for updates..."** dialog, `BatteryHub`-style **"All done"** completion screen (`Show details` / `Open log file`) & `Browse...` folder picker, Windows 11 left sidebar UI navigation, and **Logitech G915 TKL hardware sleep fix**. Verify any release with `gh attestation verify rgb4all-v0.6.0-x64.msi --owner Ohannesburger`.
+- **`v0.7.0` *(Planned)*:** **HA integration with full home support** — MQTT Auto-Discovery, built-in OpenRGB SDK server (`:6742`), and whole-room/whole-home lighting sync (Nanoleaf, Philips Hue, Govee, and more). REST + WebSocket APIs are already available today.
+- **`v0.8.0` *(Planned)*:** **Wireless Battery & Peripheral Hub** — taskbar/tray battery percentages, 12h drain forecast graph, quick mouse DPI selector, and HA battery sensors.
 
 ---
 

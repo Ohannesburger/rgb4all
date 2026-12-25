@@ -331,11 +331,7 @@ pub fn uninstall_from(target_dir: &Path) -> Result<()> {
             .is_some_and(|p| p.starts_with(target_dir));
 
         if running_inside_target {
-            // Schedule deferred folder cleanup after this process exits
-            let dir_str = target_dir.display().to_string();
-            let _ = std::process::Command::new("cmd")
-                .args(["/C", &format!("ping 127.0.0.1 -n 3 > nul & rmdir /S /Q \"{dir_str}\"")])
-                .spawn();
+            let _ = rgb_core::win_os::spawn_deferred_cleanup(target_dir, true);
             println!("Scheduled clean removal of {} after exit.", target_dir.display());
             return Ok(());
         }
@@ -461,13 +457,7 @@ pub fn fix_vendor_conflicts() {
 
 #[cfg(windows)]
 fn stop_running_rgb4all() {
-    let my_pid = std::process::id();
-    let script = format!(
-        "Get-Process rgb4all -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne {my_pid} }} | Stop-Process -Force"
-    );
-    let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
-        .output();
+    let _ = rgb_core::win_os::terminate_rgb4all_processes(None, false);
 }
 
 #[cfg(windows)]
@@ -481,21 +471,8 @@ fn create_start_menu_shortcut(exe_path: &Path) -> Result<()> {
         .join("Start Menu")
         .join("Programs")
         .join("rgb4all.lnk");
-    let exe_s = exe_path.display().to_string().replace('\'', "''");
-    let lnk_s = lnk.display().to_string().replace('\'', "''");
-    let work_s = exe_path
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .display()
-        .to_string()
-        .replace('\'', "''");
-    let ps = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk_s}');$s.TargetPath='{exe_s}';$s.Arguments='serve';$s.WorkingDirectory='{work_s}';$s.Save()"
-    );
-    let _ = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
-        .output()?;
-    Ok(())
+    let work = exe_path.parent().unwrap_or_else(|| Path::new("."));
+    rgb_core::win_os::create_shell_shortcut(&lnk, exe_path, "serve", work, exe_path)
 }
 
 #[cfg(windows)]

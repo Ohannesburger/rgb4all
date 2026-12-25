@@ -1,7 +1,7 @@
 use crate::i18n::Lang;
 use crate::installer::{
     perform_install, perform_uninstall, probe_setup_status, set_startup_task,
-    stop_conflicting_vendor_apps, InstallPlan, SetupStatus, UninstallPlan,
+    stop_conflicting_vendor_apps, InstallPlan, InstallReport, SetupStatus, UninstallPlan,
 };
 use anyhow::{bail, Context, Result};
 use rgb_core::{
@@ -71,6 +71,10 @@ pub struct UpdateCheckResult {
     pub zip_url: Option<String>,
     #[serde(default)]
     pub zip_name: Option<String>,
+    #[serde(default)]
+    pub msi_url: Option<String>,
+    #[serde(default)]
+    pub msi_name: Option<String>,
     #[serde(default)]
     pub sha256_url: Option<String>,
 }
@@ -240,6 +244,7 @@ pub enum ApiCommand {
     RunUninstall(UninstallPlan),
     SetStartupTask { target_dir: PathBuf, enable: bool },
     StopVendorConflicts(PathBuf),
+    BrowseFolder(String),
 }
 
 #[derive(Debug, Clone)]
@@ -253,12 +258,17 @@ pub enum ApiEvent {
     DaemonStarted,
     ActionError(String),
     SetupProbed(SetupStatus),
+    SetupInstallDone {
+        report: InstallReport,
+        status: SetupStatus,
+    },
     SetupOperationDone {
         message: String,
         status: SetupStatus,
         uninstalled: bool,
     },
     SetupOperationError(String),
+    FolderSelected(PathBuf),
 }
 
 pub struct ApiWorker {
@@ -389,12 +399,11 @@ impl ApiWorker {
                             let _ = evt_tx.send(ApiEvent::SetupProbed(st));
                         }
                         ApiCommand::RunInstall(plan) => match perform_install(&plan) {
-                            Ok(msg) => {
+                            Ok(report) => {
                                 let st = probe_setup_status(&plan.target_dir);
-                                let _ = evt_tx.send(ApiEvent::SetupOperationDone {
-                                    message: msg,
+                                let _ = evt_tx.send(ApiEvent::SetupInstallDone {
+                                    report,
                                     status: st,
-                                    uninstalled: false,
                                 });
                             }
                             Err(e) => {
@@ -442,6 +451,11 @@ impl ApiWorker {
                                 status: st,
                                 uninstalled: false,
                             });
+                        }
+                        ApiCommand::BrowseFolder(title) => {
+                            if let Some(dir) = rgb_core::win_os::browse_for_folder(&title) {
+                                let _ = evt_tx.send(ApiEvent::FolderSelected(dir));
+                            }
                         }
                     }
                 }
@@ -613,6 +627,8 @@ impl DaemonHttp {
             release_url: rel.html_url,
             zip_url: None,
             zip_name: None,
+            msi_url: None,
+            msi_name: None,
             sha256_url: None,
         })
     }

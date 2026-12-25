@@ -27,11 +27,11 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
 
-      - name: Package release archive & SHA256
+      - name: Stage release files
         shell: pwsh
         run: |
           $tag = "${env:GITHUB_REF_NAME}"
-          if (-not $tag) { $tag = "v0.1.0" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.0" }
           $stage = "rgb4all-$tag-windows-x86_64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item target/release/rgb4all.exe "$stage/rgb4all.exe"
@@ -46,7 +46,29 @@ jobs:
           if (Test-Path SECURITY.md) { Copy-Item SECURITY.md "$stage/SECURITY.md" }
           if (Test-Path packaging/setup.ps1) { Copy-Item packaging/setup.ps1 "$stage/setup.ps1" }
 
+      - name: Build WiX MSI Installer
+        shell: pwsh
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          $tag = "${env:GITHUB_REF_NAME}"
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.0" }
+          $ver = ($tag.TrimStart('v').Split('-')[0])
+          dotnet tool update --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          $stage = "rgb4all-$tag-windows-x86_64"
+          $msi = "rgb4all-$tag-x64.msi"
+          wix build packaging/wix/rgb4all.wxs -arch x64 -ext WixToolset.UI.wixext -d Version="$ver" -d StageDir="$stage" -d ProjectDir="$PWD" -o "$msi"
+          if (-not (Test-Path $msi)) { throw "MSI build failed: $msi not found" }
+
+      - name: Package release archive & SHA256
+        shell: pwsh
+        run: |
+          $tag = "${env:GITHUB_REF_NAME}"
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.0" }
+          $stage = "rgb4all-$tag-windows-x86_64"
           $zip = "$stage.zip"
+          $msi = "rgb4all-$tag-x64.msi"
           Compress-Archive -Path "$stage/*" -DestinationPath $zip -Force
           $exeHash = (Get-FileHash "$stage/rgb4all.exe" -Algorithm SHA256).Hash.ToLower()
           $zipHash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
@@ -54,6 +76,10 @@ jobs:
           if (Test-Path "$stage/rgb4all-ui.exe") {
             $uiHash = (Get-FileHash "$stage/rgb4all-ui.exe" -Algorithm SHA256).Hash.ToLower()
             $lines += "$uiHash  rgb4all-ui.exe"
+          }
+          if (Test-Path $msi) {
+            $msiHash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+            $lines += "$msiHash  $msi"
           }
           $lines += "$zipHash  $zip"
           $lines | Set-Content -Encoding utf8 SHA256SUMS.txt
@@ -63,6 +89,7 @@ jobs:
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
+            rgb4all-*-x64.msi
             rgb4all-*-windows-x86_64.zip
             SHA256SUMS.txt
 
@@ -71,6 +98,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
+            rgb4all-*-x64.msi
             rgb4all-*-windows-x86_64.zip
             SHA256SUMS.txt
           generate_release_notes: true

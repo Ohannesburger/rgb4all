@@ -51,6 +51,67 @@ pub struct UninstallPlan {
     pub keep_user_config: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct InstallReport {
+    pub summary: String,
+    pub target_dir: PathBuf,
+    pub log_path: PathBuf,
+    pub steps: Vec<(bool, String)>,
+}
+
+pub fn load_install_log(dir: &Path) -> Vec<(bool, String)> {
+    let log_path = dir.join("install.log");
+    let Ok(txt) = std::fs::read_to_string(&log_path) else {
+        return Vec::new();
+    };
+    txt.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let low = l.to_ascii_lowercase();
+            let ok = low.contains("verified")
+                || low.contains("installed ")
+                || low.contains("started ")
+                || low.contains("shortcut")
+                || low.contains("registered");
+            (ok, l.to_string())
+        })
+        .collect()
+}
+
+pub fn open_install_log(dir: &Path) {
+    let log_path = dir.join("install.log");
+    let target = if log_path.is_file() {
+        log_path
+    } else {
+        dir.to_path_buf()
+    };
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let t: Vec<u16> = target.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe {
+            ShellExecuteW(
+                null_mut(),
+                op.as_ptr(),
+                t.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL as i32,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("xdg-open").arg(&target).spawn();
+    }
+}
+
 pub fn default_install_dir(system_wide: bool) -> PathBuf {
     if system_wide {
         if let Ok(pf) = std::env::var("ProgramFiles") {
@@ -352,10 +413,12 @@ pub fn set_startup_task(target_dir: &Path, enable: bool) -> Result<()> {
     }
 }
 
-pub fn perform_install(plan: &InstallPlan) -> Result<String> {
+pub fn perform_install(plan: &InstallPlan) -> Result<InstallReport> {
     let target = &plan.target_dir;
+    let mut steps: Vec<(bool, String)> = Vec::new();
     std::fs::create_dir_all(target)
         .with_context(|| format!("Failed to create directory {}", target.display()))?;
+    steps.push((false, format!("Target folder: {}", target.display())));
 
     let (daemon_src, ui_src) = locate_source_binaries(target);
     let ui_name = if cfg!(windows) {
@@ -366,13 +429,20 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
     let daemon_name = if cfg!(windows) { "rgb4all.exe" } else { "rgb4all" };
 
     // Only stop processes running inside `target` so portable live instances elsewhere stay untouched
-    stop_processes_in_dir(target);
+    let stopped = rgb_core::win_os::terminate_rgb4all_processes(Some(target), true);
+    if stopped > 0 {
+        steps.push((false, format!("Stopped {stopped} running rgb4all process(es) in target folder.")));
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 
     let dst_ui = target.join(ui_name);
     if let Some(ref src) = ui_src {
         if !same_path(src, &dst_ui) {
             std::fs::copy(src, &dst_ui)
                 .with_context(|| format!("Failed to copy {} to {}", src.display(), dst_ui.display()))?;
+            steps.push((true, format!("Installed {}", dst_ui.display())));
+        } else {
+            steps.push((true, format!("Verified {}", dst_ui.display())));
         }
     }
 
@@ -383,6 +453,9 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
             std::fs::copy(src, &dst_daemon).with_context(|| {
                 format!("Failed to copy {} to {}", src.display(), dst_daemon.display())
             })?;
+            steps.push((true, format!("Installed {}", dst_daemon.display())));
+        } else {
+            steps.push((true, format!("Verified {}", dst_daemon.display())));
         }
         daemon_copied = true;
     }
@@ -402,9 +475,13 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
             let cfg_src = src_dir.join("config.toml");
             if cfg_src.is_file() {
                 let _ = std::fs::copy(&cfg_src, &cfg_dst);
+                steps.push((false, "Copied config.toml".into()));
             } else if cfg_ex.is_file() {
                 let _ = std::fs::copy(&cfg_ex, &cfg_dst);
+                steps.push((false, "Created default config.toml from config.example.toml".into()));
             }
+        } else {
+            steps.push((false, "Kept existing config.toml & state.json".into()));
         }
         let mut extra_search_dirs = vec![src_dir.to_path_buf()];
         if let Some(gp) = src_dir.parent() {
@@ -428,6 +505,7 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
                     .find(|p| p.is_file())
                 {
                     let _ = std::fs::copy(&found, &d);
+                    steps.push((true, format!("Copied SMBus module {extra}")));
                 }
             }
         }
@@ -435,6 +513,7 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
 
     if plan.fix_conflicts {
         stop_conflicting_vendor_apps();
+        steps.push((false, "Stopped conflicting vendor RGB suites.".into()));
     }
 
     #[cfg(windows)]
@@ -443,12 +522,17 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
         if plan.create_start_menu {
             if let Some(sm_dir) = start_menu_dir() {
                 let _ = std::fs::create_dir_all(&sm_dir);
-                let _ = create_windows_shortcut(
-                    &sm_dir.join("rgb4all.lnk"),
+                let main_lnk = sm_dir.join("rgb4all.lnk");
+                if create_windows_shortcut(
+                    &main_lnk,
                     primary_exe,
                     if primary_exe == &dst_ui { "" } else { "serve" },
                     target,
-                );
+                )
+                .is_ok()
+                {
+                    steps.push((true, format!("Start Menu shortcut: {}", main_lnk.display())));
+                }
                 if dst_daemon.is_file() {
                     let _ = create_windows_shortcut(
                         &sm_dir.join("rgb4all Service.lnk"),
@@ -471,20 +555,33 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
         }
         if plan.create_desktop_shortcut {
             if let Some(desk) = desktop_lnk() {
-                let _ = create_windows_shortcut(
+                if create_windows_shortcut(
                     &desk,
                     primary_exe,
                     if primary_exe == &dst_ui { "" } else { "serve" },
                     target,
-                );
+                )
+                .is_ok()
+                {
+                    steps.push((true, format!("Desktop shortcut: {}", desk.display())));
+                }
             }
         }
 
         register_uninstall_entry(target, primary_exe, dst_ui.is_file())?;
+        steps.push((true, format!("Registered in Settings > Apps: {UNINSTALL_REG_KEY}")));
     }
 
     if daemon_copied {
         set_startup_task(target, plan.enable_startup)?;
+        steps.push((
+            true,
+            if plan.enable_startup {
+                "Windows logon startup task registered.".into()
+            } else {
+                "Windows logon startup task disabled.".into()
+            },
+        ));
     }
 
     if plan.launch_daemon_after && dst_daemon.is_file() && !is_local_daemon_listening() {
@@ -497,10 +594,26 @@ pub fn perform_install(plan: &InstallPlan) -> Result<String> {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
         }
-        let _ = cmd.spawn();
+        if let Ok(child) = cmd.spawn() {
+            steps.push((true, format!("rgb4all daemon started (process id {}).", child.id())));
+        }
     }
 
-    Ok(format!("Installed to {}", target.display()))
+    let log_path = target.join("install.log");
+    let log_text = steps
+        .iter()
+        .map(|(_, line)| line.as_str())
+        .collect::<Vec<_>>()
+        .join("\r\n")
+        + "\r\n";
+    let _ = std::fs::write(&log_path, log_text);
+
+    Ok(InstallReport {
+        summary: format!("Installed to {}", target.display()),
+        target_dir: target.clone(),
+        log_path,
+        steps,
+    })
 }
 
 pub fn perform_uninstall(plan: &UninstallPlan) -> Result<String> {
@@ -643,39 +756,13 @@ fn remove_uninstall_entry() {
 
 #[cfg(windows)]
 fn create_windows_shortcut(lnk_path: &Path, target_exe: &Path, args: &str, work_dir: &Path) -> Result<()> {
-    let lnk_s = lnk_path.display().to_string().replace('\'', "''");
-    let exe_s = target_exe.display().to_string().replace('\'', "''");
-    let args_s = args.replace('\'', "''");
-    let work_s = work_dir.display().to_string().replace('\'', "''");
-    let ps = format!(
-        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{lnk_s}');$s.TargetPath='{exe_s}';$s.Arguments='{args_s}';$s.WorkingDirectory='{work_s}';$s.IconLocation='{exe_s},0';$s.Save()"
-    );
-    let mut cmd = Command::new("powershell");
-    configure_hidden_cmd(&mut cmd).args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps]);
-    let _ = cmd.output()?;
-    Ok(())
+    rgb_core::win_os::create_shell_shortcut(lnk_path, target_exe, args, work_dir, target_exe)
 }
 
 fn stop_processes_in_dir(target_dir: &Path) {
-    #[cfg(windows)]
-    {
-        let my_pid = std::process::id();
-        let target_norm = target_dir
-            .display()
-            .to_string()
-            .to_ascii_lowercase()
-            .replace('\'', "''");
-        let ps = format!(
-            "Get-Process rgb4all,rgb4all-ui -ErrorAction SilentlyContinue | Where-Object {{ $_.Id -ne {my_pid} -and $_.Path -and $_.Path.ToLower().StartsWith('{target_norm}') }} | Stop-Process -Force"
-        );
-        let mut cmd = Command::new("powershell");
-        configure_hidden_cmd(&mut cmd).args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps]);
-        let _ = cmd.output();
+    let killed = rgb_core::win_os::terminate_rgb4all_processes(Some(target_dir), true);
+    if killed > 0 {
         std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = target_dir;
     }
 }
 
@@ -729,35 +816,11 @@ fn is_local_daemon_listening() -> bool {
 }
 
 fn schedule_deferred_dir_delete(dir: &Path) {
-    #[cfg(windows)]
-    {
-        let d = dir.display().to_string();
-        let mut cmd = Command::new("cmd");
-        configure_hidden_cmd(&mut cmd).args([
-            "/C",
-            &format!("ping 127.0.0.1 -n 3 > nul & rmdir /S /Q \"{d}\""),
-        ]);
-        let _ = cmd.spawn();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = dir;
-    }
+    let _ = rgb_core::win_os::spawn_deferred_cleanup(dir, true);
 }
 
 fn schedule_deferred_file_delete(file: &Path) {
-    #[cfg(windows)]
-    {
-        let f = file.display().to_string();
-        let mut cmd = Command::new("cmd");
-        configure_hidden_cmd(&mut cmd)
-            .args(["/C", &format!("ping 127.0.0.1 -n 3 > nul & del /F /Q \"{f}\"")]);
-        let _ = cmd.spawn();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = file;
-    }
+    let _ = rgb_core::win_os::spawn_deferred_cleanup(file, false);
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {

@@ -1,0 +1,130 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+
+  <Package Name="rgb4all"
+           Manufacturer="Berkan Ozkan"
+           Version="$(var.Version)"
+           UpgradeCode="7E4A9D32-5C81-4B2E-9F14-8A6D2C10E4B7"
+           Scope="perMachine"
+           Compressed="yes"
+           InstallerVersion="500">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed."
+                  AllowSameVersionUpgrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="Rgb4allIcon" SourceFile="$(var.ProjectDir)\assets\rgb4all.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Rgb4allIcon" />
+    <Property Id="ARPURLINFOABOUT" Value="https://rgb4all.com" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/Ohannesburger/rgb4all/issues" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="rgb4all" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="rgb4all" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="Rgb4allFiles" Directory="INSTALLFOLDER">
+      <Component Id="Rgb4allDaemonComp" Guid="A4C81B02-3F9E-4D17-82B1-9034C2A6E101">
+        <File Id="Rgb4allDaemonExe" Source="$(var.StageDir)\rgb4all.exe" KeyPath="yes" />
+      </Component>
+
+      <Component Id="Rgb4allUiComp" Guid="B7D92C14-4A0F-4E28-93C2-A145D3B7F202">
+        <File Id="Rgb4allUiExe" Source="$(var.StageDir)\rgb4all-ui.exe" KeyPath="yes" />
+      </Component>
+
+      <Component Id="Rgb4allConfigExampleComp" Guid="C8E03D25-5B1A-4F39-A4D3-B256E4C8A303">
+        <File Id="ConfigExampleToml" Source="$(var.StageDir)\config.example.toml" KeyPath="yes" />
+      </Component>
+
+      <Component Id="Rgb4allReadmeComp" Guid="D9F14E36-6C2B-4A4A-B5E4-C367F5D9B404">
+        <File Id="ReadmeMd" Source="$(var.StageDir)\README.md" KeyPath="yes" />
+      </Component>
+
+      <Component Id="Rgb4allChangelogComp" Guid="EA025F47-7D3C-4B5B-C6F5-D478A6EAC505">
+        <File Id="ChangelogMd" Source="$(var.StageDir)\CHANGELOG.md" KeyPath="yes" />
+      </Component>
+
+      <Component Id="Rgb4allLicenseComp" Guid="FB136058-8E4D-4C6C-D706-E589B7FBD606">
+        <File Id="LicenseFile" Source="$(var.StageDir)\LICENSE" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Rgb4allShortcuts">
+      <Component Id="StartMenuShortcutsComp"
+                 Directory="ApplicationProgramsFolder"
+                 Guid="1C247169-9F5E-4D7D-E817-F69AC80CE707">
+        <Shortcut Id="StartMenuUiShortcut"
+                  Name="rgb4all"
+                  Description="Unified Multi-Vendor RGB Controller"
+                  Target="[#Rgb4allUiExe]"
+                  Arguments="--launch-daemon"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="Rgb4allIcon" />
+        <Shortcut Id="StartMenuDaemonShortcut"
+                  Name="rgb4all Background Service"
+                  Description="Start rgb4all background RGB daemon"
+                  Target="[#Rgb4allDaemonExe]"
+                  Arguments="serve"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="Rgb4allIcon" />
+        <RemoveFolder Id="CleanUpStartMenuFolder"
+                      Directory="ApplicationProgramsFolder"
+                      On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\rgb4all\Installer"
+                       Name="StartMenuShortcuts"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+
+      <Component Id="DesktopShortcutComp"
+                 Directory="DesktopFolder"
+                 Guid="2D35827A-A06F-4E8E-F928-07ABD91DF808">
+        <Shortcut Id="DesktopUiShortcut"
+                  Name="rgb4all"
+                  Description="Unified Multi-Vendor RGB Controller"
+                  Target="[#Rgb4allUiExe]"
+                  Arguments="--launch-daemon"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="Rgb4allIcon" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\rgb4all\Installer"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="ProductFeature" Title="rgb4all" Level="1">
+      <ComponentGroupRef Id="Rgb4allFiles" />
+      <ComponentGroupRef Id="Rgb4allShortcuts" />
+    </Feature>
+
+    <UI>
+      <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+      <Publish Dialog="ExitDialog"
+               Control="Finish"
+               Event="DoAction"
+               Value="LaunchApplication"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.ProjectDir)\packaging\wix\license.rtf" />
+
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch rgb4all now" />
+
+    <CustomAction Id="LaunchApplication"
+                  FileRef="Rgb4allUiExe"
+                  ExeCommand="--launch-daemon"
+                  Impersonate="yes"
+                  Return="asyncNoWait" />
+  </Package>
+</Wix>

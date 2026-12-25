@@ -70,7 +70,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Full Red',
     'prof_Tam Beyaz': 'Full White',
     prof_Rainbow: 'Rainbow',
-    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.5.3 Razer Bugfix',
+    sigRoadmap: 'Open-source multi-vendor Rust RGB controller · v0.6.0 Setup & Updater',
     updateAvailable: 'New update available',
     updateNow: 'Update Now',
     updating: 'Updating...',
@@ -151,7 +151,7 @@ const I18N = {
     'prof_Tam Kırmızı': 'Tam Kırmızı',
     'prof_Tam Beyaz': 'Tam Beyaz',
     prof_Rainbow: 'Gökkuşağı (Rainbow)',
-    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.5.3 Razer Bugfix',
+    sigRoadmap: 'Açık kaynak çok markalı Rust RGB kontrolcüsü · v0.6.0 Kurulum & Güncelleyici',
     updateAvailable: 'Yeni güncelleme mevcut',
     updateNow: 'Şimdi Güncelle',
     updating: 'Güncelleniyor...',
@@ -165,7 +165,7 @@ const I18N = {
   },
 };
 
-const CURRENT_VERSION = 'v0.5.3';
+const CURRENT_VERSION = 'v0.6.0';
 const BUILTIN_PROFILES = new Set(['Work', 'Gaming', 'Cinema', 'AI Load', 'Night', 'Off']);
 
 const urlLang = new URLSearchParams(location.search).get('lang');

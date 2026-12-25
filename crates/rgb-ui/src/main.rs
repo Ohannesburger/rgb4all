@@ -12,18 +12,22 @@ use crate::installer::{default_install_dir, perform_uninstall, UninstallPlan};
 use crate::theme::load_app_icon_data;
 use eframe::egui;
 
-fn parse_launch_mode() -> (LaunchMode, bool) {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn parse_launch_mode(args: &[String]) -> (LaunchMode, bool, bool) {
+    let launch_daemon = args.iter().any(|a| a == "--launch-daemon");
     if args.iter().any(|a| a == "--uninstall-silent") {
-        return (LaunchMode::OpenUninstall, true);
+        return (LaunchMode::OpenUninstall, true, launch_daemon);
     }
     if args.iter().any(|a| a == "--uninstall") {
-        return (LaunchMode::OpenUninstall, false);
+        return (LaunchMode::OpenUninstall, false, launch_daemon);
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--setup-done" || a == "--updated") {
+        let ver = args.get(pos + 1).cloned().unwrap_or_else(|| UI_VERSION.to_string());
+        return (LaunchMode::SetupComplete(ver), false, launch_daemon);
     }
     if args.iter().any(|a| a == "--setup" || a == "setup" || a == "--settings" || a == "settings") {
-        return (LaunchMode::OpenSetup, false);
+        return (LaunchMode::OpenSetup, false, launch_daemon);
     }
-    (LaunchMode::Normal, false)
+    (LaunchMode::Normal, false, launch_daemon)
 }
 
 #[cfg(windows)]
@@ -65,7 +69,22 @@ fn acquire_ui_single_instance_or_focus(_window_title: &str) -> bool {
 }
 
 fn main() -> eframe::Result<()> {
-    let (mode, silent_uninstall) = parse_launch_mode();
+    let raw_args: Vec<String> = std::env::args().collect();
+    if rgb_core::win_os::run_cleanup_if_requested(&raw_args) {
+        return Ok(());
+    }
+
+    let (mode, silent_uninstall, launch_daemon) = parse_launch_mode(&raw_args[1..]);
+    if launch_daemon {
+        let listening = std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], 7878)),
+            std::time::Duration::from_millis(180),
+        )
+        .is_ok();
+        if !listening {
+            let _ = crate::api::spawn_local_daemon();
+        }
+    }
     if silent_uninstall {
         let dir = std::env::current_exe()
             .ok()

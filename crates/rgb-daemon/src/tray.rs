@@ -43,9 +43,12 @@ fn find_windows_ui_exe() -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-fn open_windows_ui_or_fallback(panel_url: &str) {
+fn open_windows_ui_with_arg(panel_url: &str, arg: Option<&str>) {
     if let Some(exe) = find_windows_ui_exe() {
         let mut cmd = std::process::Command::new(&exe);
+        if let Some(a) = arg {
+            cmd.arg(a);
+        }
         if let Some(parent) = exe.parent() {
             cmd.current_dir(parent);
         }
@@ -54,6 +57,128 @@ fn open_windows_ui_or_fallback(panel_url: &str) {
         }
     }
     open_url_silent(panel_url);
+}
+
+#[cfg(windows)]
+fn open_windows_ui_or_fallback(panel_url: &str) {
+    open_windows_ui_with_arg(panel_url, None);
+}
+
+#[cfg(windows)]
+fn show_msg_box(title: &str, body: &str, flags: u32) -> i32 {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr::null_mut;
+    use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW;
+
+    let t: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
+    let b: Vec<u16> = OsStr::new(body).encode_wide().chain(Some(0)).collect();
+    unsafe { MessageBoxW(null_mut(), b.as_ptr(), t.as_ptr(), flags) }
+}
+
+#[cfg(windows)]
+fn run_tray_update_check(engine: Arc<RgbEngine>, main_tid: u32, busy: Arc<std::sync::atomic::AtomicBool>) {
+    use std::sync::atomic::Ordering;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        PostThreadMessageW, IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_ICONWARNING, MB_OK,
+        MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, WM_QUIT,
+    };
+
+    let is_tr = engine.language().as_deref() == Some("tr");
+    let title = if is_tr {
+        "rgb4all - Güncellemeleri Kontrol Et"
+    } else {
+        "rgb4all - Check for updates"
+    };
+
+    let res = (|| -> anyhow::Result<crate::updater::UpdateCheckResult> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        rt.block_on(crate::updater::check_latest_release())
+    })();
+
+    let info = match res {
+        Ok(i) => i,
+        Err(e) => {
+            let msg = if is_tr {
+                format!("Güncellemeler kontrol edilemedi:\n\n{e}")
+            } else {
+                format!("Could not check for updates:\n\n{e}")
+            };
+            show_msg_box(title, &msg, MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+            busy.store(false, Ordering::SeqCst);
+            return;
+        }
+    };
+
+    if !info.update_available {
+        let msg = if is_tr {
+            format!(
+                "En güncel sürümü kullanıyorsunuz: {} (GitHub: {}).",
+                info.current_version, info.latest_version
+            )
+        } else {
+            format!(
+                "You are already using the latest version: {} (GitHub: {}).",
+                info.current_version, info.latest_version
+            )
+        };
+        show_msg_box(title, &msg, MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST);
+        busy.store(false, Ordering::SeqCst);
+        return;
+    }
+
+    let prompt = if is_tr {
+        format!(
+            "Yeni bir güncelleme mevcut:\n\n    {}  ->  {}\n\nŞimdi güncellemek ister misiniz?\n\nPaket GitHub'dan indirilir, SHA-256 sağlama toplamı ile doğrulanır ve kurulur; ayarlarınız ve otomatik başlangıç korunur.",
+            info.current_version, info.latest_version
+        )
+    } else {
+        format!(
+            "A new update is available:\n\n    {}  ->  {}\n\nDo you want to update now?\n\nThe release is downloaded from GitHub, checked against its SHA-256 checksum and installed; it keeps your settings and autostart.",
+            info.current_version, info.latest_version
+        )
+    };
+
+    let choice = show_msg_box(
+        title,
+        &prompt,
+        MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST,
+    );
+    if choice != IDYES {
+        busy.store(false, Ordering::SeqCst);
+        return;
+    }
+
+    let apply_res = (|| -> anyhow::Result<String> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let bundle = rt.block_on(crate::updater::download_and_verify_latest_bundle())?;
+        let cur_exe = std::env::current_exe()?;
+        crate::updater::apply_verified_bundle(&cur_exe, &bundle)?;
+        crate::updater::schedule_clean_restart(&cur_exe, false, Some(&bundle.version))?;
+        Ok(bundle.version)
+    })();
+
+    match apply_res {
+        Ok(new_ver) => {
+            tracing::info!("Tray update applied ({new_ver}), restarting cleanly");
+            unsafe {
+                PostThreadMessageW(main_tid, WM_QUIT, 0, 0);
+            }
+        }
+        Err(e) => {
+            let msg = if is_tr {
+                format!("Güncelleme uygulanamadı:\n\n{e}")
+            } else {
+                format!("Update failed:\n\n{e}")
+            };
+            show_msg_box(title, &msg, MB_OK | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST);
+            busy.store(false, Ordering::SeqCst);
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -112,8 +237,16 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
         let _ = menu.append(&item);
     }
 
+    let item_settings = MenuItem::new("Settings & Setup... / Ayarlar & Kurulum", true, None);
+    let item_check_update = MenuItem::new("Check for updates... / Güncellemeleri Kontrol Et", true, None);
     let item_quit = MenuItem::new("Quit / Çıkış", true, None);
-    let _ = menu.append_items(&[&PredefinedMenuItem::separator(), &item_quit]);
+    let _ = menu.append_items(&[
+        &PredefinedMenuItem::separator(),
+        &item_settings,
+        &item_check_update,
+        &PredefinedMenuItem::separator(),
+        &item_quit,
+    ]);
 
     let tray = match TrayIconBuilder::new()
         .with_menu(Box::new(menu))
@@ -158,7 +291,10 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
     let id_win_ui = item_win_ui.id().clone();
     let id_web_ui = item_web_ui.id().clone();
     let id_blackout = item_blackout.id().clone();
+    let id_settings = item_settings.id().clone();
+    let id_check_update = item_check_update.id().clone();
     let id_quit = item_quit.id().clone();
+    let update_busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
     let menu_rx = MenuEvent::receiver();
     std::thread::spawn(move || {
@@ -167,6 +303,14 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
                 open_windows_ui_or_fallback(&panel_url);
             } else if evt.id == id_web_ui {
                 open_url_silent(&panel_url);
+            } else if evt.id == id_settings {
+                open_windows_ui_with_arg(&panel_url, Some("--settings"));
+            } else if evt.id == id_check_update {
+                if !update_busy.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    let eng = Arc::clone(&engine);
+                    let busy = Arc::clone(&update_busy);
+                    std::thread::spawn(move || run_tray_update_check(eng, main_tid, busy));
+                }
             } else if evt.id == id_blackout {
                 engine.set_master_power(false);
             } else if let Some((_, name)) = profile_items.iter().find(|(id, _)| *id == evt.id) {

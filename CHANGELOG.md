@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.6.0] - 2026-12-25
+
+### Official `.msi` Setup Wizard, Zero-PowerShell Defender Hygiene, Dual-Binary Auto-Updater & Fluent Sidebar UI
+- **Official WiX v5 `.msi` Installer (`rgb4all-v0.6.0-x64.msi`):** Added `packaging/wix/rgb4all.wxs` and `packaging/wix/license.rtf` with `WixUI_InstallDir` (user-selectable install directory via `Browse...`), Start Menu & Desktop shortcuts, Add/Remove Programs icon & metadata, `MajorUpgrade` preserving user `config.toml`/`state.json`, and a **"Launch rgb4all now"** Finish checkbox. Built, SHA-256 hashed, attested, and attached automatically in `.github/workflows/release.yml`.
+- **Zero-PowerShell / Zero-`cmd` Windows Defender Hygiene (`crates/rgb-core/src/win_os.rs`):** Eliminated all `powershell.exe` and `cmd.exe` subprocess calls from `updater.rs`, `setup.rs`, and `installer.rs`. Replaced with native Win32 APIs (`OpenProcess(SYNCHRONIZE)` + `WaitForSingleObject` via `--wait-pid`, ToolHelp `CreateToolhelp32Snapshot` process termination, COM `IShellLinkW`/`IPersistFile` `.lnk` shortcut creation, `SHBrowseForFolderW` folder picker, and self-copy detached cleanup helper) plus `panic = "abort"` in `[profile.release]`.
+- **Dual-Binary Auto-Updater & Native Tray Update Dialog:** Upgraded `updater.rs` & `/api/update/apply` to extract, SHA-256 verify, and `.bak`-swap **both** `rgb4all.exe` AND `rgb4all-ui.exe` (and `config.example.toml`, while preserving `config.toml`/`state.json`). Added **"Check for updates..."** (`MessageBoxW` confirmation dialog showing `current -> latest` and SHA-256 assurance) and **"Settings & Setup..."** to the Windows system tray menu.
+- **`BatteryHub`-Style Setup Completion Screen & Left Sidebar Navigation (`crates/rgb-ui`):** Refactored `rgb4all-ui.exe` into a Windows 11 left sidebar (`Dashboard`, `My Devices`, `Profiles`, `Automation`, `System & Updates`, bottom-left `rgb4all v0.6.0, x64` badge) with rounded pill toggle switches, native `Browse...` folder picker, and an **"All done — rgb4all v0.6.0 is installed."** completion screen (`Show details` / `Hide details` expandable `install.log` console, `Open log file`, `Close`, `Open rgb4all`).
+- **Logitech G915 TKL Sleep Fix (`driver-logitech`):** Removed the `0x8071 func 0x80 [0x01, 0x00]` power-save override that prevented the G915 TKL from entering hardware sleep, and filtered DJ `0x41` link-drop & HID++ `0x1D4B` disconnect/sleep events in `poll_idle()`.
+
 ## [v0.5.3] - 2026-12-24
 
 ### Razer Bugfix

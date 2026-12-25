@@ -101,7 +101,31 @@ fn init_logging(is_serve: bool) {
 
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    let cmd = args.get(1).map(|s| s.as_str()).unwrap_or("serve");
+    if rgb_core::win_os::run_cleanup_if_requested(&args) {
+        return Ok(());
+    }
+
+    // Parse command while skipping global flag/value pairs like `--wait-pid 1234` or `--show-updated v0.6.0`
+    let mut show_updated_ver: Option<String> = None;
+    let mut positional: Vec<&str> = Vec::new();
+    let mut i = 1usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--wait-pid" => {
+                i += 1;
+            }
+            "--show-updated" => {
+                if let Some(v) = args.get(i + 1) {
+                    show_updated_ver = Some(v.clone());
+                    i += 1;
+                }
+            }
+            s => positional.push(s),
+        }
+        i += 1;
+    }
+
+    let cmd = positional.first().copied().unwrap_or("serve");
     let has_probe = args.iter().any(|a| a == "--probe");
     let no_tray = args.iter().any(|a| a == "--no-tray");
 
@@ -140,7 +164,7 @@ fn main() -> Result<()> {
     match cmd {
         "scan" => cmd_scan(has_probe, &cfg),
         "diag" => cmd_diag(has_export, &cfg),
-        "serve" => cmd_serve(cfg, cfg_path, no_tray),
+        "serve" => cmd_serve(cfg, cfg_path, no_tray, show_updated_ver),
         other => {
             attach_parent_console();
             eprintln!(
@@ -322,7 +346,12 @@ mod tests {
     }
 }
 
-fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
+fn cmd_serve(
+    cfg: AppConfig,
+    cfg_path: PathBuf,
+    no_tray: bool,
+    show_updated_ver: Option<String>,
+) -> Result<()> {
     let bind_addr = cfg.server.effective_bind();
     let lan_enabled = cfg.server.lan_enabled;
     let api_token = cfg.server.active_token();
@@ -367,6 +396,7 @@ fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
             lan_enabled,
             api_token,
             true,
+            show_updated_ver,
         ))?;
     } else {
         let engine_srv = Arc::clone(&engine);
@@ -378,7 +408,15 @@ fn cmd_serve(cfg: AppConfig, cfg_path: PathBuf, no_tray: bool) -> Result<()> {
         std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
             if let Err(e) = rt.block_on(run_async_server(
-                engine_srv, cfg_srv, bind_srv, disc_srv, auto_srv, lan_enabled, tok_srv, false,
+                engine_srv,
+                cfg_srv,
+                bind_srv,
+                disc_srv,
+                auto_srv,
+                lan_enabled,
+                tok_srv,
+                false,
+                show_updated_ver,
             )) {
                 tracing::error!("Server error: {}", e);
             }
@@ -400,6 +438,7 @@ async fn run_async_server(
     lan_enabled: bool,
     api_token: Option<String>,
     no_tray: bool,
+    show_updated_ver: Option<String>,
 ) -> Result<()> {
     let loop_engine = Arc::clone(&engine);
     tokio::spawn(async move {
@@ -423,6 +462,28 @@ async fn run_async_server(
         APP_VERSION,
         bind_addr
     );
+    if let Some(ver) = show_updated_ver {
+        let ui_exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| {
+                p.parent().map(|d| {
+                    d.join(if cfg!(windows) {
+                        "rgb4all-ui.exe"
+                    } else {
+                        "rgb4all-ui"
+                    })
+                })
+            })
+            .filter(|p| p.is_file());
+        if let Some(exe) = ui_exe {
+            let mut cmd = std::process::Command::new(&exe);
+            cmd.args(["--setup-done", &ver]);
+            if let Some(parent) = exe.parent() {
+                cmd.current_dir(parent);
+            }
+            let _ = cmd.spawn();
+        }
+    }
     axum::serve(listener, app).await?;
     Ok(())
 }
