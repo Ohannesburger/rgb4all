@@ -1684,14 +1684,16 @@ impl RgbUiApp {
             }
             ui.add_space(5.0);
 
+            let is_non_rgb = d.info.zones.is_empty();
             // Header row: Swatch + Name + visible "+ Group" action (also supports double-click)
             let title_resp = ui.horizontal(|ui| {
                 let (sw_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
-                ui.painter().circle_filled(
-                    sw_rect.center(),
-                    5.0,
-                    Color32::from_rgb(d.current_color.r, d.current_color.g, d.current_color.b),
-                );
+                let dot_col = if is_non_rgb {
+                    CYAN_SOFT
+                } else {
+                    Color32::from_rgb(d.current_color.r, d.current_color.g, d.current_color.b)
+                };
+                ui.painter().circle_filled(sw_rect.center(), 5.0, dot_col);
                 let name_resp = ui.add(
                     egui::Label::new(
                         RichText::new(&d.info.name)
@@ -1701,35 +1703,37 @@ impl RgbUiApp {
                     )
                     .sense(Sense::click()),
                 );
-                if name_resp
-                    .on_hover_text(if lang == Lang::Tr {
-                        "Grup oluşturmak için çift tıklayın"
-                    } else {
-                        "Double-click to create a group"
-                    })
-                    .double_clicked()
-                {
-                    self.group_draft_name = format!("{} Group", d.info.name);
-                    self.group_draft_pc_ids = vec![id.clone()];
-                    self.group_draft_ha_ids.clear();
-                    self.show_group_modal = true;
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .small_button(if lang == Lang::Tr { "+ Grup" } else { "+ Group" })
+                if !is_non_rgb {
+                    if name_resp
                         .on_hover_text(if lang == Lang::Tr {
-                            "Bu cihazla yeni grup oluştur"
+                            "Grup oluşturmak için çift tıklayın"
                         } else {
-                            "Create a device group starting with this device"
+                            "Double-click to create a group"
                         })
-                        .clicked()
+                        .double_clicked()
                     {
                         self.group_draft_name = format!("{} Group", d.info.name);
                         self.group_draft_pc_ids = vec![id.clone()];
                         self.group_draft_ha_ids.clear();
                         self.show_group_modal = true;
                     }
-                });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .small_button(if lang == Lang::Tr { "+ Grup" } else { "+ Group" })
+                            .on_hover_text(if lang == Lang::Tr {
+                                "Bu cihazla yeni grup oluştur"
+                            } else {
+                                "Create a device group starting with this device"
+                            })
+                            .clicked()
+                        {
+                            self.group_draft_name = format!("{} Group", d.info.name);
+                            self.group_draft_pc_ids = vec![id.clone()];
+                            self.group_draft_ha_ids.clear();
+                            self.show_group_modal = true;
+                        }
+                    });
+                }
             });
             let _ = title_resp;
 
@@ -1738,23 +1742,33 @@ impl RgbUiApp {
 
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
-                if d.offloaded {
+                if is_non_rgb {
                     pill_badge(
                         ui,
-                        tr(lang, "hw_offload_badge"),
-                        EMERALD_SOFT,
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 40),
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 95),
+                        "Non-RGB",
+                        CYAN_SOFT,
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 28),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 80),
+                    );
+                } else {
+                    if d.offloaded {
+                        pill_badge(
+                            ui,
+                            tr(lang, "hw_offload_badge"),
+                            EMERALD_SOFT,
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 40),
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 95),
+                        );
+                    }
+                    let zones = d.info.zones.len().max(1);
+                    pill_badge(
+                        ui,
+                        &format!("{zones} {}", tr(lang, "zones")),
+                        Color32::from_rgb(165, 180, 252),
+                        Color32::from_rgba_unmultiplied(99, 102, 241, 36),
+                        Color32::from_rgba_unmultiplied(99, 102, 241, 80),
                     );
                 }
-                let zones = d.info.zones.len().max(1);
-                pill_badge(
-                    ui,
-                    &format!("{zones} {}", tr(lang, "zones")),
-                    Color32::from_rgb(165, 180, 252),
-                    Color32::from_rgba_unmultiplied(99, 102, 241, 36),
-                    Color32::from_rgba_unmultiplied(99, 102, 241, 80),
-                );
                 pill_badge(
                     ui,
                     &format!("{:?}", d.info.brand),
@@ -1764,104 +1778,106 @@ impl RgbUiApp {
                 );
             });
 
-            ui.add_space(4.0);
+            if !is_non_rgb {
+                ui.add_space(4.0);
 
-            // Controls: Color + Effect + On/Off
-            let mut push_needed = false;
-            ui.horizontal(|ui| {
-                if ui.color_edit_button_srgb(&mut color_rgb).changed() {
-                    push_needed = true;
-                }
-                let prev_eff = eff_kind;
-                let cb_w = (inner_w - 118.0).clamp(95.0, 210.0);
-                ComboBox::from_id_salt(("dev_eff", &id))
-                    .width(cb_w)
-                    .selected_text(tr(lang, eff_kind.i18n_key()))
-                    .show_ui(ui, |ui| {
-                        for k in EffectKind::ALL {
-                            ui.selectable_value(&mut eff_kind, k, tr(lang, k.i18n_key()));
-                        }
-                    });
-                if eff_kind != prev_eff {
-                    push_needed = true;
-                }
+                // Controls: Color + Effect + On/Off
+                let mut push_needed = false;
+                ui.horizontal(|ui| {
+                    if ui.color_edit_button_srgb(&mut color_rgb).changed() {
+                        push_needed = true;
+                    }
+                    let prev_eff = eff_kind;
+                    let cb_w = (inner_w - 118.0).clamp(95.0, 210.0);
+                    ComboBox::from_id_salt(("dev_eff", &id))
+                        .width(cb_w)
+                        .selected_text(tr(lang, eff_kind.i18n_key()))
+                        .show_ui(ui, |ui| {
+                            for k in EffectKind::ALL {
+                                ui.selectable_value(&mut eff_kind, k, tr(lang, k.i18n_key()));
+                            }
+                        });
+                    if eff_kind != prev_eff {
+                        push_needed = true;
+                    }
 
-                let toggle_lbl = if d.state.enabled {
-                    tr(lang, "dev_on")
-                } else {
-                    tr(lang, "dev_off")
-                };
-                let toggle_btn = egui::Button::new(
-                    RichText::new(toggle_lbl)
-                        .size(12.0)
-                        .strong()
-                        .color(if d.state.enabled {
-                            EMERALD_SOFT
-                        } else {
-                            TEXT_MUTED
-                        }),
-                )
-                .fill(if d.state.enabled {
-                    Color32::from_rgba_unmultiplied(34, 197, 94, 30)
-                } else {
-                    SURFACE_DEEP
-                })
-                .stroke(Stroke::new(
-                    1.0,
-                    if d.state.enabled {
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 90)
+                    let toggle_lbl = if d.state.enabled {
+                        tr(lang, "dev_on")
                     } else {
-                        BORDER_SUBTLE
-                    },
-                ));
-                if ui.add(toggle_btn).clicked() && self.daemon_online {
-                    let mut next = d.state.clone();
-                    next.enabled = !d.state.enabled;
+                        tr(lang, "dev_off")
+                    };
+                    let toggle_btn = egui::Button::new(
+                        RichText::new(toggle_lbl)
+                            .size(12.0)
+                            .strong()
+                            .color(if d.state.enabled {
+                                EMERALD_SOFT
+                            } else {
+                                TEXT_MUTED
+                            }),
+                    )
+                    .fill(if d.state.enabled {
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 30)
+                    } else {
+                        SURFACE_DEEP
+                    })
+                    .stroke(Stroke::new(
+                        1.0,
+                        if d.state.enabled {
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 90)
+                        } else {
+                            BORDER_SUBTLE
+                        },
+                    ));
+                    if ui.add(toggle_btn).clicked() && self.daemon_online {
+                        let mut next = d.state.clone();
+                        next.enabled = !d.state.enabled;
+                        self.worker.send(ApiCommand::SetDeviceState {
+                            id: id.clone(),
+                            state: next,
+                        });
+                    }
+                });
+
+                // Brightness row (stretches cleanly across the card)
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tr(lang, "lbl_brightness"))
+                            .size(11.5)
+                            .color(TEXT_MUTED),
+                    );
+                    let slider_w = (inner_w - 118.0).max(80.0);
+                    ui.spacing_mut().slider_width = slider_w;
+                    let slider_resp = ui.add(
+                        egui::Slider::new(&mut bri, 0..=100)
+                            .show_value(false)
+                            .suffix("%"),
+                    );
+                    ui.label(RichText::new(format!("{bri}%")).size(11.5).strong());
+                    if slider_resp.drag_stopped()
+                        || (slider_resp.changed() && !slider_resp.dragged())
+                    {
+                        push_needed = true;
+                    }
+                });
+
+                if let Some(slot) = self.device_drafts.get_mut(&id) {
+                    slot.color = color_rgb;
+                    slot.effect = eff_kind;
+                    slot.brightness = bri;
+                }
+
+                if push_needed && self.daemon_online {
+                    let c = RgbColor::new(color_rgb[0], color_rgb[1], color_rgb[2]);
                     self.worker.send(ApiCommand::SetDeviceState {
                         id: id.clone(),
-                        state: next,
+                        state: DeviceState {
+                            enabled: d.state.enabled,
+                            brightness: bri,
+                            effect: build_effect(eff_kind, c),
+                        },
                     });
                 }
-            });
-
-            // Brightness row (stretches cleanly across the card)
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(tr(lang, "lbl_brightness"))
-                        .size(11.5)
-                        .color(TEXT_MUTED),
-                );
-                let slider_w = (inner_w - 118.0).max(80.0);
-                ui.spacing_mut().slider_width = slider_w;
-                let slider_resp = ui.add(
-                    egui::Slider::new(&mut bri, 0..=100)
-                        .show_value(false)
-                        .suffix("%"),
-                );
-                ui.label(RichText::new(format!("{bri}%")).size(11.5).strong());
-                if slider_resp.drag_stopped()
-                    || (slider_resp.changed() && !slider_resp.dragged())
-                {
-                    push_needed = true;
-                }
-            });
-
-            if let Some(slot) = self.device_drafts.get_mut(&id) {
-                slot.color = color_rgb;
-                slot.effect = eff_kind;
-                slot.brightness = bri;
-            }
-
-            if push_needed && self.daemon_online {
-                let c = RgbColor::new(color_rgb[0], color_rgb[1], color_rgb[2]);
-                self.worker.send(ApiCommand::SetDeviceState {
-                    id: id.clone(),
-                    state: DeviceState {
-                        enabled: d.state.enabled,
-                        brightness: bri,
-                        effect: build_effect(eff_kind, c),
-                    },
-                });
             }
 
             // Logitech HID++ 2.0 Peripheral Tuning (DPI, Polling Rate, SmartShift, Programmable Buttons)
@@ -4082,6 +4098,7 @@ impl RgbUiApp {
                 .map(|s| {
                     s.devices
                         .iter()
+                        .filter(|d| !d.info.zones.is_empty())
                         .map(|d| (d.info.id.clone(), d.info.name.clone()))
                         .collect()
                 })

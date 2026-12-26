@@ -495,6 +495,9 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_color(&mut self, color: RgbColor) -> Result<()> {
+        if self.info.zones.is_empty() {
+            return Ok(());
+        }
         self.last_offloaded = None;
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
@@ -510,6 +513,9 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_color_immediate(&mut self, color: RgbColor) -> Result<()> {
+        if self.info.zones.is_empty() {
+            return Ok(());
+        }
         self.last_offloaded = None;
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
@@ -530,6 +536,9 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn offload_effect(&mut self, effect: &Effect, brightness: u8) -> Result<bool> {
+        if self.info.zones.is_empty() {
+            return Ok(false);
+        }
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
         }
@@ -1148,8 +1157,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                 let mut dev = LogitechDevice {
                     id: id.clone(),
                     info: DeviceInfo {
-                        id,
-                        name,
+                        id: id.clone(),
+                        name: name.clone(),
                         brand: DeviceBrand::Logitech,
                         kind,
                         zones: vec![ZoneInfo {
@@ -1185,32 +1194,132 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     last_offloaded: None,
                 };
                 if is_generic {
-                    // For unknown Logitech PIDs, probe wired (0xFF) then wireless slot 1 (0x01)
-                    // and accept ONLY devices that genuinely advertise HID++ 0x8071 or 0x8070.
-                    let mut matched = false;
-                    for probe_idx in [0xFFu8, 0x01u8] {
+                    // For unknown Logitech PIDs & multi-slot receivers (Bolt 0xC548 / Unifying 0xC52B..),
+                    // probe each slot. Accept RGB devices (0x8070/0x8071) AND Non-RGB peripherals that
+                    // expose tuning features (DPI 0x2201, SmartShift 0x2111/0x2110, Buttons 0x1B04).
+                    let is_receiver = matches!(info.pid, 0xC548 | 0xC52B | 0xC532 | 0xC534 | 0xC52F | 0xC52E);
+                    let slots: &[u8] = if is_receiver {
+                        &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06]
+                    } else {
+                        &[0xFF, 0x01]
+                    };
+                    let mut pushed_any = false;
+                    for &probe_idx in slots {
                         dev.dev_idx = probe_idx;
+                        dev.features_probed = false;
+                        dev.rgb_feature_idx = None;
                         dev.last_wake_fail = None;
                         dev.init_features();
-                        if dev.rgb_feature_idx.is_some() {
-                            matched = true;
-                            if let Some(real_name) = dev.query_device_name() {
-                                dev.info.name = format!("Logitech {}", real_name);
-                            }
-                            dev.info.note = Some(format!(
-                                "HID++ 2.0 {:04X}:{:04X} feat=0x{:04X} (auto, dev=0x{:02X})",
-                                info.vid, info.pid, dev.rgb_feature_id, probe_idx
-                            ));
+
+                        let has_rgb = dev.rgb_feature_idx.is_some();
+                        let has_dpi = !has_rgb
+                            && matches!(dev.query_feature_index(FEAT_ADJUSTABLE_DPI, 250), Ok(Some(_)));
+                        let has_ss = !has_rgb
+                            && (matches!(dev.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 250), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_SMARTSHIFT, 250), Ok(Some(_))));
+                        let has_btns = !has_rgb
+                            && matches!(dev.query_feature_index(FEAT_REPROG_CONTROLS_V4, 250), Ok(Some(_)));
+
+                        if !has_rgb && !has_dpi && !has_ss && !has_btns {
+                            continue;
+                        }
+
+                        let real_name = dev.query_device_name();
+                        let slot_id = if is_receiver {
+                            format!("logitech-{:04x}-{:02x}", info.pid, probe_idx)
+                        } else {
+                            format!("logitech-{:04x}", info.pid)
+                        };
+                        if !pushed_any && !seen_ids.contains(&slot_id) {
+                            // First match on this HID handle reuses `dev`.
+                        }
+                        if seen_ids.contains(&slot_id) {
+                            continue;
+                        }
+                        let mut slot_dev = match HidDevice::open(info.clone()) {
+                            Ok(h2) => LogitechDevice {
+                                id: slot_id.clone(),
+                                info: DeviceInfo {
+                                    id: slot_id.clone(),
+                                    name: real_name
+                                        .as_deref()
+                                        .map(|n| {
+                                            if n.to_ascii_lowercase().starts_with("logitech") {
+                                                n.to_string()
+                                            } else {
+                                                format!("Logitech {n}")
+                                            }
+                                        })
+                                        .unwrap_or_else(|| name.clone()),
+                                    brand: DeviceBrand::Logitech,
+                                    kind: if has_dpi || has_ss {
+                                        DeviceKind::Mouse
+                                    } else {
+                                        guess_generic_logitech_kind(
+                                            info.pid,
+                                            real_name.as_deref().or(info.product_string.as_deref()),
+                                        )
+                                    },
+                                    zones: if has_rgb {
+                                        vec![ZoneInfo {
+                                            id: "all".into(),
+                                            name: "All LEDs".into(),
+                                            led_count: leds,
+                                        }]
+                                    } else {
+                                        Vec::new()
+                                    },
+                                    connected: true,
+                                    note: Some(if has_rgb {
+                                        format!(
+                                            "HID++ 2.0 {:04X}:{:04X} feat=0x{:04X} (auto, dev=0x{:02X})",
+                                            info.vid, info.pid, dev.rgb_feature_id, probe_idx
+                                        )
+                                    } else {
+                                        format!(
+                                            "HID++ 2.0 {:04X}:{:04X} Non-RGB Peripheral (dev=0x{:02X})",
+                                            info.vid, info.pid, probe_idx
+                                        )
+                                    }),
+                                },
+                                is_g915: false,
+                                hid: h2,
+                                dev_idx: probe_idx,
+                                sw_seq: 0x08,
+                                feat_1d4b_idx: None,
+                                feat_4522_idx: None,
+                                feat_8040_idx: None,
+                                feat_8100_idx: None,
+                                rgb_feature_idx: dev.rgb_feature_idx,
+                                rgb_feature_id: dev.rgb_feature_id,
+                                battery_feat: None,
+                                battery_probed: false,
+                                features_probed: true,
+                                host_initialized: false,
+                                last_ok: Some(Instant::now()),
+                                last_wake_fail: None,
+                                last_tx: None,
+                                last_idle_poll: Instant::now(),
+                                tx_err_count: 0,
+                                last_offloaded: None,
+                            },
+                            Err(_) => continue,
+                        };
+                        slot_dev.id = slot_id.clone();
+                        seen_ids.insert(slot_id);
+                        out.push(Box::new(slot_dev));
+                        pushed_any = true;
+                        if !is_receiver {
                             break;
                         }
                     }
-                    if !matched {
+                    if !pushed_any {
                         tracing::debug!(
-                            "Skipping Logitech {:04X}:{:04X} (no HID++ RGB feature 0x8070/0x8071)",
+                            "Skipping Logitech {:04X}:{:04X} (no HID++ RGB or tuning features)",
                             info.vid, info.pid
                         );
-                        continue;
                     }
+                    continue;
                 } else {
                     dev.init_features();
                 }
