@@ -340,7 +340,13 @@ impl PluginManager {
                     .first()
                     .map(|d| (d.current_color, d.state.brightness))
                     .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
-                let _ = push_rgb_to_synced_lights(&client, &cfg, power_on, color, bri).await;
+                let entities = mgr_evt
+                    .ha_snap
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .entities
+                    .clone();
+                let _ = push_rgb_to_synced_lights(&client, &cfg, &entities, power_on, color, bri).await;
             }
         })
         .abort_handle();

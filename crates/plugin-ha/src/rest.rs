@@ -27,18 +27,24 @@ pub fn parse_ha_states(raw: &Value, synced_ids: &[String]) -> Vec<HaEntityCard> 
             .and_then(|v| v.as_str())
             .unwrap_or(entity_id)
             .to_string();
+        let color_modes: Vec<String> = attrs
+            .get("supported_color_modes")
+            .and_then(|v| v.as_array())
+            .map(|modes| {
+                modes
+                    .iter()
+                    .filter_map(|m| m.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let has_manual_effect = attrs
+            .get("effect_list")
+            .and_then(|v| v.as_array())
+            .is_some_and(|list| list.iter().any(|e| e.as_str() == Some("Mode: manual")));
         let supports_rgb = domain == "light"
-            && attrs
-                .get("supported_color_modes")
-                .and_then(|v| v.as_array())
-                .is_some_and(|modes| {
-                    modes.iter().any(|m| {
-                        matches!(
-                            m.as_str(),
-                            Some("rgb" | "rgbw" | "rgbww" | "hs" | "xy")
-                        )
-                    })
-                });
+            && color_modes
+                .iter()
+                .any(|m| matches!(m.as_str(), "rgb" | "rgbw" | "rgbww" | "hs" | "xy"));
         let rgb_color = attrs
             .get("rgb_color")
             .and_then(|v| v.as_array())
@@ -64,6 +70,8 @@ pub fn parse_ha_states(raw: &Value, synced_ids: &[String]) -> Vec<HaEntityCard> 
             domain: domain.to_string(),
             state,
             supports_rgb,
+            color_modes,
+            has_manual_effect,
             rgb_color,
             brightness,
             synced,
@@ -123,9 +131,32 @@ pub async fn call_ha_service(
     Ok(())
 }
 
+/// Converts 8-bit RGB to Home Assistant `[hue (0..360), saturation (0..100)]`.
+pub fn rgb_to_hs(r: u8, g: u8, b: u8) -> (f32, f32) {
+    let rf = r as f32 / 255.0;
+    let gf = g as f32 / 255.0;
+    let bf = b as f32 / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let d = max - min;
+    let s = if max <= 0.0001 { 0.0 } else { (d / max) * 100.0 };
+    let h = if d <= 0.0001 {
+        0.0
+    } else if (max - rf).abs() < 0.0001 {
+        60.0 * (((gf - bf) / d) % 6.0)
+    } else if (max - gf).abs() < 0.0001 {
+        60.0 * (((bf - rf) / d) + 2.0)
+    } else {
+        60.0 * (((rf - gf) / d) + 4.0)
+    };
+    let h_norm = if h < 0.0 { h + 360.0 } else { h };
+    ((h_norm * 10.0).round() / 10.0, (s * 10.0).round() / 10.0)
+}
+
 pub async fn push_rgb_to_synced_lights(
     client: &reqwest::Client,
     cfg: &HaPluginConfig,
+    entities: &[HaEntityCard],
     power_on: bool,
     color: RgbColor,
     brightness_pct: u8,
@@ -133,36 +164,68 @@ pub async fn push_rgb_to_synced_lights(
     if !cfg.sync_lights_enabled || cfg.synced_entity_ids.is_empty() || cfg.ha_token.is_empty() {
         return Ok(());
     }
+    let off = !power_on || (color.r == 0 && color.g == 0 && color.b == 0);
+    let bri_255 = ((brightness_pct.min(100) as f32 / 100.0) * 255.0).round() as u8;
+    let (h, s) = rgb_to_hs(color.r, color.g, color.b);
+
     for entity_id in &cfg.synced_entity_ids {
-        if !entity_id.starts_with("light.") {
+        let domain = entity_id.split('.').next().unwrap_or("light");
+        if !matches!(domain, "light" | "switch") {
             continue;
         }
-        if !power_on || (color.r == 0 && color.g == 0 && color.b == 0) {
+        if off {
             let _ = call_ha_service(
                 client,
                 &cfg.ha_url,
                 &cfg.ha_token,
-                "light",
+                domain,
                 "turn_off",
                 json!({ "entity_id": entity_id }),
             )
             .await;
-        } else {
-            let bri_255 = ((brightness_pct.min(100) as f32 / 100.0) * 255.0).round() as u8;
-            let _ = call_ha_service(
-                client,
-                &cfg.ha_url,
-                &cfg.ha_token,
-                "light",
-                "turn_on",
+            continue;
+        }
+        let ent_meta = entities.iter().find(|e| e.entity_id == *entity_id);
+        let payload = if domain == "switch" {
+            json!({ "entity_id": entity_id })
+        } else if let Some(meta) = ent_meta {
+            let has_rgb = meta
+                .color_modes
+                .iter()
+                .any(|m| matches!(m.as_str(), "rgb" | "rgbw" | "rgbww"));
+            let has_hs = meta.color_modes.iter().any(|m| m == "hs");
+            if meta.has_manual_effect {
+                // Philips TV Ambilight requires explicit "Mode: manual" + hs_color
+                json!({
+                    "entity_id": entity_id,
+                    "effect": "Mode: manual",
+                    "hs_color": [h, s],
+                    "brightness": bri_255.max(1)
+                })
+            } else if has_hs && !has_rgb {
+                json!({
+                    "entity_id": entity_id,
+                    "hs_color": [h, s],
+                    "brightness": bri_255.max(1)
+                })
+            } else if meta.supports_rgb {
                 json!({
                     "entity_id": entity_id,
                     "rgb_color": [color.r, color.g, color.b],
                     "brightness": bri_255.max(1)
-                }),
-            )
+                })
+            } else {
+                json!({ "entity_id": entity_id })
+            }
+        } else {
+            json!({
+                "entity_id": entity_id,
+                "rgb_color": [color.r, color.g, color.b],
+                "brightness": bri_255.max(1)
+            })
+        };
+        let _ = call_ha_service(client, &cfg.ha_url, &cfg.ha_token, domain, "turn_on", payload)
             .await;
-        }
     }
     Ok(())
 }
@@ -262,5 +325,31 @@ mod tests {
         assert!(light.synced);
         assert_eq!(light.rgb_color, Some([0, 180, 255]));
         assert_eq!(light.brightness, Some(80));
+    }
+
+    #[test]
+    fn rgb_to_hs_and_ambilight_manual_effect() {
+        let (h, s) = rgb_to_hs(255, 0, 0);
+        assert!((h - 0.0).abs() < 0.2);
+        assert!((s - 100.0).abs() < 0.2);
+
+        let (hb, sb) = rgb_to_hs(0, 128, 255);
+        assert!(hb > 205.0 && hb < 215.0);
+        assert!((sb - 100.0).abs() < 0.2);
+
+        let raw = json!([{
+            "entity_id": "light.living_room_living_room_tv_ambilight",
+            "state": "off",
+            "attributes": {
+                "friendly_name": "Living Room TV Ambilight",
+                "supported_color_modes": ["hs"],
+                "effect_list": ["FOLLOW_VIDEO: NATURAL", "Mode: manual"]
+            }
+        }]);
+        let cards = parse_ha_states(&raw, &[]);
+        assert_eq!(cards.len(), 1);
+        assert!(cards[0].supports_rgb);
+        assert!(cards[0].has_manual_effect);
+        assert_eq!(cards[0].color_modes, vec!["hs".to_string()]);
     }
 }

@@ -36,6 +36,12 @@ pub struct HaPluginConfig {
     #[serde(default)]
     pub synced_entity_ids: Vec<String>,
     #[serde(default)]
+    pub favorite_entity_ids: Vec<String>,
+    #[serde(default)]
+    pub rgb_light_entity_ids: Vec<String>,
+    #[serde(default)]
+    pub switch_fan_entity_ids: Vec<String>,
+    #[serde(default)]
     pub mqtt_enabled: bool,
     #[serde(default)]
     pub mqtt_host: String,
@@ -91,6 +97,9 @@ impl Default for HaPluginConfig {
             ha_token: String::new(),
             sync_lights_enabled: true,
             synced_entity_ids: Vec::new(),
+            favorite_entity_ids: Vec::new(),
+            rgb_light_entity_ids: Vec::new(),
+            switch_fan_entity_ids: Vec::new(),
             mqtt_enabled: false,
             mqtt_host: String::new(),
             mqtt_port: 1883,
@@ -156,6 +165,9 @@ pub struct HaPluginConfigPatch {
     pub ha_token: Option<String>,
     pub sync_lights_enabled: Option<bool>,
     pub synced_entity_ids: Option<Vec<String>>,
+    pub favorite_entity_ids: Option<Vec<String>>,
+    pub rgb_light_entity_ids: Option<Vec<String>>,
+    pub switch_fan_entity_ids: Option<Vec<String>>,
     pub mqtt_enabled: Option<bool>,
     pub mqtt_host: Option<String>,
     pub mqtt_port: Option<u16>,
@@ -193,6 +205,15 @@ impl HaPluginConfigPatch {
         }
         if let Some(v) = self.synced_entity_ids {
             cfg.synced_entity_ids = v;
+        }
+        if let Some(v) = self.favorite_entity_ids {
+            cfg.favorite_entity_ids = v;
+        }
+        if let Some(v) = self.rgb_light_entity_ids {
+            cfg.rgb_light_entity_ids = v;
+        }
+        if let Some(v) = self.switch_fan_entity_ids {
+            cfg.switch_fan_entity_ids = v;
         }
         if let Some(v) = self.mqtt_enabled {
             cfg.mqtt_enabled = v;
@@ -248,6 +269,10 @@ pub struct HaEntityCard {
     pub domain: String, // "light" | "switch" | "fan" | "scene"
     pub state: String,
     pub supports_rgb: bool,
+    #[serde(default)]
+    pub color_modes: Vec<String>,
+    #[serde(default)]
+    pub has_manual_effect: bool,
     pub rgb_color: Option<[u8; 3]>,
     pub brightness: Option<u8>,
     pub synced: bool,
