@@ -384,6 +384,7 @@ impl RgbUiApp {
         });
 
         // Global Fan Tester & Diagnoser Bar
+        #[allow(clippy::type_complexity)]
         let mut pending_fan_test: Option<(String, Option<String>, Option<f32>, Option<u64>, bool)> = None;
         let active_test: Option<FanTestStatus> = snap.test_status.clone();
         glass_frame().show(ui, |ui| {
@@ -1063,7 +1064,7 @@ fn ensure_control_entry<'a>(
     cfg.controls.last_mut().unwrap()
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn draw_fan_control_card(
     ui: &mut egui::Ui,
     card: &ControlCardSnap,

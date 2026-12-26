@@ -38,6 +38,7 @@ impl FanEvaluator {
         self.ctrl.clear();
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         dt_sec: f32,

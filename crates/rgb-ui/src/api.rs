@@ -1330,7 +1330,7 @@ pub fn open_external_url(url: &str) {
                 target.as_ptr(),
                 null(),
                 null(),
-                SW_SHOWNORMAL as i32,
+                SW_SHOWNORMAL,
             );
         }
     }

@@ -743,11 +743,9 @@ impl RgbEngine {
         };
         if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
             let tmp = path.with_extension("json.tmp");
-            if std::fs::write(&tmp, &json).is_ok() {
-                if std::fs::rename(&tmp, path).is_err() {
-                    let _ = std::fs::write(path, json);
-                    let _ = std::fs::remove_file(&tmp);
-                }
+            if std::fs::write(&tmp, &json).is_ok() && std::fs::rename(&tmp, path).is_err() {
+                let _ = std::fs::write(path, json);
+                let _ = std::fs::remove_file(&tmp);
             }
         }
     }
@@ -1148,7 +1146,7 @@ pub fn eval_effect(effect: &Effect, t: f32, lhm: &LhmSnapshot) -> RgbColor {
             color.scale((f * 100.0).round() as u8)
         }
         Effect::Strobe { color, speed } => {
-            if ((t * speed.max(0.1) * 6.0) as u32) % 2 == 0 {
+            if ((t * speed.max(0.1) * 6.0) as u32).is_multiple_of(2) {
                 *color
             } else {
                 RgbColor::BLACK
@@ -1187,6 +1185,7 @@ mod tests {
     }
 
     impl DummyDevice {
+        #[allow(clippy::new_ret_no_self)]
         fn new(id: &str, name: &str) -> BoxedDevice {
             Box::new(Self {
                 id: id.into(),

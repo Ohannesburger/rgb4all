@@ -206,14 +206,13 @@ impl PluginManager {
             for eid in &prev_synced {
                 let removed = !cfg.synced_entity_ids.iter().any(|x| x == eid);
                 let sync_turned_off = prev_sync_enabled && !cfg.sync_lights_enabled;
-                if removed || sync_turned_off {
-                    if snap
+                if (removed || sync_turned_off)
+                    && snap
                         .entities
                         .iter()
                         .any(|e| e.entity_id == *eid && e.has_manual_effect)
-                    {
-                        to_restore.push(eid.clone());
-                    }
+                {
+                    to_restore.push(eid.clone());
                 }
             }
             (cfg.installed && cfg.enabled, to_restore, cfg.clone())
@@ -288,9 +287,7 @@ impl PluginManager {
             .timeout(Duration::from_secs(4))
             .build()
             .unwrap_or_default();
-        let service = if domain == "scene" {
-            "turn_on"
-        } else if turn_on {
+        let service = if domain == "scene" || turn_on {
             "turn_on"
         } else {
             "turn_off"

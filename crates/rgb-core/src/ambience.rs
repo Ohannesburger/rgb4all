@@ -7,8 +7,8 @@ pub fn sample_ambience_bgra(bgra: &[u8], width: usize, height: usize, stride_byt
         return RgbColor::BLACK;
     }
 
-    let cols = width.min(32).max(1);
-    let rows = height.min(18).max(1);
+    let cols = width.clamp(1, 32);
+    let rows = height.clamp(1, 18);
     let mut sum_r: u64 = 0;
     let mut sum_g: u64 = 0;
     let mut sum_b: u64 = 0;
@@ -448,7 +448,7 @@ mod win {
                     return None;
                 }
                 let old_obj = SelectObject(mem_dc, bmp);
-                SetStretchBltMode(mem_dc, COLORONCOLOR as i32);
+                SetStretchBltMode(mem_dc, COLORONCOLOR);
                 tracing::info!("ScreenAmbience: GDI 32x18 downscale sampler active");
                 Some(Self {
                     mem_dc,
@@ -515,6 +515,12 @@ mod win {
         dxgi_failures: u8,
     }
 
+    impl Default for ScreenSampler {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
     impl ScreenSampler {
         pub fn new() -> Self {
             let dxgi = DxgiDuplicator::try_new();
@@ -558,6 +564,12 @@ mod win {
 mod non_win {
     use crate::types::RgbColor;
     pub struct ScreenSampler;
+    impl Default for ScreenSampler {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
     impl ScreenSampler {
         pub fn new() -> Self {
             Self
@@ -583,7 +595,7 @@ mod tests {
         let w = 32usize;
         let h = 18usize;
         let mut buf = vec![0u8; w * h * 4];
-        for px in buf.chunks_exact_mut(4) {
+        for px in buf.as_chunks_mut::<4>().0 {
             px[0] = 255; // B
             px[1] = 128; // G
             px[2] = 10;  // R

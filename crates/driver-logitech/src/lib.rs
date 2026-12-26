@@ -587,14 +587,15 @@ impl RgbDevice for LogitechDevice {
         let wired_bus = self.dev_idx == 0xFF;
         let wireless_dongle = is_wireless_headset_pid(self.hid.info.pid);
         let wired = wired_bus && !wireless_dongle;
-        if !wired_bus && !self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(25)) {
-            if self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err() {
-                return Some(RawBatteryInfo {
-                    sleeping: true,
-                    wired: false,
-                    ..Default::default()
-                });
-            }
+        if !wired_bus
+            && !self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(25))
+            && self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err()
+        {
+            return Some(RawBatteryInfo {
+                sleeping: true,
+                wired: false,
+                ..Default::default()
+            });
         }
         if !self.battery_probed {
             self.battery_probed = true;
@@ -641,15 +642,15 @@ impl RgbDevice for LogitechDevice {
         let mut any = false;
 
         if self.info.kind == DeviceKind::Mouse {
-            if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 200) {
-                if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 220) {
+            if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 350) {
                     let cur = u16::from_be_bytes([resp[5], resp[6]]);
                     if cur > 0 {
                         info.dpi = Some(cur);
                         any = true;
                     }
                 }
-                if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 220) {
+                if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 350) {
                     let min_v = u16::from_be_bytes([list[5], list[6]]);
                     if min_v >= 50 {
                         info.dpi_min = min_v;
@@ -666,17 +667,17 @@ impl RgbDevice for LogitechDevice {
             }
 
             if let Ok(Some(rr_idx)) = self
-                .query_feature_index(FEAT_REPORT_RATE, 200)
-                .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 200))
+                .query_feature_index(FEAT_REPORT_RATE, 350)
+                .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 350))
             {
-                if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 220) {
+                if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 350) {
                     let rates = decode_report_rate_mask(list[4]);
                     if !rates.is_empty() {
                         info.supported_polling_hz = rates;
                         any = true;
                     }
                 }
-                if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 220) {
+                if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 350) {
                     if let Some(hz) = interval_ms_to_hz(cur[4]) {
                         info.polling_hz = Some(hz);
                         any = true;
@@ -685,15 +686,15 @@ impl RgbDevice for LogitechDevice {
             }
 
             // SmartShift Enhanced (0x2111, MX Master 3S) or Classic (0x2110)
-            if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 200) {
-                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x10, &[], 220) {
+            if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x10, &[], 350) {
                     info.smartshift_supported = true;
                     info.smartshift_mode = Some(resp[4]);
                     info.smartshift_threshold = Some(resp[5]);
                     any = true;
                 }
-            } else if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT, 200) {
-                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x00, &[], 220) {
+            } else if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x00, &[], 350) {
                     info.smartshift_supported = true;
                     info.smartshift_mode = Some(resp[4]);
                     info.smartshift_threshold = Some(resp[5]);
@@ -703,11 +704,11 @@ impl RgbDevice for LogitechDevice {
         }
 
         // Programmable Controls V4 (0x1B04 — MX Master 3S, G903 Lightspeed, G915 TKL)
-        if let Ok(Some(rc_idx)) = self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 200) {
-            if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 220) {
+        if let Ok(Some(rc_idx)) = self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350) {
+            if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 350) {
                 let count = cnt_resp[4].min(24) as usize;
                 for i in 0..count {
-                    if let Ok(info_resp) = self.hidpp_tx_timeout(rc_idx, 0x10, &[i as u8], 180) {
+                    if let Ok(info_resp) = self.hidpp_tx_timeout(rc_idx, 0x10, &[i as u8], 260) {
                         let cid = u16::from_be_bytes([info_resp[4], info_resp[5]]);
                         let flags = u16::from_be_bytes([info_resp[8], info_resp[9]]);
                         if cid == 0 {

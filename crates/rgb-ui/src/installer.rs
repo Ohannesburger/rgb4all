@@ -121,7 +121,7 @@ pub fn open_install_log(dir: &Path) {
                 t.as_ptr(),
                 null(),
                 null(),
-                SW_SHOWNORMAL as i32,
+                SW_SHOWNORMAL,
             );
         }
     }
@@ -353,7 +353,7 @@ pub fn relaunch_as_admin(arg: &str) -> bool {
                 file.as_ptr(),
                 params.as_ptr(),
                 dir_ptr,
-                SW_SHOWNORMAL as i32,
+                SW_SHOWNORMAL,
             )
         };
         (res as isize) > 32

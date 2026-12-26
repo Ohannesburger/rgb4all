@@ -587,7 +587,7 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
     }
 }
 
-pub fn localize_profile_name<'a>(lang: Lang, name: &'a str) -> &'a str {
+pub fn localize_profile_name(lang: Lang, name: &str) -> &str {
     match (lang, name) {
         (Lang::Tr, "Work") => "Çalışma (Work)",
         (Lang::Tr, "Gaming") => "Oyun (Gaming)",

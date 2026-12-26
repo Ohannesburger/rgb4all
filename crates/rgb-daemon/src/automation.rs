@@ -287,7 +287,7 @@ fn spawn_hotkey_thread(engine: Arc<RgbEngine>) -> Option<MsgThreadHandle> {
             let tid = unsafe { GetCurrentThreadId() };
             let _ = tx.send(tid);
 
-            let mods = (MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT) as u32;
+            let mods = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
             let bindings: &[(i32, u32, &str)] = &[
                 (1, 0x30, "TOGGLE_POWER"), // Ctrl+Alt+Shift+0
                 (2, 0x31, "Work"),         // Ctrl+Alt+Shift+1
@@ -379,14 +379,12 @@ unsafe extern "system" fn power_lock_wndproc(
                         Some("Ekran kilitlendi (Win+L) — otomatik karartıldı"),
                     );
                 }
-            } else if evt == WTS_SESSION_UNLOCK {
-                if WAS_POWER_ON.swap(false, Ordering::SeqCst) {
-                    eng.set_master_power_with_note(
-                        true,
-                        Some("Screen unlocked — RGB restored"),
-                        Some("Ekran kilidi açıldı — RGB geri yüklendi"),
-                    );
-                }
+            } else if evt == WTS_SESSION_UNLOCK && WAS_POWER_ON.swap(false, Ordering::SeqCst) {
+                eng.set_master_power_with_note(
+                    true,
+                    Some("Screen unlocked — RGB restored"),
+                    Some("Ekran kilidi açıldı — RGB geri yüklendi"),
+                );
             }
         }
         return 0;
@@ -405,14 +403,14 @@ unsafe extern "system" fn power_lock_wndproc(
                         Some("Sistem uykuya geçti — otomatik karartıldı"),
                     );
                 }
-            } else if evt == PBT_APMRESUMEAUTOMATIC || evt == PBT_APMRESUMESUSPEND {
-                if WAS_POWER_ON.swap(false, Ordering::SeqCst) {
-                    eng.set_master_power_with_note(
-                        true,
-                        Some("System resumed — RGB restored"),
-                        Some("Sistem uyandı — RGB geri yüklendi"),
-                    );
-                }
+            } else if (evt == PBT_APMRESUMEAUTOMATIC || evt == PBT_APMRESUMESUSPEND)
+                && WAS_POWER_ON.swap(false, Ordering::SeqCst)
+            {
+                eng.set_master_power_with_note(
+                    true,
+                    Some("System resumed — RGB restored"),
+                    Some("Sistem uyandı — RGB geri yüklendi"),
+                );
             }
         }
         return 1;

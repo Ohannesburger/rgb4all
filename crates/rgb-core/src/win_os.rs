@@ -444,11 +444,9 @@ pub fn terminate_rgb4all_processes(only_in_dir: Option<&Path>, include_ui: bool)
                                         should_kill = false;
                                     }
                                 }
-                                if should_kill {
-                                    if TerminateProcess(h, 0) != 0 {
-                                        let _ = WaitForSingleObject(h, 3000);
-                                        killed += 1;
-                                    }
+                                if should_kill && TerminateProcess(h, 0) != 0 {
+                                    let _ = WaitForSingleObject(h, 3000);
+                                    killed += 1;
                                 }
                                 CloseHandle(h);
                             }
@@ -1125,25 +1123,25 @@ pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
 
         static API: OnceLock<Option<NvmlApi>> = OnceLock::new();
         let api = API.get_or_init(|| unsafe {
-            let h = LoadLibraryA(b"nvml.dll\0".as_ptr() as *const i8);
+            let h = LoadLibraryA(c"nvml.dll".as_ptr());
             if h.is_null() {
                 return None;
             }
-            let init_p = GetProcAddress(h, b"nvmlInit_v2\0".as_ptr() as *const i8);
-            let handle_p = GetProcAddress(h, b"nvmlDeviceGetHandleByIndex_v2\0".as_ptr() as *const i8);
-            let power_p = GetProcAddress(h, b"nvmlDeviceGetPowerUsage\0".as_ptr() as *const i8);
-            let util_p = GetProcAddress(h, b"nvmlDeviceGetUtilizationRates\0".as_ptr() as *const i8);
+            let init_p = GetProcAddress(h, c"nvmlInit_v2".as_ptr());
+            let handle_p = GetProcAddress(h, c"nvmlDeviceGetHandleByIndex_v2".as_ptr());
+            let power_p = GetProcAddress(h, c"nvmlDeviceGetPowerUsage".as_ptr());
+            let util_p = GetProcAddress(h, c"nvmlDeviceGetUtilizationRates".as_ptr());
             if init_p.is_null() || handle_p.is_null() || power_p.is_null() || util_p.is_null() {
                 return None;
             }
-            let init_fn: FnInit = std::mem::transmute(init_p);
+            let init_fn: FnInit = std::mem::transmute::<*mut c_void, FnInit>(init_p);
             if init_fn() != 0 {
                 return None;
             }
             Some(NvmlApi {
-                get_handle: std::mem::transmute(handle_p),
-                get_power: std::mem::transmute(power_p),
-                get_util: std::mem::transmute(util_p),
+                get_handle: std::mem::transmute::<*mut c_void, FnGetHandle>(handle_p),
+                get_power: std::mem::transmute::<*mut c_void, FnGetPower>(power_p),
+                get_util: std::mem::transmute::<*mut c_void, FnGetUtil>(util_p),
             })
         });
         let Some(api) = api.as_ref() else {

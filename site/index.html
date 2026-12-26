@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rgb4all v0.8.0 — Unified RGB, Battery, Fan &amp; Home Assistant Controller</title>
+  <title>rgb4all v0.8.2 — Unified RGB, Battery, Fan &amp; Home Assistant Controller</title>
   <meta name="description" content="Control multi-vendor PC RGB hardware, wireless batteries, fan curves, and Home Assistant lights from one ~6 MB native Rust daemon plus frameless Windows UI. Zero bloatware, zero telemetry." />
   <link rel="icon" type="image/png" href="assets/logo-icon.png" />
   <link rel="stylesheet" href="style.css?v=0.8.0" />
@@ -16,7 +16,7 @@
     <a class="nav-brand" href="#top">
       <img src="assets/logo-icon.png" alt="rgb4all" />
       <span class="gradient-text">rgb4all</span>
-      <span class="pill-ver">v0.8.0</span>
+      <span class="pill-ver">v0.8.2</span>
     </a>
     <div class="nav-links">
       <a href="#live-demo" data-i18n="navDemo">Canlı Önizleme</a>
@@ -49,7 +49,7 @@
         Farklı markaların GB'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt, DPI &amp; pil), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, fan eğrileri ve Home Assistant REST + MQTT köprüsü — sıfır Electron, sıfır WebView2, sıfır telemetri.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.0" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Installer İndir (v0.8.0)</a>
+        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Installer İndir (v0.8.2)</a>
         <a class="btn btn-ghost" href="https://github.com/Ohannesburger/rgb4all" target="_blank" rel="noopener noreferrer" data-i18n="ctaGithub">GitHub'da İncele</a>
       </div>
       <div class="hero-stats">
@@ -63,7 +63,7 @@
     <!-- 2. LIVE INTERACTIVE PREVIEW (PC + Optional Home Assistant Living Room) -->
     <section class="section reveal" id="live-demo">
       <div class="section-head">
-        <span class="eyebrow" data-i18n="demoEyebrow">v0.8.0 İnteraktif Motor</span>
+        <span class="eyebrow" data-i18n="demoEyebrow">v0.8.2 İnteraktif Motor</span>
         <h2 data-i18n="demoTitle">Arayüzü Şimdi Tarayıcıda Dene</h2>
         <p data-i18n="demoSub">Web UI ile aynı koyu glassmorphism tasarım dili — <strong>+ HA Integration</strong> ile salon ışıklarını da canlı senkronize et.</p>
       </div>
@@ -112,26 +112,26 @@
       <div class="card glass promo-video-card">
         <div class="frame-bar">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-          <span class="frame-url">rgb4all · Native Windows UI Showcase (5.2s loop)</span>
+          <span class="frame-url">rgb4all · Native Windows UI Showcase (10s)</span>
         </div>
-        <video class="promo-video" autoplay loop muted playsinline preload="metadata" poster="assets/promo-preview-strip.jpg?v=0.8.1">
-          <source src="assets/rgb4all-v0.8.0-promo.mp4?v=0.8.1" type="video/mp4" />
+        <video class="promo-video" autoplay loop muted playsinline preload="metadata" poster="assets/promo-preview-strip.jpg?v=0.8.2">
+          <source src="assets/rgb4all-v0.8.0-promo.mp4?v=0.8.2" type="video/mp4" />
         </video>
         <div class="promo-strip-wrap">
-          <img class="promo-strip" src="assets/promo-preview-strip.jpg?v=0.8.1" alt="rgb4all preview strip: Intro, Native Windows UI, GIT it on GitHub" />
+          <img class="promo-strip" src="assets/promo-preview-strip.jpg?v=0.8.2" alt="rgb4all preview strip: Intro, Native Windows UI, GIT it on GitHub" />
         </div>
         <div class="promo-actions">
           <a class="btn btn-small btn-ghost" href="assets/rgb4all-v0.8.0-promo.gif" target="_blank" rel="noopener noreferrer">GIF (854×480)</a>
           <a class="btn btn-small btn-ghost" href="assets/rgb4all-v0.8.0-promo.mp4" target="_blank" rel="noopener noreferrer">MP4 (1080p)</a>
-          <a class="btn btn-small btn-ghost" href="assets/hero-v0.8.0-tr.png" id="link-web-shot" target="_blank" rel="noopener noreferrer" data-i18n="btnWebShot">Web UI Görseli (v0.8.0)</a>
+          <a class="btn btn-small btn-ghost" href="assets/hero-v0.8.0-tr.png" id="link-web-shot" target="_blank" rel="noopener noreferrer" data-i18n="btnWebShot">Web UI Görseli (v0.8.2)</a>
         </div>
       </div>
       <div class="frame-wrap glass" style="margin-top:20px;">
         <div class="frame-bar">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-          <span class="frame-url">http://127.0.0.1:7878 · v0.8.0</span>
+          <span class="frame-url">http://127.0.0.1:7878 · v0.8.2</span>
         </div>
-        <img id="hero-shot" src="assets/hero-v0.8.0-tr.png?v=0.8.1" alt="rgb4all v0.8.0 control panel screenshot" />
+        <img id="hero-shot" src="assets/hero-v0.8.0-tr.png?v=0.8.1" alt="rgb4all v0.8.2 control panel screenshot" />
       </div>
       <p class="caption" data-i18n="shotCaption">Tekil <code>rgb4all.exe</code> içinde çerçevesiz Native Windows UI ve görev çubuğundan tek tıkla açılan sıfır-RAM Web UI (<code>:7878</code>).</p>
     </section>
@@ -181,21 +181,21 @@
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong data-i18n="bWinUi">rgb4all v0.8.0 Windows UI (yalnızca pencere açıkken)</strong>
+            <strong data-i18n="bWinUi">rgb4all v0.8.2 Windows UI (yalnızca pencere açıkken)</strong>
             <span class="violet" data-i18n="bWinUiVal">~55 – 65 MB RAM (kapalıyken 0 MB)</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-ui" style="--w:10%"></div></div>
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong>rgb4all v0.8.0 (Peak HTTP + WS + HA MQTT)</strong>
+            <strong>rgb4all v0.8.2 (Peak HTTP + WS + HA MQTT)</strong>
             <span class="accent">~18 MB RAM</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-mid" style="--w:6%"></div></div>
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong data-i18n="bIdle">rgb4all v0.8.0 (Boşta / HW Offload)</strong>
+            <strong data-i18n="bIdle">rgb4all v0.8.2 (Boşta / HW Offload)</strong>
             <span class="good">~6 MB RAM · 0.0% CPU</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-light" style="--w:2%"></div></div>
@@ -295,18 +295,18 @@
           </ul>
         </div>
         <div class="card glass arch-box">
-          <h4 data-i18n="aLayer2">rgb4all v0.8.0 Çekirdek</h4>
+          <h4 data-i18n="aLayer2">rgb4all v0.8.2 Çekirdek</h4>
           <ul>
             <li>Axum HTTP/WS (CSP · constant_time_eq · Loopback)</li>
             <li>RgbEngine (0% Idle · Poison-Safe · HW Offload · DXGI)</li>
             <li>plugin-battery · plugin-fan · plugin-ha (REST + MQTT)</li>
-            <li>User Hardware Report · GUI/CLI Setup · SHA-256 Updater</li>
+            <li>Windows DPAPI · MSVC CFG + Static CRT · SHA-256 Updater</li>
           </ul>
         </div>
         <div class="card glass arch-box">
           <h4 data-i18n="aLayer3">Donanım Sürücüleri (16 Crate)</h4>
           <ul>
-            <li>driver-logitech (HID++ 2.0 + 0x8071 + DPI + PRO X)</li>
+            <li>driver-logitech (HID++ 2.0 · DPI/Hz · SmartShift · Buttons)</li>
             <li>driver-nzxt (Direct2024Plus + Hue2 + Fan/Pump)</li>
             <li>driver-colorful (HID + NVAPI I2C)</li>
             <li>rgb-smbus (Shared PawnIO · ProgramFiles-First)</li>
@@ -340,7 +340,7 @@
   <footer class="footer">
     <div class="footer-left">
       <img src="assets/logo-full.png" alt="rgb4all" />
-      <span>rgb4all v0.8.0 · GPL-2.0-or-later · Open Source</span>
+      <span>rgb4all v0.8.2 · GPL-2.0-or-later · Open Source</span>
       <span class="footer-sep" aria-hidden="true">·</span>
       <a href="/aydinlatma-metni">Aydınlatma Metni</a>
       <span class="footer-sep" aria-hidden="true">·</span>

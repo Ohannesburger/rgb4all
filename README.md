@@ -60,7 +60,7 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 - **Always-Live Telemetry (`GPU °C · CPU °C` + Power/Load/RAM):** Polls LibreHardwareMonitor in the background with native **NVAPI / NVML / Win32 / PawnIO** fallback — works even with LHM closed.
 - **Hardware-Focused Navigation & Unified Experience:** Clean single-exe `rgb4all.exe` with **RGB Studio · Hardware · Profiles · Power & Battery · Fans & Cooling · Automation · Settings**, 60Hz transitions, speed slider, branded `.msi` installer, and self-evacuating `uninstall.exe`.
 
-- **Unified Single-Exe (`rgb4all.exe`) + Dedicated `uninstall.exe` + Web UI (`:7878`)** — Launching `rgb4all.exe` opens the frameless native Rust Windows UI and auto-starts the background daemon; switch to Web UI in Settings for ultra-low `~5 MB` RAM usage (`Use Windows UI` / `Use Web UI` synced between both UIs). Includes a branded WiX `.msi` installer (`rgb4all-v0.7.3-installer-x64.msi`) and non-freezing self-evacuating `uninstall.exe`.
+- **Unified Single-Exe (`rgb4all.exe`) + Dedicated `uninstall.exe` + Web UI (`:7878`)** — Launching `rgb4all.exe` opens the frameless native Rust Windows UI and auto-starts the background daemon; switch to Web UI in Settings for ultra-low `~5 MB` RAM usage (`Use Windows UI` / `Use Web UI` synced between both UIs). Includes a branded WiX `.msi` installer (`rgb4all-v0.8.2-installer-x64.msi`) and non-freezing self-evacuating `uninstall.exe`.
 
 - **One panel for multiple brands** — Control keyboard, mouse, AIO cooler, motherboard/case ARGB fans, GPU, and DDR4/DDR5 memory simultaneously or individually, with brand filter pills and per-device brightness sliders.
 - **Hardware Offload (0% RF / CPU)** — Uploads `Breathing` (`0x02`) and `Rainbow` (`0x03`) directly to supported Logitech HID++ `0x8071` chips (`hardware_offload = true` default) so the daemon sends zero animation frames over RF/CPU.
@@ -93,14 +93,14 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 | **Idle CPU Usage (Static / Off)** | 1.5% – 6.0% continuous | **`0.0%`** (`tokio::Notify` zero-spin sleep) |
 | **75-Cycle Stress & Handle Leak Test** | — | **`Δ = 0` handles (zero leak)** |
 
-<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further. In `v0.7.3`, the 24/7 background daemon (`rgb4all.exe serve`) idles at ~5–7 MB RAM; opening the unified `eframe`/`glow` native desktop window allocates ~55–60 MB of OpenGL/font-atlas memory while open and releases it (`0 MB`) as soon as the window is closed.*</sub>
+<sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further. In `v0.8.2`, the 24/7 background daemon (`rgb4all.exe serve`) idles at ~5–7 MB RAM; opening the unified `eframe`/`glow` native desktop window allocates ~55–60 MB of OpenGL/font-atlas memory while open and releases it (`0 MB`) as soon as the window is closed.*</sub>
 
 ---
 
-## Supported Brands & Reference Test System (`v0.7.3`)
+## Supported Brands & Reference Test System (`v0.8.2`)
 
 > [!IMPORTANT]
-> **`v0.7.3` Hardware Scope (Intel + AMD Active Together):** `rgb4all v0.7.3` supports **8 major RGB brands** — **Logitech, NZXT, Colorful (NVIDIA NVAPI + Motherboard ARGB), Corsair, AMD, MSI, Razer, and SteelSeries** (including **Headsets** in Live Hardware Preview). **Both Intel I801 (`SmbusI801.bin`) and AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM drivers share the unified `crates/rgb-smbus` crate** via signed `PawnIO` (not Intel-only or AMD-only!). Run `rgb4all.exe` **as Administrator** so `PawnIO.sys` can open Corsair DDR5 / AMD SMBus DRAM.
+> **`v0.8.2` Hardware Scope (Intel + AMD Active Together):** `rgb4all v0.8.2` supports **8 major RGB brands** — **Logitech, NZXT, Colorful (NVIDIA NVAPI + Motherboard ARGB), Corsair, AMD, MSI, Razer, and SteelSeries** (including **Headsets** in Live Hardware Preview). **Both Intel I801 (`SmbusI801.bin`) and AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM drivers share the unified `crates/rgb-smbus` crate** via signed `PawnIO` (not Intel-only or AMD-only!). Run `rgb4all.exe` **as Administrator** so `PawnIO.sys` can open Corsair DDR5 / AMD SMBus DRAM.
 
 ### Tested Reference Workstation
 - **CPU:** Intel Core i9-14900KF
@@ -111,7 +111,7 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 - **Keyboard & Mouse:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
 - **OS:** Windows 11 Pro x64
 
-### `v0.7.3` Supported RGB Controllers
+### `v0.8.2` Supported RGB Controllers
 
 | Brand | Model | Bus / Wire Protocol | Identifier | Capabilities |
 | :--- | :--- | :--- | :--- | :--- |
@@ -139,18 +139,18 @@ flowchart TD
         LHM["LibreHardwareMonitor JSON (:8085)"]
     end
 
-    subgraph Core["rgb4all v0.7.3 Core (Rust · 15 Crates)"]
+    subgraph Core["rgb4all v0.8.2 Core (Rust · 16 Crates · MSVC CFG + Static CRT)"]
         Axum["Axum HTTP/WS (CSP · constant_time_eq · Loopback Default)"]
         Engine["RgbEngine (0% Idle · Poison-Safe · HW Offload · DXGI)"]
+        Plugins["plugin-battery · plugin-fan · plugin-ha (REST + MQTT)"]
+        Sec["Windows DPAPI Secrets · Unified Backup · SHA-256 Updater"]
         Auto["AutomationManager (Default OFF, 0 Threads)"]
-        SetupUpd["GUI/CLI Setup & SHA-256 Auto Updater (50 MB Cap)"]
-        Cfg["config.toml & atomic state.json"]
-        Diag["CLI diag --export v2 (zero-PII JSON)"]
+        Cfg["config.toml · atomic state.json · User Hardware Report"]
     end
 
     subgraph Drivers["Native Hardware Drivers"]
-        Logi["driver-logitech (HID++ 2.0 + 0x8071 Offload)"]
-        Nzxt["driver-nzxt (Direct2024Plus + Hue2)"]
+        Logi["driver-logitech (HID++ 2.0 · 0x8071 · DPI/Hz · SmartShift · Buttons)"]
+        Nzxt["driver-nzxt (Direct2024Plus + Hue2 + Fan/Pump)"]
         Color["driver-colorful (2F4C:* HID + NVAPI I2C)"]
         Cors["driver-corsair (Intel I801 SMBus)"]
         Amd["driver-amd (AMD PIIX4 AM4/AM5 SMBus)"]
@@ -188,11 +188,13 @@ flowchart TD
 | `tokio` | `1.x` | MIT | Async runtime, timers, and zero-CPU `Notify` idle loop |
 | `axum` | `0.7` | MIT | Embedded HTTP server, REST API, CSP/security headers, and `/ws` WebSocket push |
 | `eframe` / `egui` | `0.38` | MIT / Apache-2.0 | Frameless native Windows desktop UI (`rgb4all.exe`, `glow` renderer, zero Electron/WebView2) |
+| `rumqttc` | `0.24` | Apache-2.0 | Optional Home Assistant MQTT Auto-Discovery, LWT `PC Online` & power/temp/load telemetry (`plugin-ha`) |
+| `reqwest` | `0.12` | MIT / Apache-2.0 | Home Assistant REST sync, Philips Ambilight 2-stage control & GitHub release updater |
 | `image` | `0.25` | MIT / Apache-2.0 | PNG icon & header texture loading in `rgb4all.exe` |
 | `sha2` / `zip` | `0.10` / `9.10` | MIT / Apache-2.0 | `SHA256SUMS.txt` verification & bounded (`50 MB`) release zip extraction |
-| `windows-sys` | `0.59` | MIT / Apache-2.0 | Direct Win32 FFI (`SetupDi*`, `HidD_*`, overlapped I/O, `CreateMutexW`, `ShellExecuteW`, DXGI/GDI) |
+| `windows-sys` | `0.59` | MIT / Apache-2.0 | Direct Win32 FFI (`SetupDi*`, `HidD_*`, DPAPI `CryptProtectData`, clipboard, DXGI/GDI, `NVML`) |
 | `tray-icon` | `0.19` | MIT / Apache-2.0 | Native Windows System Tray icon & `preferred_ui` dynamic profile menu |
-| `libloading` | `0.8` | ISC | Runtime dynamic loading of `nvapi64.dll` and ProgramFiles-first `PawnIOLib.dll` |
+| `libloading` | `0.8` | ISC | Runtime dynamic loading of `nvapi64.dll`, `nvml.dll`, and ProgramFiles-first `PawnIOLib.dll` |
 | `serde` / `serde_json` / `toml` | `1.x` / `0.8` | MIT / Apache-2.0 | `config.toml` profiles, atomic `state.json` persistence, `diag --export`, and JSON API |
 | `rumqttc` | `0.24` | Apache-2.0 | Home Assistant MQTT Auto-Discovery, LWT `PC Online` status, power/load/temp/fan/battery publishing |
 | `reqwest` | `0.12` | MIT / Apache-2.0 | Home Assistant REST API, LibreHardwareMonitor polling (`:8085`), GitHub Releases check, and UI ↔ daemon client |
@@ -203,7 +205,7 @@ flowchart TD
 ## Quick Start
 
 ### 1. Install via `.msi` Wizard or Run Portable
-1. Download **`rgb4all-v0.7.3-installer-x64.msi`** (recommended) or **`rgb4all-v0.7.3-portable-windows-x86_64.zip`** from [**Releases**](../../releases).
+1. Download **`rgb4all-v0.8.2-installer-x64.msi`** (recommended) or **`rgb4all-v0.8.2-portable-windows-x86_64.zip`** from [**Releases**](../../releases).
 2. *(Optional — Intel Corsair & AMD AM4/AM5 SMBus DRAM only)* Install the signed [**PawnIO**](https://pawnio.eu) driver, place `SmbusI801.bin` (**Intel**) and/or `SmbusPIIX4.bin` (**AMD**) next to `rgb4all.exe` (or in `C:\Program Files\PawnIO\`), set `safe_mode = false` under `[drivers.corsair]` / `[drivers.amd]`, and run `rgb4all.exe` as Administrator. Both Intel and AMD SMBus drivers work side-by-side.
 3. Launch `rgb4all.exe` — it opens the frameless Windows UI and auto-starts the background daemon (`serve`) in the Windows System Tray. You can enable **"Start rgb4all with Windows"** under **System & Updates**, or use `Check for updates...` in the tray/UI for one-click SHA-256 verified updates.
 
@@ -221,7 +223,7 @@ cargo build --release
 .\target\release\rgb4all.exe serve                # Silent background daemon + Tray + Web UI (:7878)
 .\target\release\rgb4all.exe serve --no-tray      # Headless daemon mode
 .\target\release\rgb4all.exe --version            # Print version & author signature
-.\target\release\rgb4all.exe                      # Launch unified v0.7.3 frameless Windows UI (auto-starts daemon)
+.\target\release\rgb4all.exe                      # Launch unified v0.8.2 frameless Windows UI (auto-starts daemon)
 .\target\release\rgb4all.exe --settings           # Open System & Updates / Startup settings
 .\target\release\uninstall.exe                    # Dedicated non-freezing GUI uninstaller (--silent for unattended)
 ```
@@ -263,8 +265,8 @@ cargo build --release
 - **`v0.6.0` *(MSI & Auto-Updater)*:** Official WiX v5 `.msi` installer wizard, zero `powershell.exe`/`cmd.exe` subprocesses, dual-binary SHA-256 auto-updater with tray **"Check for updates..."**, `BatteryHub`-style **"All done"** screen, left sidebar UI, and **Logitech G915 TKL hardware sleep fix**.
 - **`v0.6.1` *(Unified Single-Exe, Frameless UI, Headset Preview & Branded Installer)*:** Merged desktop UI + daemon into **one `rgb4all.exe`** (Windows UI default, Web UI optional for ~5 MB RAM), strict single-instance focus lock, frameless integrated window controls + full-box lightbulb-cat logo, dedicated **`uninstall.exe`**, **Headset** support & live rig preview, branded `.msi` wizard graphics, and `installer` / `portable` release naming.
 - **`v0.6.2` *(Tray Quit Sync, Startup Toggles, 15 Effects / 28 Presets & Non-Freezing Uninstaller)*:** Fixed Tray Quit leaving UI open / resurrecting daemon, fixed `pill_toggle_switch` responsiveness + added **"Start with Windows"** (`HKCU\...\Run` / Task Scheduler), made `uninstall.exe` self-evacuate to `%TEMP%` & run asynchronously without freezing when *"Keep my settings"* is checked, capped top Quick Profiles at **10**, and added **16 Global Color swatches + 15 effects + 18 extra presets** in the **Master Control pull-down**.
-- **`v0.7.0–v0.7.3` *(Battery, Fan & Compact UI)*:** Modular **Power & Battery** (`plugin-battery`, incl. Logitech PRO X Wireless Headset & DualSense) and **Fans & Cooling** (`plugin-fan`, 2D curve editor, FanControl `.json` import, RPM/% toggle, Pump Safety Floor, Global/Per-Fan Tester & Identifier), compact frameless titlebar, unified pill UI, missing driver warnings with official download links, and Logitech HID++ 2.0 **mouse DPI & Polling Rate** tuning.
-- **`v0.8.0` *(Current — Home Assistant Integration & Power Telemetry)*:** Optional `plugin-ha` (16th workspace crate) with **REST + MQTT Auto-Discovery**, **LWT `PC Online`**, **CPU / GPU / Estimated PC Power (W)**, **CPU / GPU Load (%)**, **RAM Usage (%)**, curated **Favorites (vector heart icon)** / **RGB Lights** / **Switches & Fans** / **Scenes** + searchable **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + auto-restore to `FOLLOW_VIDEO: STANDARD`), Win32 `Ctrl+V` paste buttons, and one-click **`User Hardware Report`** button in Settings.
+- **`v0.7.0–v0.8.2` *(Battery, Fan & Compact UI)*:** Modular **Power & Battery** (`plugin-battery`, incl. Logitech PRO X Wireless Headset & DualSense) and **Fans & Cooling** (`plugin-fan`, 2D curve editor, FanControl `.json` import, RPM/% toggle, Pump Safety Floor, Global/Per-Fan Tester & Identifier), compact frameless titlebar, unified pill UI, missing driver warnings with official download links, and Logitech HID++ 2.0 **mouse DPI & Polling Rate** tuning.
+- **`v0.8.0–v0.8.2` *(Current — Home Assistant Integration, Power Telemetry, DXGI & Clipboard Fixes)*:** Optional `plugin-ha` (16th workspace crate) with **REST + MQTT Auto-Discovery**, **LWT `PC Online`**, **CPU / GPU / Estimated PC Power (W)**, **CPU / GPU Load (%)**, **RAM Usage (%)**, curated **Favorites (vector heart icon)** / **RGB Lights** / **Switches & Fans** / **Scenes** + searchable **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + auto-restore to `FOLLOW_VIDEO: STANDARD`), **DXGI monitor/HDR switch crash fix**, global **Win32 `Ctrl+C`/`Ctrl+X`/`Ctrl+V`**, and one-click **`User Hardware Report`** button in Settings.
 - **`v0.9` *(Planned)*:** **Bug Squash & Code-Signed App** — stability polish and signed MSI / `.exe` releases for SmartScreen-free installation.
 - **`v1.0` *(Planned)*:** **Feature-Complete Major Release** — full stable public release.
 

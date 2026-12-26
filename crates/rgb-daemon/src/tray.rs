@@ -18,7 +18,7 @@ fn open_url_silent(url: &str) {
             target.as_ptr(),
             null(),
             null(),
-            SW_SHOWNORMAL as i32,
+            SW_SHOWNORMAL,
         );
     }
 }

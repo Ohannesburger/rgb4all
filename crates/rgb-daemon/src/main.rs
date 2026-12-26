@@ -369,6 +369,7 @@ fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
 
@@ -472,6 +473,7 @@ fn cmd_serve(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_async_server(
     engine: Arc<RgbEngine>,
     config_path: PathBuf,

@@ -710,7 +710,7 @@ impl RgbUiApp {
                 self.master_color[1],
                 self.master_color[2],
             );
-            if let Some(clicked_kind) = self.rig.update_and_draw(
+            let (clicked_opt, dbl_opt) = self.rig.update_and_draw(
                 ui,
                 self.status.as_ref(),
                 mc,
@@ -719,13 +719,37 @@ impl RgbUiApp {
                 lang,
                 min_stage_h,
                 self.highlighted_kind,
-            ) {
+            );
+            if let Some(clicked_kind) = clicked_opt {
                 if self.highlighted_kind == Some(clicked_kind) {
                     self.highlighted_kind = None;
                 } else {
                     self.highlighted_kind = Some(clicked_kind);
                     self.brand_filter = BrandFilter::All;
                 }
+            }
+            if let Some(dk) = dbl_opt {
+                let matching: Vec<String> = self
+                    .status
+                    .as_ref()
+                    .map(|s| {
+                        s.devices
+                            .iter()
+                            .filter(|d| d.info.kind == dk)
+                            .map(|d| d.info.id.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let first_name = self
+                    .status
+                    .as_ref()
+                    .and_then(|s| s.devices.iter().find(|d| d.info.kind == dk))
+                    .map(|d| d.info.name.clone())
+                    .unwrap_or_else(|| format!("{dk:?}"));
+                self.group_draft_name = format!("{first_name} Group");
+                self.group_draft_pc_ids = matching;
+                self.group_draft_ha_ids.clear();
+                self.show_group_modal = true;
             }
         });
     }
@@ -764,6 +788,33 @@ impl RgbUiApp {
                     }
                     if ui.small_button(tr(lang, "btn_new_profile")).clicked() {
                         self.show_new_profile = !self.show_new_profile;
+                    }
+                    if ui
+                        .small_button(if lang == Lang::Tr {
+                            "+ Grup"
+                        } else {
+                            "+ Group"
+                        })
+                        .on_hover_text(if lang == Lang::Tr {
+                            "PC ve Home Assistant cihazları için yeni RGB grubu oluştur"
+                        } else {
+                            "Create a new RGB group with PC and Home Assistant devices"
+                        })
+                        .clicked()
+                    {
+                        self.group_draft_name = if lang == Lang::Tr {
+                            "Yeni Grup".into()
+                        } else {
+                            "New Group".into()
+                        };
+                        self.group_draft_pc_ids = self
+                            .status
+                            .as_ref()
+                            .and_then(|s| s.devices.first())
+                            .map(|d| vec![d.info.id.clone()])
+                            .unwrap_or_default();
+                        self.group_draft_ha_ids.clear();
+                        self.show_group_modal = true;
                     }
                 });
             });
@@ -1633,7 +1684,7 @@ impl RgbUiApp {
             }
             ui.add_space(5.0);
 
-            // Header row: Swatch + Name (double-click to create device group)
+            // Header row: Swatch + Name + visible "+ Group" action (also supports double-click)
             let title_resp = ui.horizontal(|ui| {
                 let (sw_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
                 ui.painter().circle_filled(
@@ -1641,25 +1692,46 @@ impl RgbUiApp {
                     5.0,
                     Color32::from_rgb(d.current_color.r, d.current_color.g, d.current_color.b),
                 );
-                ui.label(
-                    RichText::new(&d.info.name)
-                        .size(13.5)
-                        .strong()
-                        .color(TEXT_PRIMARY),
+                let name_resp = ui.add(
+                    egui::Label::new(
+                        RichText::new(&d.info.name)
+                            .size(13.5)
+                            .strong()
+                            .color(TEXT_PRIMARY),
+                    )
+                    .sense(Sense::click()),
                 );
+                if name_resp
+                    .on_hover_text(if lang == Lang::Tr {
+                        "Grup oluşturmak için çift tıklayın"
+                    } else {
+                        "Double-click to create a group"
+                    })
+                    .double_clicked()
+                {
+                    self.group_draft_name = format!("{} Group", d.info.name);
+                    self.group_draft_pc_ids = vec![id.clone()];
+                    self.group_draft_ha_ids.clear();
+                    self.show_group_modal = true;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .small_button(if lang == Lang::Tr { "+ Grup" } else { "+ Group" })
+                        .on_hover_text(if lang == Lang::Tr {
+                            "Bu cihazla yeni grup oluştur"
+                        } else {
+                            "Create a device group starting with this device"
+                        })
+                        .clicked()
+                    {
+                        self.group_draft_name = format!("{} Group", d.info.name);
+                        self.group_draft_pc_ids = vec![id.clone()];
+                        self.group_draft_ha_ids.clear();
+                        self.show_group_modal = true;
+                    }
+                });
             });
-            let dbl_resp = title_resp.response.interact(Sense::click());
-            if dbl_resp.double_clicked() {
-                self.group_draft_name = format!("{} Group", d.info.name);
-                self.group_draft_pc_ids = vec![id.clone()];
-                self.group_draft_ha_ids.clear();
-                self.show_group_modal = true;
-            }
-            let _ = dbl_resp.on_hover_text(if lang == Lang::Tr {
-                "Grup oluşturmak için çift tıklayın"
-            } else {
-                "Double-click to create a group"
-            });
+            let _ = title_resp;
 
             let note_str = d.info.note.as_deref().unwrap_or(" ");
             ui.label(RichText::new(note_str).size(11.0).color(TEXT_MUTED));
@@ -1903,6 +1975,24 @@ impl RgbUiApp {
                                 polling_hz: Some(hz_val),
                             });
                         }
+                    } else if mt.dpi.is_some() {
+                        if let Some(d_val) = self.mouse_dpi_draft.get(&id).copied() {
+                            if styled_icon_button(
+                                ui,
+                                None,
+                                if is_tr { "DPI Uygula" } else { "Apply DPI" },
+                                BtnStyle::SubtleCyan,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                self.worker.send(ApiCommand::SetMouseTuning {
+                                    device_id: id.clone(),
+                                    dpi: Some(d_val),
+                                    polling_hz: None,
+                                });
+                            }
+                        }
                     }
                     if let Some(info) = self.mouse_tuning.get(&id).cloned() {
                         if info.smartshift_supported {
@@ -1989,6 +2079,36 @@ impl RgbUiApp {
                             );
                         }
                     }
+                } else {
+                    let is_tr = matches!(lang, Lang::Tr);
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                        ui.label(
+                            RichText::new(if is_tr {
+                                "HID++ ayarları alınamadı (cihaz uykuda olabilir)."
+                            } else {
+                                "HID++ tuning unavailable (device may be asleep)."
+                            })
+                            .size(10.5)
+                            .color(TEXT_MUTED),
+                        );
+                        if ui
+                            .small_button(if is_tr {
+                                "Ayarları Algıla"
+                            } else {
+                                "Detect Tuning"
+                            })
+                            .on_hover_text(if is_tr {
+                                "Fare/klavyeyi uyandırıp DPI, Polling Rate, SmartShift ve tuşları tekrar sorgula."
+                            } else {
+                                "Wake device and re-query DPI, Polling Rate, SmartShift, and programmable buttons."
+                            })
+                            .clicked()
+                        {
+                            self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
+                        }
+                    });
                 }
             }
         });
@@ -2935,6 +3055,7 @@ impl RgbUiApp {
                     .map(|h| h.config.installed)
                     .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.ha_installed));
 
+                #[allow(clippy::type_complexity)]
                 let tabs: [(NavTab, VectorIcon, &str, Option<&str>, Option<String>); 8] = [
                     (NavTab::Dashboard, VectorIcon::Dashboard, tr(lang, "nav_dashboard"), None, None),
                     (

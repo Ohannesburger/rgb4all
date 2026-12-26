@@ -585,7 +585,7 @@ pub fn spawn_elevated_update_apply(exe_path: &Path, wait_pid: u32) -> Result<()>
                 file.as_ptr(),
                 params.as_ptr(),
                 dir_ptr,
-                SW_SHOWNORMAL as i32,
+                SW_SHOWNORMAL,
             )
         };
         if (ret as isize) <= 32 {

@@ -60,7 +60,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **Kesintisiz Sıcaklık, Güç & Yük Telemetrisi:** LHM arka plan okuması + yerel **NVAPI / NVML / Win32 / PawnIO** fallback (LHM kapalıyken bile çalışır).
 - **Donanım Odaklı Sekmeler & Sadeleştirilmiş Arayüz:** **RGB Stüdyo · Donanım · Profiller · Pil Durumu · Fan & Soğutma · Otomasyon · Ayarlar**, tek `Power: ON/OFF` tuşu, 60Hz yumuşak geçişler, hız ayarı ve ayar hover açıklamaları.
 
-- **Tekil `rgb4all.exe` + Özel `uninstall.exe` + Web UI (`:7878`)** — `rgb4all.exe` çalıştırıldığında çerçevesiz native Windows UI açılır ve arka plan servisini otomatik başlatır; ~5 MB RAM isteyenler Ayarlar'dan Web UI'a geçebilir (`Windows UI Kullan` / `Web UI Kullan`). Markalı WiX `.msi` kurulumu (`rgb4all-v0.7.3-installer-x64.msi`) ve donmayan `uninstall.exe` dahildir.
+- **Tekil `rgb4all.exe` + Özel `uninstall.exe` + Web UI (`:7878`)** — `rgb4all.exe` çalıştırıldığında çerçevesiz native Windows UI açılır ve arka plan servisini otomatik başlatır; ~5 MB RAM isteyenler Ayarlar'dan Web UI'a geçebilir (`Windows UI Kullan` / `Web UI Kullan`). Markalı WiX `.msi` kurulumu (`rgb4all-v0.8.2-installer-x64.msi`) ve donmayan `uninstall.exe` dahildir.
 
 - **Çoklu marka tek panel** — Klavye, fare, sıvı soğutucu, anakart/kasa ARGB fanları, ekran kartı ve DDR4/DDR5 RAM aydınlatmasını marka filtreleri ve cihaz bazlı parlaklık kaydırıcılarıyla yönetin.
 - **Donanım İçi Efektler (%0 RF / CPU)** — Destekleyen Logitech HID++ `0x8071` cihazlarda (`hardware_offload = true` varsayılan) `Breathing` (`0x02`) ve `Rainbow` (`0x03`) efektlerini doğrudan donanım çipine yükler; daemon loop sıfır RF/CPU trafiği üretir.
@@ -83,7 +83,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 6 fiziksel RGB kontrolcünün tamamı bağlıyken Windows 11 Pro x64 üzerinde yapılan canlı ölçüm sonuçları:
 
-| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.7.3` *(Saf Rust)* |
+| Metrik | 4 Üretici RGB Yazılımı *(Toplam)* | `rgb4all v0.8.2` *(Saf Rust)* |
 | :--- | :--- | :--- |
 | **Arka Plan Süreç / Servis Sayısı** | 15+ süreç ve servis | **Tek sessiz `.exe`** (`windows_subsystem`) |
 | **Disk / Dosya Boyutu** | ~3.5+ GB kurulum | **~8 MB** birleşik dosya (`.msi` veya `.zip`) |
@@ -93,14 +93,14 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 | **Boşta CPU Kullanımı (Sabit / Kapalı)** | %1.5 – %6.0 sürekli | **`%0.0`** (`tokio::Notify` sıfır döngü uyku) |
 | **75 Döngülük Stres & Sızıntı (Leak) Testi** | — | **`238 → 238` handle (`Δ = 0`, sıfır sızıntı)** |
 
-<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. `v0.7.3` sürümünde arka plan servisi (`rgb4all.exe serve`) boşta ~5–7 MB RAM tüketir; birleşik `eframe`/`glow` penceresi yalnızca açıkken ~55–60 MB ek bellek kullanır, kapatıldığında (`0 MB`) tamamen serbest bırakır.*</sub>
+<sub>*Not: Yukarıdaki üretici yazılımı tüketimi 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. `v0.8.2` sürümünde arka plan servisi (`rgb4all.exe serve`) boşta ~5–7 MB RAM tüketir; birleşik `eframe`/`glow` penceresi yalnızca açıkken ~55–60 MB ek bellek kullanır, kapatıldığında (`0 MB`) tamamen serbest bırakır.*</sub>
 
 ---
 
-## Desteklenen Markalar & Referans Test Sistemi (`v0.7.3`)
+## Desteklenen Markalar & Referans Test Sistemi (`v0.8.2`)
 
 > [!IMPORTANT]
-> **`v0.7.3` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.7.3` toplam **8 büyük RGB markasını** (ve canlı önizlemede **Kulaklık (`Headset`)** cihazlarını) destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri ortak `crates/rgb-smbus` crate'i ile birlikte aktif** çalışır! Corsair DDR5 / AMD SMBus RAM kontrolü için `rgb4all.exe` **Yönetici olarak** çalıştırılmalıdır.
+> **`v0.8.2` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.8.2` toplam **8 büyük RGB markasını** (ve canlı önizlemede **Kulaklık (`Headset`)** cihazlarını) destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri ortak `crates/rgb-smbus` crate'i ile birlikte aktif** çalışır! Corsair DDR5 / AMD SMBus RAM kontrolü için `rgb4all.exe` **Yönetici olarak** çalıştırılmalıdır.
 
 ### Test Edilen Referans Sistem
 - **İşlemci (CPU):** Intel Core i9-14900KF
@@ -111,7 +111,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **Klavye & Fare:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
 - **İşletim Sistemi:** Windows 11 Pro x64
 
-### `v0.7.3` Desteklenen RGB Kontrolcüleri
+### `v0.8.2` Desteklenen RGB Kontrolcüleri
 
 | Marka | Model | Veri Yolu / Protokol | Kimlik (VID:PID / Adres) | Özellikler |
 | :--- | :--- | :--- | :--- | :--- |
@@ -129,7 +129,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ## Hızlı Başlangıç
 
-1. [**Releases**](../../releases) sayfasından en güncel **`rgb4all-v0.7.3-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.7.3-portable-windows-x86_64.zip`** paketini indirin.
+1. [**Releases**](../../releases) sayfasından en güncel **`rgb4all-v0.8.2-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.8.2-portable-windows-x86_64.zip`** paketini indirin.
 2. *(İsteğe Bağlı — Intel Corsair & AMD AM4/AM5 SMBus DRAM için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, **Intel** için `SmbusI801.bin` ve/veya **AMD** için `SmbusPIIX4.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde ilgili `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın. Her iki platform birlikte aktiftir.
 3. `rgb4all.exe` dosyasını çalıştırdığınızda çerçevesiz Windows arayüzü açılır ve arka plan servisi otomatik başlar. **Sistem & Güncelleme** sekmesinden **"Windows açılışında rgb4all'u otomatik başlat"** seçeneğini açabilir, güncellemeler için tray veya UI üzerinden **Güncelleme Kontrol** kullanabilirsiniz.
 
@@ -156,8 +156,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.6.0` *(MSI & Otomatik Güncelleyici)*:** Klasör seçilebilir resmi WiX v5 `.msi` kurulum sihirbazı, sıfır `powershell.exe`/`cmd.exe`, tray **"Güncellemeleri Kontrol Et..."**, **`All done`** ekranı, sol kenar çubuğu UI ve **Logitech G915 TKL uyku düzeltmesi**.
 - **`v0.6.1` *(Tek Exe, Çerçevesiz UI, Kulaklık Önizleme & Markalı Installer)*:** Masaüstü UI ve servis **tek `rgb4all.exe`** içinde birleştirildi (Windows UI varsayılan, ~5 MB RAM isteyenlere Web UI opsiyonel), tekil instance odaklama kilidi, entegre pencere kontrolleri + tam kutu ampullü kedi logosu, özel **`uninstall.exe`**, **Kulaklık (`Headset`)** desteği ve canlı önizlemesi, markalı `.msi` görselleri ve **`installer` / `portable`** paket isimlendirmesi.
 - **`v0.6.2` *(Tray Çıkış Senkronizasyonu, Başlangıç Anahtarı, 15 Global Efekt / 28 Profil & Donmayan Kaldırıcı)*:** Görev çubuğundan çıkışta UI'ın açık kalıp servisi yeniden başlatması düzeltildi, `pill_toggle_switch` tıklama hatası giderilip **"Windows ile Başlat"** anahtarı eklendi, `uninstall.exe` `%TEMP%`'e kopyalanıp arka planda çalışacak şekilde güncellendi (*"Ayarlarımı koru"* seçiliyken kilitlenme giderildi), üst Hızlı Profiller **10** adetle sınırlandırılıp **16 Global Renk + 15 Efekt + 18 ekstra hazır profil** Genel Kontrol açılır menüsüne eklendi.
-- **`v0.7.0–v0.7.3` *(Pil, Fan & Kompakt UI)*:** Modüler **Pil Durumu** (`plugin-battery`, PRO X Kablosuz Kulaklık & DualSense dahil) ve **Fan & Soğutma** (`plugin-fan`, 2D eğri editörü, FanControl `.json` içe aktarma, RPM/% geçiş, Pompa Güvenlik Kilidi, Global/Bireysel Tester & Fan Bul), kompakt başlık çubuğu, unified pill UI, eksik sürücü bağlantıları ve Logitech HID++ 2.0 **mouse DPI & Polling Rate** ayarı.
-- **`v0.8.0` *(Güncel — Home Assistant Entegrasyonu & Güç Telemetrisi)*:** İsteğe bağlı `plugin-ha` (16. workspace crate) — **REST + MQTT Auto-Discovery**, **LWT `PC Online`**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, küratörlü **Favoriler (vektör kalp ikonu)** / **RGB Lights** / **Switches & Fans** / **Scenes** + aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + otomatik `FOLLOW_VIDEO: STANDARD` dönüşü), Win32 `Ctrl+V` yapıştırma ve Ayarlar'da tek tık **`User Hardware Report`** butonu.
+- **`v0.7.0–v0.8.2` *(Pil, Fan & Kompakt UI)*:** Modüler **Pil Durumu** (`plugin-battery`, PRO X Kablosuz Kulaklık & DualSense dahil) ve **Fan & Soğutma** (`plugin-fan`, 2D eğri editörü, FanControl `.json` içe aktarma, RPM/% geçiş, Pompa Güvenlik Kilidi, Global/Bireysel Tester & Fan Bul), kompakt başlık çubuğu, unified pill UI, eksik sürücü bağlantıları ve Logitech HID++ 2.0 **mouse DPI & Polling Rate** ayarı.
+- **`v0.8.0–v0.8.2` *(Güncel — Home Assistant Entegrasyonu, Güç Telemetrisi, DXGI & Kopyala/Yapıştır)*:** İsteğe bağlı `plugin-ha` (16. workspace crate) — **REST + MQTT Auto-Discovery (`rumqttc 0.24`)**, **LWT `PC Online`**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, küratörlü **Favoriler (vektör kalp ikonu)** / **RGB Lights** / **Switches & Fans** / **Scenes** + aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + otomatik `FOLLOW_VIDEO: STANDARD` dönüşü), **DXGI monitör/HDR geçiş çökme düzeltmesi**, global Win32 **`Ctrl+C`/`Ctrl+X`/`Ctrl+V`**, ve Ayarlar'da tek tık **`User Hardware Report`** butonu.
 - **`v0.9` *(Planlandı)*:** **Bug Squash & Kod İmzalı Uygulama** — kararlılık temizliği ve SmartScreen uyarısız imzalı MSI / `.exe` sürümü.
 - **`v1.0` *(Planlandı)*:** **Feature-Complete Major Release** — tam kararlı genel sürüm.
 

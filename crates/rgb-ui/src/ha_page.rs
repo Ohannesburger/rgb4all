@@ -587,15 +587,15 @@ impl RgbUiApp {
                                                         lists_dirty = true;
                                                     }
                                                 }
-                                                if matches!(self.ha_entity_filter, 1 | 2) {
-                                                    if ui.small_button("×").on_hover_text("Remove from this tab").clicked() {
-                                                        if self.ha_entity_filter == 1 {
-                                                            next_rgb.retain(|x| x != &ent.entity_id);
-                                                        } else {
-                                                            next_sw.retain(|x| x != &ent.entity_id);
-                                                        }
-                                                        lists_dirty = true;
+                                                if matches!(self.ha_entity_filter, 1 | 2)
+                                                    && ui.small_button("×").on_hover_text("Remove from this tab").clicked()
+                                                {
+                                                    if self.ha_entity_filter == 1 {
+                                                        next_rgb.retain(|x| x != &ent.entity_id);
+                                                    } else {
+                                                        next_sw.retain(|x| x != &ent.entity_id);
                                                     }
+                                                    lists_dirty = true;
                                                 }
                                             });
                                         });

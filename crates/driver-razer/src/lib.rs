@@ -105,7 +105,7 @@ pub fn is_razer_candidate(info: &HidDeviceInfo) -> bool {
     let out = info.output_report_len as usize;
     feat == RAZER_REPORT_LEN
         || feat == RAZER_WIN_REPORT_LEN
-        || (feat >= RAZER_REPORT_LEN && feat <= 96)
+        || (RAZER_REPORT_LEN..=96).contains(&feat)
         || (out >= RAZER_REPORT_LEN && info.usage_page >= 0xFF00)
 }
 
@@ -236,7 +236,7 @@ impl RazerChromaDevice {
         let status = self.tx_and_check(report)?;
         // Razer firmware status byte: 0x02 = success, 0x00 = new/no response,
         // 0x01 = busy, 0x03 = failure, 0x04 = timeout, 0x05 = unsupported.
-        if matches!(status, Some(0x03 | 0x04 | 0x05)) {
+        if matches!(status, Some(0x03..=0x05)) {
             tracing::debug!(
                 "{}: Razer tx=0x{:02X} returned status=0x{:02X}, trying fallback tx/protocol",
                 self.info.name,
