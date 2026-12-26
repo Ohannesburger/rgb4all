@@ -12,7 +12,7 @@ use crate::rig_preview::RigPreviewState;
 use crate::theme::{
     apply_theme, draw_window_titlebar_controls, github_icon_button, glass_frame,
     glass_subcard, gradient_button, handle_frameless_resize, icon_pill_badge, load_logo_texture,
-    paint_ambient_background, paint_brand_title, paint_brand_title_sized, paint_vector_icon, pill_badge,
+    paint_ambient_background, paint_brand_title_sized, paint_vector_icon, pill_badge,
     pill_toggle_switch, profile_chip_button, styled_icon_button, BtnStyle, VectorIcon, BG_BASE,
     BORDER_HI, BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT, SURFACE_DEEP,
     SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, VIOLET_SOFT, WARN_SOFT,
@@ -59,6 +59,7 @@ enum NavTab {
     Dashboard,
     Battery,
     Fan,
+    HomeAssistant,
     Devices,
     Profiles,
     Automation,
@@ -178,6 +179,18 @@ pub struct RgbUiApp {
     mouse_dpi_draft: HashMap<String, u16>,
     mouse_hz_draft: HashMap<String, u16>,
     mouse_tuning_requested: std::collections::HashSet<String>,
+    pub(crate) ha_snap: Option<crate::api::HaDashboardSnapshot>,
+    pub(crate) ha_url_input: String,
+    pub(crate) ha_token_input: String,
+    pub(crate) ha_mqtt_enabled_draft: bool,
+    pub(crate) ha_mqtt_host_input: String,
+    pub(crate) ha_mqtt_port_input: String,
+    pub(crate) ha_mqtt_user_input: String,
+    pub(crate) ha_mqtt_pass_input: String,
+    pub(crate) ha_entity_filter: u8,
+    pub(crate) ha_rule_profile: String,
+    pub(crate) ha_rule_action: String,
+    pub(crate) ha_rule_entity: String,
 }
 
 impl RgbUiApp {
@@ -283,6 +296,18 @@ impl RgbUiApp {
             mouse_dpi_draft: HashMap::new(),
             mouse_hz_draft: HashMap::new(),
             mouse_tuning_requested: std::collections::HashSet::new(),
+            ha_snap: None,
+            ha_url_input: "http://192.168.31.17:8123".to_string(),
+            ha_token_input: String::new(),
+            ha_mqtt_enabled_draft: false,
+            ha_mqtt_host_input: "192.168.31.17".to_string(),
+            ha_mqtt_port_input: "1883".to_string(),
+            ha_mqtt_user_input: String::new(),
+            ha_mqtt_pass_input: String::new(),
+            ha_entity_filter: 0,
+            ha_rule_profile: "Cinema".to_string(),
+            ha_rule_action: "turn_off".to_string(),
+            ha_rule_entity: String::new(),
         }
     }
 
@@ -434,6 +459,14 @@ impl RgbUiApp {
                     }
                     self.mouse_tuning.insert(device_id, info);
                 }
+                ApiEvent::HaSnapshot(snap) => {
+                    self.ha_url_input = snap.config.ha_url.clone();
+                    self.ha_mqtt_enabled_draft = snap.config.mqtt_enabled;
+                    self.ha_mqtt_host_input = snap.config.mqtt_host.clone();
+                    self.ha_mqtt_port_input = snap.config.mqtt_port.to_string();
+                    self.ha_mqtt_user_input = snap.config.mqtt_user.clone();
+                    self.ha_snap = Some(snap);
+                }
             }
         }
     }
@@ -470,77 +503,6 @@ impl RgbUiApp {
             ((t_sec * 6.5) % std::f32::consts::TAU * 1000.0) as i32
         } else {
             0
-        }
-    }
-
-    fn draw_brand_block(&self, ui: &mut Ui) {
-        let lang = self.lang;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            if let Some(ref tex) = self.logo_tex {
-                ui.image((tex.id(), Vec2::splat(40.0)));
-            }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    paint_brand_title(ui);
-                    pill_badge(
-                        ui,
-                        UI_VERSION,
-                        CYAN_SOFT,
-                        Color32::from_rgba_unmultiplied(0, 180, 255, 36),
-                        Color32::from_rgba_unmultiplied(0, 180, 255, 100),
-                    );
-
-                    let (dot_col, status_txt) = if self.daemon_online {
-                        let dver = self
-                            .status
-                            .as_ref()
-                            .map(|s| s.version.as_str())
-                            .filter(|v| !v.is_empty())
-                            .unwrap_or("daemon");
-                        (EMERALD, format!("{} ({dver})", tr(lang, "daemon_online")))
-                    } else {
-                        (DANGER, tr(lang, "daemon_offline").to_string())
-                    };
-                    let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                    ui.painter().circle_filled(dot_rect.center(), 4.2, dot_col);
-                    ui.label(RichText::new(status_txt).size(11.5).color(TEXT_MUTED));
-                });
-                ui.label(
-                    RichText::new(tr(lang, "subtitle"))
-                        .size(11.5)
-                        .color(TEXT_MUTED),
-                );
-            });
-        });
-    }
-
-    fn draw_topbar_controls(&mut self, ui: &mut Ui) {
-        let lang = self.lang;
-
-        // Power ON / OFF
-        let master_on = self.status.as_ref().map(|s| s.master_power).unwrap_or(false);
-        let power_lbl = if master_on {
-            tr(lang, "power_on")
-        } else {
-            tr(lang, "power_off")
-        };
-        let power_style = if master_on {
-            BtnStyle::PrimaryGradient
-        } else {
-            BtnStyle::Ghost
-        };
-        if styled_icon_button(ui, Some(VectorIcon::Power), power_lbl, power_style, true)
-            .on_hover_text(if matches!(lang, Lang::Tr) {
-                "Tüm bağlı RGB cihazların aydınlatmasını tek tıkla açar veya kapatır."
-            } else {
-                "Toggle lighting ON or OFF across all connected RGB devices."
-            })
-            .clicked()
-        {
-            self.worker.send(ApiCommand::SetPower(!master_on));
         }
     }
 
@@ -587,33 +549,6 @@ impl RgbUiApp {
                 );
             }
         }
-    }
-
-    fn draw_topbar(&mut self, ui: &mut Ui) {
-        glass_frame().show(ui, |ui| {
-            let panel_w = ui.available_width();
-            ui.set_min_width(panel_w);
-            ui.set_max_width(panel_w);
-
-            if panel_w >= 820.0 {
-                ui.horizontal(|ui| {
-                    self.draw_brand_block(ui);
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.spacing_mut().item_spacing.x = 7.0;
-                        self.draw_topbar_controls(ui);
-                        self.draw_topbar_pills(ui);
-                    });
-                });
-            } else {
-                self.draw_brand_block(ui);
-                ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                    self.draw_topbar_pills(ui);
-                    self.draw_topbar_controls(ui);
-                });
-            }
-        });
     }
 
     fn draw_offline_bar(&mut self, ui: &mut Ui) {
@@ -2654,8 +2589,13 @@ impl RgbUiApp {
                     .as_ref()
                     .map(|f| f.config.installed)
                     .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.fan_installed));
+                let ha_installed = self
+                    .ha_snap
+                    .as_ref()
+                    .map(|h| h.config.installed)
+                    .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.ha_installed));
 
-                let tabs: [(NavTab, VectorIcon, &str, Option<&str>, Option<String>); 7] = [
+                let tabs: [(NavTab, VectorIcon, &str, Option<&str>, Option<String>); 8] = [
                     (NavTab::Dashboard, VectorIcon::Dashboard, tr(lang, "nav_dashboard"), None, None),
                     (
                         NavTab::Devices,
@@ -2677,6 +2617,13 @@ impl RgbUiApp {
                         VectorIcon::Fan,
                         tr(lang, "nav_fan"),
                         if !fan_installed { Some(tr(lang, "plugin_needs_install")) } else { None },
+                        None,
+                    ),
+                    (
+                        NavTab::HomeAssistant,
+                        VectorIcon::Home,
+                        tr(lang, "nav_ha"),
+                        if !ha_installed { Some(tr(lang, "plugin_needs_install")) } else { None },
                         None,
                     ),
                     (NavTab::Automation, VectorIcon::Bolt, tr(lang, "nav_automation"), None, None),
@@ -2770,6 +2717,8 @@ impl RgbUiApp {
                             self.worker.send(ApiCommand::FetchBattery);
                         } else if tab == NavTab::Fan {
                             self.worker.send(ApiCommand::FetchFan);
+                        } else if tab == NavTab::HomeAssistant {
+                            self.worker.send(ApiCommand::FetchHa);
                         } else if tab == NavTab::System {
                             self.worker.send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
                             self.worker.send(ApiCommand::FetchBattery);
@@ -2844,6 +2793,7 @@ impl RgbUiApp {
                 (NavTab::Profiles, tr(lang, "nav_profiles").to_string()),
                 (NavTab::Battery, bat_lbl),
                 (NavTab::Fan, fan_lbl),
+                (NavTab::HomeAssistant, tr(lang, "nav_ha").to_string()),
                 (NavTab::Automation, tr(lang, "nav_automation").to_string()),
                 (NavTab::System, tr(lang, "nav_system").to_string()),
             ] {
@@ -2863,6 +2813,8 @@ impl RgbUiApp {
                         self.worker.send(ApiCommand::FetchBattery);
                     } else if tab == NavTab::Fan {
                         self.worker.send(ApiCommand::FetchFan);
+                    } else if tab == NavTab::HomeAssistant {
+                        self.worker.send(ApiCommand::FetchHa);
                     } else if tab == NavTab::System {
                         self.worker
                             .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
@@ -3664,6 +3616,7 @@ impl eframe::App for RgbUiApp {
                                 NavTab::Dashboard => tr(lang, "nav_dashboard"),
                                 NavTab::Battery => tr(lang, "nav_battery"),
                                 NavTab::Fan => tr(lang, "nav_fan"),
+                                NavTab::HomeAssistant => tr(lang, "nav_ha"),
                                 NavTab::Devices => tr(lang, "nav_devices"),
                                 NavTab::Profiles => tr(lang, "nav_profiles"),
                                 NavTab::Automation => tr(lang, "nav_automation"),
@@ -3808,6 +3761,9 @@ impl eframe::App for RgbUiApp {
                                                 NavTab::Fan => {
                                                     this.draw_fan_page(ui);
                                                 }
+                                                NavTab::HomeAssistant => {
+                                                    this.draw_ha_page(ui);
+                                                }
                                                 NavTab::Devices => {
                                                     this.draw_devices_panel(ui, t_sec);
                                                 }
@@ -3881,45 +3837,50 @@ fn draw_auto_row(
         .show(ui, |ui| {
             ui.set_min_width(inner_w);
             ui.set_max_width(inner_w);
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.set_min_height(36.0);
-                ui.spacing_mut().item_spacing.x = 12.0;
-                ui.add_enabled_ui(enabled, |ui| {
-                    if pill_toggle_switch(ui, val, enabled).changed() {
-                        changed = true;
-                    }
-                });
-                let text_max_w = (inner_w - 114.0).max(100.0);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(text_max_w, 0.0),
-                    Layout::top_down(Align::Min),
-                    |ui| {
-                        ui.set_max_width(text_max_w);
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.label(RichText::new(title).size(12.5).strong().color(TEXT_PRIMARY));
-                        ui.label(RichText::new(desc).size(11.0).color(TEXT_MUTED));
-                    },
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if *val {
-                        pill_badge(
-                            ui,
-                            tr(lang, "on"),
-                            EMERALD_SOFT,
-                            Color32::from_rgba_unmultiplied(34, 197, 94, 42),
-                            Color32::from_rgba_unmultiplied(34, 197, 94, 95),
-                        );
-                    } else {
-                        pill_badge(
-                            ui,
-                            tr(lang, "off"),
-                            TEXT_MUTED,
-                            Color32::from_rgba_unmultiplied(148, 163, 184, 34),
-                            BORDER_SUBTLE,
-                        );
-                    }
-                });
-            });
+            ui.allocate_ui_with_layout(
+                Vec2::new(inner_w, 46.0),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_min_width(inner_w);
+                    ui.set_max_width(inner_w);
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    ui.add_enabled_ui(enabled, |ui| {
+                        if pill_toggle_switch(ui, val, enabled).changed() {
+                            changed = true;
+                        }
+                    });
+                    let text_max_w = (inner_w - 114.0).max(100.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(text_max_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(text_max_w);
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            ui.label(RichText::new(title).size(12.5).strong().color(TEXT_PRIMARY));
+                            ui.label(RichText::new(desc).size(11.0).color(TEXT_MUTED));
+                        },
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if *val {
+                            pill_badge(
+                                ui,
+                                tr(lang, "on"),
+                                EMERALD_SOFT,
+                                Color32::from_rgba_unmultiplied(34, 197, 94, 42),
+                                Color32::from_rgba_unmultiplied(34, 197, 94, 95),
+                            );
+                        } else {
+                            pill_badge(
+                                ui,
+                                tr(lang, "off"),
+                                TEXT_MUTED,
+                                Color32::from_rgba_unmultiplied(148, 163, 184, 34),
+                                BORDER_SUBTLE,
+                            );
+                        }
+                    });
+                },
+            );
         });
     if enabled && !changed {
         let row_click = ui.interact(

@@ -2,6 +2,7 @@ pub mod api;
 pub mod app;
 pub mod battery_page;
 pub mod fan_page;
+pub mod ha_page;
 pub mod i18n;
 pub mod installer;
 pub mod rig_preview;

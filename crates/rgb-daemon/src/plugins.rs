@@ -13,6 +13,11 @@ use plugin_fan::{
     FanDashboardSnapshot, FanDiagnosticReport, FanPluginConfig, FanPluginConfigPatch, FanPreset,
     FanTestStatus, HardwareBackendStatus, TempSensorSnap,
 };
+use plugin_ha::{
+    apply_profile_rules, build_discovery_payloads, call_ha_service, fetch_ha_entities,
+    mqtt::parse_inbound_command, push_rgb_to_synced_lights, HaDashboardSnapshot, HaInboundCommand,
+    HaPluginConfig, HaPluginConfigPatch,
+};
 use rgb_core::RgbEngine;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -47,6 +52,10 @@ pub struct PluginsSummary {
     pub fan_installed: bool,
     pub fan_enabled: bool,
     pub fan_active_control: bool,
+    #[serde(default)]
+    pub ha_installed: bool,
+    #[serde(default)]
+    pub ha_enabled: bool,
 }
 
 pub struct PluginManager {
@@ -62,6 +71,10 @@ pub struct PluginManager {
     fan_nvapi: Arc<Mutex<Option<NvApiFanBackend>>>,
     fan_nzxt: Arc<Mutex<Option<NzxtFanBackend>>>,
     fan_pawnio: Arc<Mutex<Option<PawnIoFanBackend>>>,
+    ha_cfg: Arc<RwLock<HaPluginConfig>>,
+    ha_snap: Arc<RwLock<HaDashboardSnapshot>>,
+    ha_task: Mutex<Option<tokio::task::AbortHandle>>,
+    ha_mqtt_task: Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 fn resolve_plugins_dir() -> PathBuf {
@@ -83,8 +96,13 @@ impl PluginManager {
         let plugins_dir = resolve_plugins_dir();
         let bat_state = BatteryPluginState::load_or_default(&plugins_dir.join("battery.json"));
         let fan_cfg = FanPluginConfig::load_or_default(&plugins_dir.join("fan.json"));
+        let ha_cfg = HaPluginConfig::load_or_default(&plugins_dir.join("ha.json"));
         let init_snap = FanDashboardSnapshot {
             config: fan_cfg.clone(),
+            ..Default::default()
+        };
+        let init_ha_snap = HaDashboardSnapshot {
+            config: ha_cfg.clone(),
             ..Default::default()
         };
 
@@ -101,18 +119,25 @@ impl PluginManager {
             fan_nvapi: Arc::new(Mutex::new(None)),
             fan_nzxt: Arc::new(Mutex::new(None)),
             fan_pawnio: Arc::new(Mutex::new(None)),
+            ha_cfg: Arc::new(RwLock::new(ha_cfg)),
+            ha_snap: Arc::new(RwLock::new(init_ha_snap)),
+            ha_task: Mutex::new(None),
+            ha_mqtt_task: Mutex::new(None),
         })
     }
 
     pub fn summary(&self) -> PluginsSummary {
         let bat = self.battery.lock().unwrap_or_else(|e| e.into_inner());
         let fan = self.fan_cfg.read().unwrap_or_else(|e| e.into_inner());
+        let ha = self.ha_cfg.read().unwrap_or_else(|e| e.into_inner());
         PluginsSummary {
             battery_installed: bat.config.installed,
             battery_enabled: bat.config.enabled,
             fan_installed: fan.installed,
             fan_enabled: fan.enabled,
             fan_active_control: fan.active_control,
+            ha_installed: ha.installed,
+            ha_enabled: ha.enabled,
         }
     }
 
@@ -124,7 +149,213 @@ impl PluginManager {
         if sum.fan_installed && sum.fan_enabled {
             self.spawn_fan_worker();
         }
+        if sum.ha_installed && sum.ha_enabled {
+            self.spawn_ha_workers();
+        }
         start_power_and_ctrl_hooks(Arc::clone(self));
+    }
+
+    // ---- Home Assistant Plugin API ----
+
+    pub fn ha_snapshot(&self) -> HaDashboardSnapshot {
+        self.ha_snap
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .redacted()
+    }
+
+    pub async fn install_ha(self: &Arc<Self>) -> HaDashboardSnapshot {
+        {
+            let mut cfg = self.ha_cfg.write().unwrap_or_else(|e| e.into_inner());
+            cfg.installed = true;
+            cfg.enabled = true;
+            let _ = cfg.save(&self.plugins_dir.join("ha.json"));
+            let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
+            snap.config = cfg.clone();
+        }
+        self.spawn_ha_workers();
+        self.refresh_ha_entities().await
+    }
+
+    pub fn uninstall_ha(&self) -> HaDashboardSnapshot {
+        self.stop_ha_workers();
+        let mut cfg = self.ha_cfg.write().unwrap_or_else(|e| e.into_inner());
+        cfg.installed = false;
+        let _ = cfg.save(&self.plugins_dir.join("ha.json"));
+        let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
+        snap.config = cfg.clone();
+        snap.ha_connected = false;
+        snap.mqtt_connected = false;
+        snap.redacted()
+    }
+
+    pub async fn update_ha_config(
+        self: &Arc<Self>,
+        patch: HaPluginConfigPatch,
+    ) -> HaDashboardSnapshot {
+        let active = {
+            let mut cfg = self.ha_cfg.write().unwrap_or_else(|e| e.into_inner());
+            patch.apply_to(&mut cfg);
+            let _ = cfg.save(&self.plugins_dir.join("ha.json"));
+            let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
+            snap.config = cfg.clone();
+            cfg.installed && cfg.enabled
+        };
+        if active {
+            self.spawn_ha_workers();
+            self.refresh_ha_entities().await
+        } else {
+            self.stop_ha_workers();
+            self.ha_snapshot()
+        }
+    }
+
+    pub async fn refresh_ha_entities(&self) -> HaDashboardSnapshot {
+        let cfg = self.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+        if !cfg.installed || cfg.ha_token.trim().is_empty() {
+            let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
+            snap.config = cfg;
+            snap.ha_connected = false;
+            snap.last_error = if snap.config.ha_token.trim().is_empty() {
+                Some("Enter your Home Assistant Long-Lived Access Token".into())
+            } else {
+                None
+            };
+            return snap.redacted();
+        }
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(4))
+            .build()
+            .unwrap_or_default();
+        match fetch_ha_entities(&client, &cfg.ha_url, &cfg.ha_token, &cfg.synced_entity_ids).await {
+            Ok(entities) => {
+                let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
+                snap.config = cfg;
+                snap.ha_connected = true;
+                snap.last_error = None;
+                snap.entities = entities;
+                snap.last_sync_epoch_sec = Some(now_epoch_sec());
+                snap.redacted()
+            }
+            Err(e) => {
+                let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
+                snap.config = cfg;
+                snap.ha_connected = false;
+                snap.last_error = Some(e.to_string());
+                snap.redacted()
+            }
+        }
+    }
+
+    pub async fn control_ha_entity(
+        &self,
+        entity_id: &str,
+        domain: &str,
+        turn_on: bool,
+        rgb_color: Option<[u8; 3]>,
+        brightness: Option<u8>,
+    ) -> Result<HaDashboardSnapshot> {
+        let cfg = self.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(4))
+            .build()
+            .unwrap_or_default();
+        let service = if domain == "scene" {
+            "turn_on"
+        } else if turn_on {
+            "turn_on"
+        } else {
+            "turn_off"
+        };
+        let mut payload = serde_json::json!({ "entity_id": entity_id });
+        if domain == "light" && turn_on {
+            if let Some(rgb) = rgb_color {
+                payload["rgb_color"] = serde_json::json!([rgb[0], rgb[1], rgb[2]]);
+            }
+            if let Some(bri) = brightness {
+                payload["brightness"] =
+                    serde_json::json!(((bri.min(100) as f32 / 100.0) * 255.0).round() as u8);
+            }
+        }
+        call_ha_service(&client, &cfg.ha_url, &cfg.ha_token, domain, service, payload).await?;
+        Ok(self.refresh_ha_entities().await)
+    }
+
+    fn stop_ha_workers(&self) {
+        if let Some(h) = self
+            .ha_task
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            h.abort();
+        }
+        if let Some(h) = self
+            .ha_mqtt_task
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            h.abort();
+        }
+    }
+
+    fn spawn_ha_workers(self: &Arc<Self>) {
+        self.stop_ha_workers();
+
+        // 1. Event watcher: push RGB color/power & profile rules to Home Assistant REST API
+        let mgr_evt = Arc::clone(self);
+        let h_evt = tokio::spawn(async move {
+            let mut rx = mgr_evt.engine.subscribe();
+            let client = reqwest::Client::builder()
+                .timeout(Duration::from_secs(3))
+                .build()
+                .unwrap_or_default();
+            let mut last_profile: Option<String> = mgr_evt.engine.active_profile();
+            let mut last_push = std::time::Instant::now() - Duration::from_secs(5);
+            loop {
+                if rx.recv().await.is_err() {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+                if last_push.elapsed() < Duration::from_millis(300) {
+                    continue;
+                }
+                last_push = std::time::Instant::now();
+                let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+                if !cfg.installed || !cfg.enabled || cfg.ha_token.is_empty() {
+                    continue;
+                }
+                let power_on = mgr_evt.engine.master_power();
+                let cur_profile = mgr_evt.engine.active_profile();
+                if cur_profile != last_profile {
+                    if let Some(ref p) = cur_profile {
+                        let _ = apply_profile_rules(&client, &cfg, p).await;
+                    }
+                    last_profile = cur_profile;
+                }
+                let (color, bri) = mgr_evt
+                    .engine
+                    .snapshots()
+                    .first()
+                    .map(|d| (d.current_color, d.state.brightness))
+                    .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
+                let _ = push_rgb_to_synced_lights(&client, &cfg, power_on, color, bri).await;
+            }
+        })
+        .abort_handle();
+        *self.ha_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(h_evt);
+
+        // 2. MQTT Auto-Discovery Bridge (only when enabled & broker host provided)
+        let mqtt_cfg = self.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+        if mqtt_cfg.mqtt_enabled && !mqtt_cfg.mqtt_host.trim().is_empty() {
+            let mgr_mq = Arc::clone(self);
+            let h_mq = tokio::spawn(async move {
+                run_ha_mqtt_loop(mgr_mq).await;
+            })
+            .abort_handle();
+            *self.ha_mqtt_task.lock().unwrap_or_else(|e| e.into_inner()) = Some(h_mq);
+        }
     }
 
     // ---- Battery Plugin API ----
@@ -486,6 +717,7 @@ impl PluginManager {
     }
 
     pub fn shutdown_failsafe(&self) {
+        self.stop_ha_workers();
         self.stop_fan_worker_and_restore();
         let bat = self.battery.lock().unwrap_or_else(|e| e.into_inner());
         let _ = bat.save(&self.plugins_dir.join("battery.json"));
@@ -829,6 +1061,224 @@ fn restore_hw_auto(mgr: &PluginManager, control_id: &str) {
             let _ = pio.restore_auto(idx);
         }
     }
+}
+
+async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
+    use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
+
+    let cfg = mgr.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+    if cfg.mqtt_host.trim().is_empty() {
+        return;
+    }
+    let node = cfg.sanitized_node_id();
+    let client_id = format!("rgb4all_{node}_{}", std::process::id());
+    let mut opts = MqttOptions::new(client_id, cfg.mqtt_host.trim(), cfg.mqtt_port.max(1));
+    opts.set_keep_alive(Duration::from_secs(30));
+    if !cfg.mqtt_user.trim().is_empty() {
+        opts.set_credentials(cfg.mqtt_user.trim(), cfg.mqtt_pass.clone());
+    }
+
+    let (client, mut eventloop) = AsyncClient::new(opts, 32);
+    let _ = client
+        .subscribe(format!("rgb4all/{node}/+/set"), QoS::AtMostOnce)
+        .await;
+
+    let profiles: Vec<String> = mgr
+        .engine
+        .profiles()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    let bat_list: Vec<(String, String)> = mgr
+        .battery_snapshot()
+        .devices
+        .into_iter()
+        .map(|d| {
+            let slug: String = d
+                .id
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+                .collect();
+            (slug, d.name)
+        })
+        .collect();
+
+    for (topic, payload) in build_discovery_payloads(&cfg, &profiles, &bat_list) {
+        let _ = client
+            .publish(topic, QoS::AtLeastOnce, true, payload.to_string())
+            .await;
+    }
+
+    let mgr_pub = Arc::clone(&mgr);
+    let client_pub = client.clone();
+    let node_pub = node.clone();
+    let pub_task = tokio::spawn(async move {
+        loop {
+            let cur_cfg = mgr_pub.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+            if !cur_cfg.installed || !cur_cfg.enabled || !cur_cfg.mqtt_enabled {
+                break;
+            }
+            let interval = cur_cfg.publish_interval_sec.clamp(2, 60) as u64;
+            if cur_cfg.expose_rgb {
+                let on = mgr_pub.engine.master_power();
+                let (col, bri) = mgr_pub
+                    .engine
+                    .snapshots()
+                    .first()
+                    .map(|d| (d.current_color, d.state.brightness))
+                    .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
+                let rgb_json = serde_json::json!({
+                    "state": if on { "ON" } else { "OFF" },
+                    "brightness": ((bri.min(100) as f32 / 100.0) * 255.0).round() as u8,
+                    "color": { "r": col.r, "g": col.g, "b": col.b },
+                });
+                let _ = client_pub
+                    .publish(
+                        format!("rgb4all/{node_pub}/rgb/state"),
+                        QoS::AtMostOnce,
+                        false,
+                        rgb_json.to_string(),
+                    )
+                    .await;
+                if let Some(p) = mgr_pub.engine.active_profile() {
+                    let _ = client_pub
+                        .publish(
+                            format!("rgb4all/{node_pub}/profile/state"),
+                            QoS::AtMostOnce,
+                            false,
+                            p,
+                        )
+                        .await;
+                }
+            }
+            if cur_cfg.expose_temps {
+                let lhm = mgr_pub.engine.lhm();
+                if let Some(c) = lhm.cpu_temp_c {
+                    let _ = client_pub
+                        .publish(format!("rgb4all/{node_pub}/cpu_temp/state"), QoS::AtMostOnce, false, format!("{c:.1}"))
+                        .await;
+                }
+                if let Some(g) = lhm.gpu_temp_c {
+                    let _ = client_pub
+                        .publish(format!("rgb4all/{node_pub}/gpu_temp/state"), QoS::AtMostOnce, false, format!("{g:.1}"))
+                        .await;
+                }
+            }
+            let fsnap = mgr_pub.fan_snapshot();
+            if cur_cfg.expose_temps {
+                if let Some(liq) = fsnap.temp_sensors.iter().find(|t| t.id.to_ascii_lowercase().contains("1e71")) {
+                    if let Some(v) = liq.temp_c {
+                        let _ = client_pub
+                            .publish(format!("rgb4all/{node_pub}/liquid_temp/state"), QoS::AtMostOnce, false, format!("{v:.1}"))
+                            .await;
+                    }
+                }
+            }
+            if cur_cfg.expose_fan {
+                let _ = client_pub
+                    .publish(
+                        format!("rgb4all/{node_pub}/fan_active/state"),
+                        QoS::AtMostOnce,
+                        false,
+                        if fsnap.config.active_control { "ON" } else { "OFF" },
+                    )
+                    .await;
+                let preset_name = match fsnap.config.active_preset {
+                    Some(FanPreset::ExtraSilent) => "Extra Silent",
+                    Some(FanPreset::Silent) => "Silent",
+                    Some(FanPreset::Medium) => "Medium",
+                    Some(FanPreset::High) => "High",
+                    None if fsnap.config.active_control => "Extra Silent",
+                    None => "BIOS / Auto",
+                };
+                let _ = client_pub
+                    .publish(format!("rgb4all/{node_pub}/fan_preset/state"), QoS::AtMostOnce, false, preset_name)
+                    .await;
+                for c in &fsnap.control_cards {
+                    if let Some(rpm) = c.rpm {
+                        let n = c.nickname.to_ascii_lowercase();
+                        let topic_key = if n.contains("pump") {
+                            Some("pump_rpm")
+                        } else if n.contains("aio") {
+                            Some("aio_fan_rpm")
+                        } else if n.contains("4080") || n.contains("gpu") {
+                            Some("gpu_fan_rpm")
+                        } else {
+                            None
+                        };
+                        if let Some(k) = topic_key {
+                            let _ = client_pub
+                                .publish(format!("rgb4all/{node_pub}/{k}/state"), QoS::AtMostOnce, false, format!("{rpm:.0}"))
+                                .await;
+                        }
+                    }
+                }
+            }
+            if cur_cfg.expose_battery {
+                for d in mgr_pub.battery_snapshot().devices {
+                    if let Some(pct) = d.percent {
+                        let slug: String = d
+                            .id
+                            .chars()
+                            .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+                            .collect();
+                        let _ = client_pub
+                            .publish(format!("rgb4all/{node_pub}/bat_{slug}/state"), QoS::AtMostOnce, false, format!("{pct}"))
+                            .await;
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(interval)).await;
+        }
+    });
+
+    loop {
+        match eventloop.poll().await {
+            Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                mgr.ha_snap.write().unwrap_or_else(|e| e.into_inner()).mqtt_connected = true;
+            }
+            Ok(Event::Incoming(Packet::Publish(p))) => {
+                if let Some(cmd) = parse_inbound_command(&node, &p.topic, &p.payload) {
+                    match cmd {
+                        HaInboundCommand::SetRgbPower(on) => {
+                            mgr.engine.set_master_power(on);
+                        }
+                        HaInboundCommand::SetRgbColor { r, g, b, brightness } => {
+                            let bri = brightness.unwrap_or(100);
+                            mgr.engine.set_all(
+                                rgb_core::Effect::Static { color: rgb_core::RgbColor::new(r, g, b) },
+                                Some(bri),
+                            );
+                        }
+                        HaInboundCommand::ApplyProfile(name) => {
+                            let _ = mgr.engine.apply_profile(&name);
+                        }
+                        HaInboundCommand::ApplyFanPreset(name) => match name.as_str() {
+                            "Extra Silent" => { mgr.apply_fan_preset(FanPreset::ExtraSilent); }
+                            "Silent" => { mgr.apply_fan_preset(FanPreset::Silent); }
+                            "Medium" => { mgr.apply_fan_preset(FanPreset::Medium); }
+                            "High" => { mgr.apply_fan_preset(FanPreset::High); }
+                            _ => { mgr.reset_fan_auto(); }
+                        },
+                        HaInboundCommand::SetFanActive(on) => {
+                            mgr.update_fan_config(FanPluginConfigPatch {
+                                active_control: Some(on),
+                                ..Default::default()
+                            });
+                        }
+                    }
+                }
+            }
+            Ok(_) => {}
+            Err(e) => {
+                mgr.ha_snap.write().unwrap_or_else(|e| e.into_inner()).mqtt_connected = false;
+                tracing::warn!("HA MQTT error: {}", e);
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        }
+    }
+    #[allow(unreachable_code)]
+    pub_task.abort();
 }
 
 #[cfg(windows)]

@@ -14,6 +14,9 @@ pub use plugin_fan::{
     FanDiagnosticReport, FanPluginConfig, FanPluginConfigPatch, FanPreset, FanSensorSnap,
     FanTestStatus, HardwareBackendStatus, HysteresisConfig, MixFunction, TempSensorSnap,
 };
+pub use plugin_ha::{
+    HaDashboardSnapshot, HaEntityCard, HaPluginConfig, HaPluginConfigPatch, HaProfileRule,
+};
 use rgb_core::{
     DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, MouseTuningInfo, ProcessRule,
     Profile, RgbColor, UiMode,
@@ -81,6 +84,10 @@ pub struct PluginsSummary {
     pub fan_enabled: bool,
     #[serde(default)]
     pub fan_active_control: bool,
+    #[serde(default)]
+    pub ha_installed: bool,
+    #[serde(default)]
+    pub ha_enabled: bool,
 }
 
 fn default_true() -> bool {
@@ -346,6 +353,18 @@ pub enum ApiCommand {
         dpi: Option<u16>,
         polling_hz: Option<u16>,
     },
+    FetchHa,
+    InstallHa,
+    UninstallHa,
+    UpdateHaConfig(HaPluginConfigPatch),
+    RefreshHa,
+    ControlHaEntity {
+        entity_id: String,
+        domain: String,
+        turn_on: bool,
+        rgb_color: Option<[u8; 3]>,
+        brightness: Option<u8>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -375,6 +394,7 @@ pub enum ApiEvent {
     FanImportError(String),
     FanJsonFileLoaded { path: PathBuf, content: String },
     MouseTuning { device_id: String, info: MouseTuningInfo },
+    HaSnapshot(HaDashboardSnapshot),
 }
 
 pub struct ApiWorker {
@@ -674,6 +694,54 @@ impl ApiWorker {
                                 Err(e) => {
                                     let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
                                 }
+                            }
+                        }
+                        ApiCommand::FetchHa => {
+                            if let Ok(snap) = client.get_plugin_json::<HaDashboardSnapshot>("/api/plugins/ha") {
+                                let _ = evt_tx.send(ApiEvent::HaSnapshot(snap));
+                            }
+                        }
+                        ApiCommand::InstallHa => {
+                            match client.post_plugin_empty::<HaDashboardSnapshot>("/api/plugins/ha/install") {
+                                Ok(snap) => { let _ = evt_tx.send(ApiEvent::HaSnapshot(snap)); }
+                                Err(e) => { let _ = evt_tx.send(ApiEvent::ActionError(e.to_string())); }
+                            }
+                        }
+                        ApiCommand::UninstallHa => {
+                            match client.post_plugin_empty::<HaDashboardSnapshot>("/api/plugins/ha/uninstall") {
+                                Ok(snap) => { let _ = evt_tx.send(ApiEvent::HaSnapshot(snap)); }
+                                Err(e) => { let _ = evt_tx.send(ApiEvent::ActionError(e.to_string())); }
+                            }
+                        }
+                        ApiCommand::UpdateHaConfig(patch) => {
+                            match client.post_plugin_json::<_, HaDashboardSnapshot>("/api/plugins/ha/config", &patch) {
+                                Ok(snap) => { let _ = evt_tx.send(ApiEvent::HaSnapshot(snap)); }
+                                Err(e) => { let _ = evt_tx.send(ApiEvent::ActionError(e.to_string())); }
+                            }
+                        }
+                        ApiCommand::RefreshHa => {
+                            match client.post_plugin_empty::<HaDashboardSnapshot>("/api/plugins/ha/refresh") {
+                                Ok(snap) => { let _ = evt_tx.send(ApiEvent::HaSnapshot(snap)); }
+                                Err(e) => { let _ = evt_tx.send(ApiEvent::ActionError(e.to_string())); }
+                            }
+                        }
+                        ApiCommand::ControlHaEntity {
+                            entity_id,
+                            domain,
+                            turn_on,
+                            rgb_color,
+                            brightness,
+                        } => {
+                            let body = serde_json::json!({
+                                "entity_id": entity_id,
+                                "domain": domain,
+                                "turn_on": turn_on,
+                                "rgb_color": rgb_color,
+                                "brightness": brightness,
+                            });
+                            match client.post_plugin_json::<_, HaDashboardSnapshot>("/api/plugins/ha/entity/control", &body) {
+                                Ok(snap) => { let _ = evt_tx.send(ApiEvent::HaSnapshot(snap)); }
+                                Err(e) => { let _ = evt_tx.send(ApiEvent::ActionError(e.to_string())); }
                             }
                         }
                         ApiCommand::StartLocalDaemon => match spawn_local_daemon() {

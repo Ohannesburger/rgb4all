@@ -315,6 +315,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "nav_fan") => "Fans & Cooling",
         (Lang::Tr, "nav_fan") => "Fan & Soğutma",
 
+        (Lang::En, "nav_ha") => "Home Assistant",
+        (Lang::Tr, "nav_ha") => "Home Assistant",
+
         (Lang::En, "refresh") => "Refresh",
         (Lang::Tr, "refresh") => "Yenile",
 

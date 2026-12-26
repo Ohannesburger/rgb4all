@@ -48,6 +48,7 @@ pub enum VectorIcon {
     Menu,
     Battery,
     Fan,
+    Home,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -411,6 +412,19 @@ pub fn paint_vector_icon(painter: &egui::Painter, center: Pos2, r: f32, icon: Ve
                 let tip = Pos2::new(center.x + r * 0.68 * ang.cos(), center.y + r * 0.68 * ang.sin());
                 painter.line_segment([center, tip], Stroke::new(2.0, col));
             }
+        }
+        VectorIcon::Home => {
+            let roof = vec![
+                Pos2::new(center.x - r * 0.9, center.y - r * 0.05),
+                Pos2::new(center.x, center.y - r * 0.85),
+                Pos2::new(center.x + r * 0.9, center.y - r * 0.05),
+            ];
+            painter.add(egui::Shape::line(roof, Stroke::new(1.5, col)));
+            let body = Rect::from_min_max(
+                Pos2::new(center.x - r * 0.62, center.y - r * 0.1),
+                Pos2::new(center.x + r * 0.62, center.y + r * 0.82),
+            );
+            painter.rect_stroke(body, CornerRadius::same(1), Stroke::new(1.4, col), StrokeKind::Inside);
         }
     }
 }

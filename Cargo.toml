@@ -14,12 +14,13 @@ members = [
     "crates/driver-steelseries",
     "crates/plugin-battery",
     "crates/plugin-fan",
+    "crates/plugin-ha",
     "crates/rgb-daemon",
     "crates/rgb-ui",
 ]
 
 [workspace.package]
-version = "0.7.3"
+version = "0.8.0-beta.1"
 edition = "2021"
 authors = ["Berkan Ozkan <berkanozkan@ymail.com>"]
 license = "GPL-2.0-or-later"

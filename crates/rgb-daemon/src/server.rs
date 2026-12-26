@@ -228,6 +228,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/fan/export", get(get_fan_export))
         .route("/api/plugins/fan/reset-auto", post(post_fan_reset_auto))
         .route("/api/plugins/fan/test", post(post_fan_test))
+        .route("/api/plugins/ha", get(get_ha_plugin))
+        .route("/api/plugins/ha/install", post(post_ha_install))
+        .route("/api/plugins/ha/uninstall", post(post_ha_uninstall))
+        .route("/api/plugins/ha/config", post(post_ha_config))
+        .route("/api/plugins/ha/refresh", post(post_ha_refresh))
+        .route("/api/plugins/ha/entity/control", post(post_ha_entity_control))
         .route("/ws", get(ws_handler))
         .merge(profile_mut)
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
@@ -740,6 +746,55 @@ async fn post_fan_test(
 
 async fn post_fan_reset_auto(State(st): State<AppState>) -> Json<FanDashboardSnapshot> {
     Json(st.plugins.reset_fan_auto())
+}
+
+#[derive(Deserialize)]
+struct HaControlReq {
+    entity_id: String,
+    domain: String,
+    turn_on: bool,
+    rgb_color: Option<[u8; 3]>,
+    brightness: Option<u8>,
+}
+
+async fn get_ha_plugin(State(st): State<AppState>) -> Json<plugin_ha::HaDashboardSnapshot> {
+    Json(st.plugins.ha_snapshot())
+}
+
+async fn post_ha_install(State(st): State<AppState>) -> Json<plugin_ha::HaDashboardSnapshot> {
+    Json(st.plugins.install_ha().await)
+}
+
+async fn post_ha_uninstall(State(st): State<AppState>) -> Json<plugin_ha::HaDashboardSnapshot> {
+    Json(st.plugins.uninstall_ha())
+}
+
+async fn post_ha_config(
+    State(st): State<AppState>,
+    Json(patch): Json<plugin_ha::HaPluginConfigPatch>,
+) -> Json<plugin_ha::HaDashboardSnapshot> {
+    Json(st.plugins.update_ha_config(patch).await)
+}
+
+async fn post_ha_refresh(State(st): State<AppState>) -> Json<plugin_ha::HaDashboardSnapshot> {
+    Json(st.plugins.refresh_ha_entities().await)
+}
+
+async fn post_ha_entity_control(
+    State(st): State<AppState>,
+    Json(req): Json<HaControlReq>,
+) -> Result<Json<plugin_ha::HaDashboardSnapshot>, StatusCode> {
+    st.plugins
+        .control_ha_entity(
+            &req.entity_id,
+            &req.domain,
+            req.turn_on,
+            req.rgb_color,
+            req.brightness,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::BAD_GATEWAY)
 }
 
 async fn handle_ws(mut socket: WebSocket, st: AppState) {
