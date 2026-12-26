@@ -45,6 +45,9 @@ pub enum VectorIcon {
     Sliders,
     Bolt,
     Folder,
+    Menu,
+    Battery,
+    Fan,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -374,6 +377,40 @@ pub fn paint_vector_icon(painter: &egui::Painter, center: Pos2, r: f32, icon: Ve
                 Pos2::new(left, bot),
             ];
             painter.add(egui::Shape::line(pts, Stroke::new(1.4, col)));
+        }
+        VectorIcon::Menu => {
+            for dy in [-0.55f32, 0.0, 0.55] {
+                let y = center.y + r * dy;
+                painter.line_segment(
+                    [Pos2::new(center.x - r * 0.85, y), Pos2::new(center.x + r * 0.85, y)],
+                    Stroke::new(1.6, col),
+                );
+            }
+        }
+        VectorIcon::Battery => {
+            let body = Rect::from_center_size(
+                Pos2::new(center.x - r * 0.08, center.y),
+                Vec2::new(r * 1.45, r * 0.95),
+            );
+            painter.rect_stroke(body, CornerRadius::same(2), Stroke::new(1.4, col), StrokeKind::Inside);
+            let nub = Rect::from_min_size(
+                Pos2::new(body.right(), center.y - r * 0.24),
+                Vec2::new(r * 0.22, r * 0.48),
+            );
+            painter.rect_filled(nub, CornerRadius::same(1), col);
+            let fill = Rect::from_min_size(
+                Pos2::new(body.left() + 2.2, body.top() + 2.2),
+                Vec2::new((body.width() - 4.4) * 0.65, body.height() - 4.4),
+            );
+            painter.rect_filled(fill, CornerRadius::same(1), col);
+        }
+        VectorIcon::Fan => {
+            painter.circle_stroke(center, r * 0.82, Stroke::new(1.2, col));
+            painter.circle_filled(center, r * 0.22, col);
+            for ang in [0.0f32, std::f32::consts::TAU / 3.0, 2.0 * std::f32::consts::TAU / 3.0] {
+                let tip = Pos2::new(center.x + r * 0.68 * ang.cos(), center.y + r * 0.68 * ang.sin());
+                painter.line_segment([center, tip], Stroke::new(2.0, col));
+            }
         }
     }
 }

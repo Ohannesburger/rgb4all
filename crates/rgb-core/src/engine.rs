@@ -2,8 +2,8 @@ use crate::ambience::{smooth_ambience_color, ScreenSampler};
 use crate::device::BoxedDevice;
 use crate::lhm::{poll_lhm, LhmSnapshot};
 use crate::types::{
-    AppConfig, DeviceSnapshot, DeviceState, Effect, HistoryEntry, PersistedState, ProcessRule,
-    Profile, RgbColor, UiMode,
+    AppConfig, DeviceInfo, DeviceSnapshot, DeviceState, Effect, HistoryEntry, PersistedState,
+    ProcessRule, Profile, RawBatteryInfo, RgbColor, UiMode,
 };
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -242,6 +242,16 @@ impl RgbEngine {
 
     pub fn process_rules(&self) -> Vec<ProcessRule> {
         lock_unpoisoned(&self.config).automation.process_rules.clone()
+    }
+
+    pub fn poll_device_batteries(&self) -> Vec<(DeviceInfo, RawBatteryInfo)> {
+        let mut devs = lock_unpoisoned(&self.devices);
+        devs.iter_mut()
+            .filter_map(|d| {
+                let info = d.device.info();
+                d.device.poll_battery().map(|bat| (info, bat))
+            })
+            .collect()
     }
 
     pub fn language(&self) -> Option<String> {

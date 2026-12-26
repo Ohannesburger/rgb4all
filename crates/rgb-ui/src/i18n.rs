@@ -306,8 +306,65 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "rgb4all'u temiz kaldırmak için kurulum klasöründeki uninstall.exe dosyasını çalıştırın veya Windows Ayarlar > Uygulamalar'dan kaldırın."
         }
 
-        (Lang::En, "nav_dashboard") => "Dashboard",
-        (Lang::Tr, "nav_dashboard") => "Genel Bakış",
+        (Lang::En, "nav_dashboard") => "RGB Dashboard",
+        (Lang::Tr, "nav_dashboard") => "RGB Dashboard",
+
+        (Lang::En, "nav_battery") => "Battery Dashboard",
+        (Lang::Tr, "nav_battery") => "Battery Dashboard",
+
+        (Lang::En, "nav_fan") => "Fan Control",
+        (Lang::Tr, "nav_fan") => "Fan Control",
+
+        (Lang::En, "plugin_needs_install") => "(Needs to be installed)",
+        (Lang::Tr, "plugin_needs_install") => "(Kurulum gerekli)",
+
+        (Lang::En, "plugin_installed") => "Installed",
+        (Lang::Tr, "plugin_installed") => "Kurulu",
+
+        (Lang::En, "plugin_not_installed") => "Not installed (0% background overhead)",
+        (Lang::Tr, "plugin_not_installed") => "Kurulu değil (%0 arka plan yükü)",
+
+        (Lang::En, "plugin_install_btn") => "Install Plugin",
+        (Lang::Tr, "plugin_install_btn") => "Eklentiyi Kur",
+
+        (Lang::En, "plugin_uninstall_btn") => "Uninstall",
+        (Lang::Tr, "plugin_uninstall_btn") => "Kaldır",
+
+        (Lang::En, "plugins_card_title") => "Add-on Plugins (Optional Modules)",
+        (Lang::Tr, "plugins_card_title") => "Ek Modüller / Eklentiler (İsteğe Bağlı)",
+
+        (Lang::En, "bat_title") => "Wireless Battery Dashboard",
+        (Lang::Tr, "bat_title") => "Kablosuz Pil Takip Paneli",
+
+        (Lang::En, "bat_desc") => "Battery Hub-inspired wireless peripheral monitor: live %, mV voltage, Smart Sleep state, 24h drain history & tray tooltip summary.",
+        (Lang::Tr, "bat_desc") => "Battery Hub esintili kablosuz çevre birimi takibi: canlı %, mV voltaj, akıllı uyku algılama, 24 saatlik tüketim grafiği ve tepsi özeti.",
+
+        (Lang::En, "bat_settings_title") => "Battery Hub Settings",
+        (Lang::Tr, "bat_settings_title") => "Battery Hub Ayarları",
+
+        (Lang::En, "bat_empty") => "No wireless peripherals detected yet. Click Refresh or wake your mouse/keyboard.",
+        (Lang::Tr, "bat_empty") => "Henüz kablosuz cihaz algılanmadı. Yenile'ye basın veya farenizi/klavyenizi uyandırın.",
+
+        (Lang::En, "fan_title") => "Fan & Pump Control",
+        (Lang::Tr, "fan_title") => "Fan ve Pompa Kontrolü",
+
+        (Lang::En, "fan_desc") => "FanControl-inspired thermal curve & mix engine: NVIDIA NVAPI, NZXT Kraken HID, and PawnIO Super I/O with BIOS/Auto fail-safe.",
+        (Lang::Tr, "fan_desc") => "FanControl esintili termal eğri ve mix motoru: NVIDIA NVAPI, NZXT Kraken HID ve BIOS/Auto korumalı PawnIO Super I/O.",
+
+        (Lang::En, "fan_settings_title") => "Fan Control Settings & Fail-Safe",
+        (Lang::Tr, "fan_settings_title") => "Fan Kontrol Ayarları ve Güvenlik",
+
+        (Lang::En, "fan_readonly_badge") => "Read-Only Monitoring (Safe)",
+        (Lang::Tr, "fan_readonly_badge") => "Salt Okunur İzleme (Güvenli)",
+
+        (Lang::En, "fan_active_badge") => "Active Fan Control",
+        (Lang::Tr, "fan_active_badge") => "Aktif Fan Kontrolü",
+
+        (Lang::En, "fan_reset_auto") => "Reset All to BIOS / Auto",
+        (Lang::Tr, "fan_reset_auto") => "Tümünü BIOS / Otomatiğe Döndür",
+
+        (Lang::En, "fan_import_btn") => "Import FanControl (.json)",
+        (Lang::Tr, "fan_import_btn") => "FanControl (.json) İçe Aktar",
 
         (Lang::En, "nav_devices") => "My Devices",
         (Lang::Tr, "nav_devices") => "Cihazlarım",
@@ -591,6 +648,11 @@ mod tests {
             "update_now",
             "tok_title",
             "nav_dashboard",
+            "nav_battery",
+            "nav_fan",
+            "plugin_needs_install",
+            "bat_title",
+            "fan_title",
             "nav_devices",
             "nav_profiles",
             "nav_automation",

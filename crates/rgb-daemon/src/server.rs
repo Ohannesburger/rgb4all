@@ -1,4 +1,7 @@
 use crate::automation::{detect_vendor_conflicts, AutomationManager};
+use crate::plugins::{PluginManager, PluginsSummary};
+use plugin_battery::{BatteryDashboardSnapshot, BatteryPluginConfigPatch};
+use plugin_fan::{FanDashboardSnapshot, FanPluginConfigPatch};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -34,6 +37,7 @@ pub struct AppState {
     pub config_path: PathBuf,
     pub discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync>,
     pub automation: Arc<AutomationManager>,
+    pub plugins: Arc<PluginManager>,
     pub lan_enabled: bool,
     pub api_token: Option<String>,
     pub no_tray: bool,
@@ -59,6 +63,7 @@ struct StatusResponse {
     preferred_ui: UiMode,
     lan_enabled: bool,
     auth_required: bool,
+    plugins: PluginsSummary,
 }
 
 #[derive(Deserialize)]
@@ -208,6 +213,18 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/profiles/:name/apply", post(post_apply_profile))
         .route("/api/update/check", get(get_update_check))
         .route("/api/update/apply", post(post_update_apply))
+        .route("/api/plugins/battery", get(get_battery_plugin))
+        .route("/api/plugins/battery/install", post(post_battery_install))
+        .route("/api/plugins/battery/uninstall", post(post_battery_uninstall))
+        .route("/api/plugins/battery/config", post(post_battery_config))
+        .route("/api/plugins/battery/refresh", post(post_battery_refresh))
+        .route("/api/plugins/fan", get(get_fan_plugin))
+        .route("/api/plugins/fan/install", post(post_fan_install))
+        .route("/api/plugins/fan/uninstall", post(post_fan_uninstall))
+        .route("/api/plugins/fan/config", post(post_fan_config))
+        .route("/api/plugins/fan/import-fancontrol", post(post_fan_import))
+        .route("/api/plugins/fan/export", get(get_fan_export))
+        .route("/api/plugins/fan/reset-auto", post(post_fan_reset_auto))
         .route("/ws", get(ws_handler))
         .merge(profile_mut)
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
@@ -323,6 +340,7 @@ fn build_status(st: &AppState) -> StatusResponse {
         preferred_ui: engine.preferred_ui(),
         lan_enabled: st.lan_enabled,
         auth_required: st.api_token.is_some(),
+        plugins: st.plugins.summary(),
     }
 }
 
@@ -577,6 +595,82 @@ async fn post_update_apply(
 
 async fn ws_handler(ws: WebSocketUpgrade, State(st): State<AppState>) -> impl IntoResponse {
     ws.on_upgrade(|socket| handle_ws(socket, st))
+}
+
+#[derive(Deserialize)]
+struct FanImportReq {
+    json: String,
+}
+
+async fn get_battery_plugin(State(st): State<AppState>) -> Json<BatteryDashboardSnapshot> {
+    Json(st.plugins.battery_snapshot())
+}
+
+async fn post_battery_install(State(st): State<AppState>) -> Json<BatteryDashboardSnapshot> {
+    Json(st.plugins.install_battery().await)
+}
+
+async fn post_battery_uninstall(State(st): State<AppState>) -> Json<BatteryDashboardSnapshot> {
+    Json(st.plugins.uninstall_battery())
+}
+
+async fn post_battery_config(
+    State(st): State<AppState>,
+    Json(patch): Json<BatteryPluginConfigPatch>,
+) -> Json<BatteryDashboardSnapshot> {
+    Json(st.plugins.update_battery_config(patch))
+}
+
+async fn post_battery_refresh(State(st): State<AppState>) -> Json<BatteryDashboardSnapshot> {
+    Json(st.plugins.refresh_battery().await)
+}
+
+async fn get_fan_plugin(State(st): State<AppState>) -> Json<FanDashboardSnapshot> {
+    Json(st.plugins.fan_snapshot())
+}
+
+async fn post_fan_install(State(st): State<AppState>) -> Json<FanDashboardSnapshot> {
+    Json(st.plugins.install_fan().await)
+}
+
+async fn post_fan_uninstall(State(st): State<AppState>) -> Json<FanDashboardSnapshot> {
+    Json(st.plugins.uninstall_fan())
+}
+
+async fn post_fan_config(
+    State(st): State<AppState>,
+    Json(patch): Json<FanPluginConfigPatch>,
+) -> Json<FanDashboardSnapshot> {
+    Json(st.plugins.update_fan_config(patch))
+}
+
+async fn post_fan_import(
+    State(st): State<AppState>,
+    Json(req): Json<FanImportReq>,
+) -> Result<Json<FanDashboardSnapshot>, StatusCode> {
+    st.plugins
+        .import_fancontrol(&req.json)
+        .map(Json)
+        .map_err(|_| StatusCode::BAD_REQUEST)
+}
+
+async fn get_fan_export(State(st): State<AppState>) -> impl IntoResponse {
+    let snap = st.plugins.fan_snapshot();
+    let payload = serde_json::to_string_pretty(&snap.config).unwrap_or_else(|_| "{}".into());
+    (
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"rgb4all-fan-config.json\"",
+            ),
+        ],
+        payload,
+    )
+}
+
+async fn post_fan_reset_auto(State(st): State<AppState>) -> Json<FanDashboardSnapshot> {
+    Json(st.plugins.reset_fan_auto())
 }
 
 async fn handle_ws(mut socket: WebSocket, st: AppState) {

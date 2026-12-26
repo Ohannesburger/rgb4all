@@ -1202,3 +1202,95 @@ setLang(currentLang, false);
 initRigPreview();
 refresh().then(checkForUpdates);
 connectWs();
+
+// v0.7.0 Plugin Views (Battery Dashboard & Fan Control)
+function syncPluginBadges(st) {
+  const p = st?.plugins;
+  if (!p) return;
+  if ($('tab-bat-badge')) $('tab-bat-badge').hidden = !!p.battery_installed;
+  if ($('tab-fan-badge')) $('tab-fan-badge').hidden = !!p.fan_installed;
+}
+
+async function renderWebBattery() {
+  const snap = await api('/api/plugins/battery');
+  const inst = !!snap?.config?.installed;
+  $('btn-web-bat-install').hidden = inst;
+  $('btn-web-bat-refresh').hidden = !inst;
+  $('btn-web-bat-uninstall').hidden = !inst;
+  const host = $('web-battery-content');
+  host.replaceChildren();
+  if (!inst) {
+    const p = document.createElement('p');
+    p.textContent = 'Battery Dashboard is not installed (0% overhead). Click Install Plugin to enable wireless battery tracking.';
+    host.appendChild(p);
+    return;
+  }
+  for (const d of snap.devices || []) {
+    const card = document.createElement('div');
+    card.className = 'plugin-card';
+    const title = document.createElement('strong');
+    title.textContent = d.name;
+    const val = document.createElement('div');
+    val.textContent = `${d.percent ?? '--'}% · ${d.state}${d.voltage_mv ? ` (${d.voltage_mv} mV)` : ''}`;
+    card.append(title, val);
+    host.appendChild(card);
+  }
+}
+
+async function renderWebFan() {
+  const snap = await api('/api/plugins/fan');
+  const inst = !!snap?.config?.installed;
+  $('btn-web-fan-install').hidden = inst;
+  $('btn-web-fan-toggle').hidden = !inst;
+  $('btn-web-fan-reset').hidden = !inst;
+  $('btn-web-fan-uninstall').hidden = !inst;
+  const host = $('web-fan-content');
+  host.replaceChildren();
+  if (!inst) {
+    const p = document.createElement('p');
+    p.textContent = 'Fan Control is not installed (0% overhead). Click Install Plugin to enable Read-Only thermal monitoring & curves.';
+    host.appendChild(p);
+    return;
+  }
+  $('btn-web-fan-toggle').textContent = snap.config.active_control ? 'Switch to Read-Only' : 'Enable Active Control';
+  for (const c of snap.control_cards || []) {
+    const card = document.createElement('div');
+    card.className = 'plugin-card';
+    const title = document.createElement('strong');
+    title.textContent = `${c.nickname} (${c.backend})`;
+    const val = document.createElement('div');
+    const pct = Math.round(c.measured_pct ?? c.target_pct ?? 0);
+    val.textContent = `${pct}%${c.rpm != null ? ` · ${Math.round(c.rpm)} RPM` : ''}`;
+    card.append(title, val);
+    host.appendChild(card);
+  }
+}
+
+function switchWebTab(tab) {
+  $('rgb-hero-grid').hidden = tab !== 'rgb';
+  $('battery-plugin-panel').hidden = tab !== 'battery';
+  $('fan-plugin-panel').hidden = tab !== 'fan';
+  if (tab === 'battery') renderWebBattery().catch(() => {});
+  if (tab === 'fan') renderWebFan().catch(() => {});
+}
+
+$('nav-tab-rgb')?.addEventListener('click', () => switchWebTab('rgb'));
+$('nav-tab-battery')?.addEventListener('click', () => switchWebTab('battery'));
+$('nav-tab-fan')?.addEventListener('click', () => switchWebTab('fan'));
+$('btn-web-bat-install')?.addEventListener('click', () => api('/api/plugins/battery/install', 'POST').then(() => { renderWebBattery(); refresh(); }));
+$('btn-web-bat-refresh')?.addEventListener('click', () => api('/api/plugins/battery/refresh', 'POST').then(renderWebBattery));
+$('btn-web-bat-uninstall')?.addEventListener('click', () => api('/api/plugins/battery/uninstall', 'POST').then(() => { renderWebBattery(); refresh(); }));
+$('btn-web-fan-install')?.addEventListener('click', () => api('/api/plugins/fan/install', 'POST').then(() => { renderWebFan(); refresh(); }));
+$('btn-web-fan-toggle')?.addEventListener('click', async () => {
+  const s = await api('/api/plugins/fan');
+  await api('/api/plugins/fan/config', 'POST', { active_control: !s?.config?.active_control });
+  renderWebFan();
+});
+$('btn-web-fan-reset')?.addEventListener('click', () => api('/api/plugins/fan/reset-auto', 'POST').then(renderWebFan));
+$('btn-web-fan-uninstall')?.addEventListener('click', () => api('/api/plugins/fan/uninstall', 'POST').then(() => { renderWebFan(); refresh(); }));
+const _origRender = typeof render === 'function' ? render : null;
+if (_origRender) {
+  window.addEventListener('load', () => {
+    setInterval(() => { if (stateCache) syncPluginBadges(stateCache); }, 1500);
+  });
+}

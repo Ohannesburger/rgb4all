@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rgb4all v0.6.3 — Unified Multi-Vendor RGB Controller</title>
+  <title>rgb4all v0.7.0 — Unified RGB, Battery &amp; Fan Controller</title>
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="stylesheet" href="/style.css" />
 </head>
@@ -18,7 +18,7 @@
         <div>
           <div class="title-row">
             <h1 class="gradient-text">rgb4all</h1>
-            <span class="ver-badge" id="ver-badge">v0.6.3</span>
+            <span class="ver-badge" id="ver-badge">v0.7.0</span>
             <span class="dot" id="ws-dot" title="Live WebSocket Sync"></span>
           </div>
           <span class="sub" id="subtitle">Unified Multi-Vendor Rust RGB Controller</span>
@@ -38,7 +38,38 @@
       </div>
     </header>
 
-    <div class="hero-grid">
+    <nav class="plugin-nav glass" aria-label="Views">
+      <button class="btn btn-sm btn-primary" id="nav-tab-rgb">RGB Dashboard</button>
+      <button class="btn btn-sm btn-ghost" id="nav-tab-battery">Battery Dashboard <span class="tab-warn" id="tab-bat-badge">(Needs to be installed)</span></button>
+      <button class="btn btn-sm btn-ghost" id="nav-tab-fan">Fan Control <span class="tab-warn" id="tab-fan-badge">(Needs to be installed)</span></button>
+    </nav>
+
+    <section class="panel glass" id="battery-plugin-panel" hidden>
+      <div class="panel-head-row">
+        <h2>Battery Dashboard</h2>
+        <div class="panel-tools">
+          <button class="btn btn-sm btn-primary" id="btn-web-bat-install">Install Plugin</button>
+          <button class="btn btn-sm btn-ghost" id="btn-web-bat-refresh" hidden>Refresh</button>
+          <button class="btn btn-sm btn-danger" id="btn-web-bat-uninstall" hidden>Uninstall</button>
+        </div>
+      </div>
+      <div id="web-battery-content" class="plugin-grid"></div>
+    </section>
+
+    <section class="panel glass" id="fan-plugin-panel" hidden>
+      <div class="panel-head-row">
+        <h2>Fan Control</h2>
+        <div class="panel-tools">
+          <button class="btn btn-sm btn-primary" id="btn-web-fan-install">Install Plugin</button>
+          <button class="btn btn-sm btn-ghost" id="btn-web-fan-toggle" hidden>Toggle Active Control</button>
+          <button class="btn btn-sm btn-danger" id="btn-web-fan-reset" hidden>Reset BIOS/Auto</button>
+          <button class="btn btn-sm btn-danger" id="btn-web-fan-uninstall" hidden>Uninstall</button>
+        </div>
+      </div>
+      <div id="web-fan-content" class="plugin-grid"></div>
+    </section>
+
+    <div class="hero-grid" id="rgb-hero-grid">
       <!-- Live Two.js + Ola Rig Preview -->
       <section class="panel glass rig-panel">
         <div class="panel-head-row">
@@ -228,11 +259,11 @@
         <img src="/logo-full.png" alt="rgb4all" class="sig-logo" />
         <div class="sig-text">
           <div class="sig-title-row">
-            <strong>rgb4all <span id="footer-ver">v0.6.3</span></strong>
+            <strong>rgb4all <span id="footer-ver">v0.7.0</span></strong>
             <a id="update-pill" class="update-pill" href="https://github.com/Ohannesburger/rgb4all/releases" target="_blank" rel="noopener noreferrer" hidden>New update available</a>
             <button id="btn-update-now" class="btn btn-sm btn-primary update-now-btn" hidden>Update Now</button>
           </div>
-          <div class="sig-sub" id="sig-roadmap">Open-source multi-vendor Rust RGB controller · v0.6.3 Unified Exe</div>
+          <div class="sig-sub" id="sig-roadmap">Open-source multi-vendor Rust RGB, Battery &amp; Fan controller · v0.7.0</div>
         </div>
       </div>
       <div class="sig-right">

@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.7.0] - 2026-12-26
+
+### Modular Plugin Architecture: Battery Dashboard & Fan Control + 60Hz Smoothness
+- **Hamburger Navigation & Optional Add-on Plugins (`rgb-ui`, `web/`):** Renamed `Dashboard` to **RGB Dashboard**, added a collapsible hamburger menu (`☰`), and placed **Battery Dashboard** and **Fan Control** directly beneath it with a `(Needs to be installed)` badge that disappears once installed. Uninstalled plugins consume **0% CPU / 0% RAM** and spawn zero background threads.
+- **Battery Dashboard Plugin (`crates/plugin-battery`):** Battery Hub-inspired wireless peripheral monitor supporting Logitech HID++ (`0x1004` Unified Battery, `0x1000` Battery Status, `0x1001` Battery Voltage with piecewise Li-Po % curve) and Razer wireless battery status, with Smart Sleep Detection, 24h drain sparkline, `%/hr` drain rate, estimated remaining hours, and optional tray tooltip summary.
+- **Fan Control Plugin (`crates/plugin-fan`):** FanControl-inspired thermal curve & mix engine (`Graph` & `Mix Max/Avg/Min`, asymmetric Hysteresis, `Step Up/Down`, `Start/Stop %`, `Zero-RPM Override`) across **NVIDIA NVAPI**, **NZXT Kraken USB HID**, **PawnIO Super I/O & Intel MSR**, and **LHM Bridge**, plus native **FanControl `.json` importer**. Starts in safe **Read-Only** mode and automatically restores **BIOS/Auto** on exit, Windows sleep (`PBT_APMSUSPEND`), shutdown (`WM_ENDSESSION`), or >5s sensor loss.
+- **60Hz Transition Pacing, Speed Slider & Dynamic Lighting Guard:** Upgraded engine loop to steady 60Hz (`tokio::time::interval`), reduced Logitech G915/mouse rapid-frame drop from `200ms`/`120ms` to `15ms`, added a **Speed** slider (`0.20x–3.00x`) under Brightness, and added Windows 11 Dynamic Lighting conflict detection/disabling.
+
 ## [v0.6.3] - 2026-12-26
 
 ### Security Hardening & Supply-Chain Update

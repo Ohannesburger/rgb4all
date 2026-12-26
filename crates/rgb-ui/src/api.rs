@@ -4,6 +4,15 @@ use crate::installer::{
     stop_conflicting_vendor_apps, InstallPlan, InstallReport, SetupStatus, UninstallPlan,
 };
 use anyhow::{bail, Context, Result};
+pub use plugin_battery::{
+    BatteryChargeState, BatteryDashboardSnapshot, BatteryDeviceCard, BatteryPluginConfig,
+    BatteryPluginConfigPatch,
+};
+pub use plugin_fan::{
+    ControlCardSnap, CurveSnap, CustomSensorConfig, FanControlCardConfig, FanCurveConfig,
+    FanDashboardSnapshot, FanPluginConfig, FanPluginConfigPatch, FanSensorSnap,
+    HardwareBackendStatus, HysteresisConfig, MixFunction, TempSensorSnap,
+};
 use rgb_core::{
     DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule, Profile, RgbColor,
     UiMode,
@@ -55,6 +64,22 @@ pub struct StatusResponse {
     pub lan_enabled: bool,
     #[serde(default)]
     pub auth_required: bool,
+    #[serde(default)]
+    pub plugins: PluginsSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PluginsSummary {
+    #[serde(default)]
+    pub battery_installed: bool,
+    #[serde(default)]
+    pub battery_enabled: bool,
+    #[serde(default)]
+    pub fan_installed: bool,
+    #[serde(default)]
+    pub fan_enabled: bool,
+    #[serde(default)]
+    pub fan_active_control: bool,
 }
 
 fn default_true() -> bool {
@@ -294,6 +319,17 @@ pub enum ApiCommand {
     SetStartupTask { target_dir: PathBuf, enable: bool },
     StopVendorConflicts(PathBuf),
     BrowseFolder(String),
+    FetchBattery,
+    InstallBattery,
+    UninstallBattery,
+    UpdateBatteryConfig(BatteryPluginConfigPatch),
+    RefreshBattery,
+    FetchFan,
+    InstallFan,
+    UninstallFan,
+    UpdateFanConfig(FanPluginConfigPatch),
+    ImportFanControl(String),
+    ResetFanAuto,
 }
 
 #[derive(Debug, Clone)]
@@ -318,6 +354,8 @@ pub enum ApiEvent {
     },
     SetupOperationError(String),
     FolderSelected(PathBuf),
+    BatterySnapshot(BatteryDashboardSnapshot),
+    FanSnapshot(FanDashboardSnapshot),
 }
 
 pub struct ApiWorker {
@@ -435,6 +473,122 @@ impl ApiWorker {
                                 let _ = evt_tx.send(ApiEvent::UpdateError(e.to_string()));
                             }
                         },
+                        ApiCommand::FetchBattery => {
+                            if let Ok(snap) = client.get_plugin_json::<BatteryDashboardSnapshot>("/api/plugins/battery") {
+                                let _ = evt_tx.send(ApiEvent::BatterySnapshot(snap));
+                            }
+                        }
+                        ApiCommand::InstallBattery => {
+                            match client.post_plugin_empty::<BatteryDashboardSnapshot>("/api/plugins/battery/install") {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::BatterySnapshot(snap));
+                                    if let Ok(st) = client.get_status() {
+                                        let _ = evt_tx.send(ApiEvent::Status(st));
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::UninstallBattery => {
+                            match client.post_plugin_empty::<BatteryDashboardSnapshot>("/api/plugins/battery/uninstall") {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::BatterySnapshot(snap));
+                                    if let Ok(st) = client.get_status() {
+                                        let _ = evt_tx.send(ApiEvent::Status(st));
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::UpdateBatteryConfig(patch) => {
+                            match client.post_plugin_json::<_, BatteryDashboardSnapshot>("/api/plugins/battery/config", &patch) {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::BatterySnapshot(snap));
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::RefreshBattery => {
+                            match client.post_plugin_empty::<BatteryDashboardSnapshot>("/api/plugins/battery/refresh") {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::BatterySnapshot(snap));
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::FetchFan => {
+                            if let Ok(snap) = client.get_plugin_json::<FanDashboardSnapshot>("/api/plugins/fan") {
+                                let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                            }
+                        }
+                        ApiCommand::InstallFan => {
+                            match client.post_plugin_empty::<FanDashboardSnapshot>("/api/plugins/fan/install") {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                                    if let Ok(st) = client.get_status() {
+                                        let _ = evt_tx.send(ApiEvent::Status(st));
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::UninstallFan => {
+                            match client.post_plugin_empty::<FanDashboardSnapshot>("/api/plugins/fan/uninstall") {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                                    if let Ok(st) = client.get_status() {
+                                        let _ = evt_tx.send(ApiEvent::Status(st));
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::UpdateFanConfig(patch) => {
+                            match client.post_plugin_json::<_, FanDashboardSnapshot>("/api/plugins/fan/config", &patch) {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::ImportFanControl(json) => {
+                            let body = serde_json::json!({ "json": json });
+                            match client.post_plugin_json::<_, FanDashboardSnapshot>("/api/plugins/fan/import-fancontrol", &body) {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                                    if let Ok(st) = client.get_status() {
+                                        let _ = evt_tx.send(ApiEvent::Status(st));
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::ResetFanAuto => {
+                            match client.post_plugin_empty::<FanDashboardSnapshot>("/api/plugins/fan/reset-auto") {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
                         ApiCommand::StartLocalDaemon => match spawn_local_daemon() {
                             Ok(()) => {
                                 let _ = evt_tx.send(ApiEvent::DaemonStarted);
@@ -704,6 +858,33 @@ impl DaemonHttp {
             bail!(body.error.unwrap_or_else(|| format!("HTTP {status}")));
         }
         Ok(body.updated_to)
+    }
+
+    fn get_plugin_json<R: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<R> {
+        let url = format!("{}{}", self.base_url, path);
+        let resp = self.apply_auth(self.short.get(&url)).send()?;
+        if !resp.status().is_success() {
+            bail!("HTTP {}", resp.status());
+        }
+        Ok(resp.json::<R>()?)
+    }
+
+    fn post_plugin_empty<R: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<R> {
+        let url = format!("{}{}", self.base_url, path);
+        let resp = self.apply_auth(self.long.post(&url)).send()?;
+        if !resp.status().is_success() {
+            bail!("HTTP {}", resp.status());
+        }
+        Ok(resp.json::<R>()?)
+    }
+
+    fn post_plugin_json<T: Serialize, R: for<'de> Deserialize<'de>>(&self, path: &str, body: &T) -> Result<R> {
+        let url = format!("{}{}", self.base_url, path);
+        let resp = self.apply_auth(self.short.post(&url).json(body)).send()?;
+        if !resp.status().is_success() {
+            bail!("HTTP {}", resp.status());
+        }
+        Ok(resp.json::<R>()?)
     }
 }
 

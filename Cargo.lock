@@ -664,7 +664,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "driver-amd"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -674,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "driver-colorful"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "driver-corsair"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "driver-logitech"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -705,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "driver-msi"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -715,7 +715,7 @@ dependencies = [
 
 [[package]]
 name = "driver-nzxt"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -725,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "driver-razer"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -735,7 +735,7 @@ dependencies = [
 
 [[package]]
 name = "driver-steelseries"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "rgb-core",
@@ -2810,6 +2810,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plugin-battery"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "driver-logitech",
+ "rgb-core",
+ "rgb-hid",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "plugin-fan"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "libloading 0.8.9",
+ "reqwest",
+ "rgb-hid",
+ "serde",
+ "serde_json",
+ "tracing",
+ "windows-sys 0.59.0",
+ "zip",
+]
+
+[[package]]
 name = "png"
 version = "0.17.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3136,7 +3164,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-core"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -3151,7 +3179,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-hid"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -3160,7 +3188,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-smbus"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "libloading 0.8.9",
@@ -3169,11 +3197,13 @@ dependencies = [
 
 [[package]]
 name = "rgb-ui"
-version = "0.6.3"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "eframe",
  "image",
+ "plugin-battery",
+ "plugin-fan",
  "reqwest",
  "rgb-core",
  "serde",
@@ -3184,7 +3214,7 @@ dependencies = [
 
 [[package]]
 name = "rgb4all"
-version = "0.6.4"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3196,6 +3226,8 @@ dependencies = [
  "driver-nzxt",
  "driver-razer",
  "driver-steelseries",
+ "plugin-battery",
+ "plugin-fan",
  "reqwest",
  "rgb-core",
  "rgb-hid",

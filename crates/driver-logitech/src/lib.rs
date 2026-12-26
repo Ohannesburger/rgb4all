@@ -1,5 +1,5 @@
 use anyhow::{bail, Result};
-use rgb_core::{DeviceBrand, DeviceInfo, DeviceKind, Effect, RgbColor, RgbDevice, ZoneInfo};
+use rgb_core::{DeviceBrand, DeviceInfo, DeviceKind, Effect, RawBatteryInfo, RgbColor, RgbDevice, ZoneInfo};
 use rgb_hid::{HidDevice, HidDeviceInfo};
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -17,6 +17,9 @@ const HIDPP_LONG_LEN: usize = 20;
 const HIDPP_TIMEOUT_MS: u32 = 450;
 
 const FEAT_DEVICE_NAME: u16 = 0x0005;
+const FEAT_BATTERY_STATUS: u16 = 0x1000;
+const FEAT_BATTERY_VOLTAGE: u16 = 0x1001;
+const FEAT_UNIFIED_BATTERY: u16 = 0x1004;
 const FEAT_WIRELESS_STATUS: u16 = 0x1D4B;
 const FEAT_G915_4522: u16 = 0x4522;
 const FEAT_BRIGHTNESS_CONTROL: u16 = 0x8040;
@@ -37,6 +40,8 @@ pub struct LogitechDevice {
     feat_8100_idx: Option<u8>,
     rgb_feature_idx: Option<u8>,
     rgb_feature_id: u16,
+    battery_feat: Option<(u16, u8)>,
+    battery_probed: bool,
     features_probed: bool,
     host_initialized: bool,
     last_ok: Option<Instant>,
@@ -570,6 +575,182 @@ impl RgbDevice for LogitechDevice {
             }
         }
     }
+
+    fn poll_battery(&mut self) -> Option<RawBatteryInfo> {
+        let wired = self.dev_idx == 0xFF;
+        if !wired && !self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(25)) {
+            if self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err() {
+                return Some(RawBatteryInfo {
+                    sleeping: true,
+                    wired: false,
+                    ..Default::default()
+                });
+            }
+        }
+        if !self.battery_probed {
+            self.battery_probed = true;
+            for feat in [FEAT_UNIFIED_BATTERY, FEAT_BATTERY_STATUS, FEAT_BATTERY_VOLTAGE] {
+                if let Ok(Some(idx)) = self.query_feature_index(feat, 200) {
+                    self.battery_feat = Some((feat, idx));
+                    break;
+                }
+            }
+        }
+        let (feat_id, feat_idx) = self.battery_feat?;
+        let func = if feat_id == FEAT_UNIFIED_BATTERY { 0x10 } else { 0x00 };
+        let Ok(resp) = self.hidpp_tx_timeout(feat_idx, func, &[], 220) else {
+            return Some(RawBatteryInfo {
+                sleeping: !wired,
+                wired,
+                ..Default::default()
+            });
+        };
+        Some(decode_battery_response(feat_id, &resp, wired))
+    }
+}
+
+/// Converts a single-cell Li-Po voltage (mV) into an approximate percentage (0..=100).
+pub fn lipo_mv_to_percent(mv: u16) -> u8 {
+    const CURVE: [(u16, u8); 11] = [
+        (3500, 0),
+        (3680, 10),
+        (3740, 20),
+        (3770, 30),
+        (3790, 40),
+        (3820, 50),
+        (3870, 60),
+        (3920, 70),
+        (3980, 80),
+        (4060, 90),
+        (4180, 100),
+    ];
+    if mv <= CURVE[0].0 {
+        return 0;
+    }
+    if mv >= CURVE[CURVE.len() - 1].0 {
+        return 100;
+    }
+    for w in CURVE.windows(2) {
+        let (v0, p0) = w[0];
+        let (v1, p1) = w[1];
+        if mv >= v0 && mv <= v1 {
+            let num = (mv - v0) as u32 * (p1 - p0) as u32;
+            let den = (v1 - v0) as u32;
+            return p0 + ((num + den / 2) / den) as u8;
+        }
+    }
+    100
+}
+
+pub fn decode_battery_response(feat_id: u16, resp: &[u8; HIDPP_LONG_LEN], wired: bool) -> RawBatteryInfo {
+    match feat_id {
+        FEAT_UNIFIED_BATTERY => {
+            let pct = resp[4].min(100);
+            let status = resp[6];
+            let charging = matches!(status, 1 | 2 | 4);
+            let full = status == 3;
+            RawBatteryInfo {
+                percent: Some(pct),
+                voltage_mv: None,
+                charging,
+                full,
+                wired,
+                sleeping: false,
+            }
+        }
+        FEAT_BATTERY_STATUS => {
+            let pct = resp[4].min(100);
+            let status = resp[6];
+            let charging = status == 1;
+            let full = status == 2;
+            RawBatteryInfo {
+                percent: Some(pct),
+                voltage_mv: None,
+                charging,
+                full,
+                wired,
+                sleeping: false,
+            }
+        }
+        FEAT_BATTERY_VOLTAGE => {
+            let mv = u16::from_be_bytes([resp[4], resp[5]]);
+            let flags = resp[6];
+            let ext = (flags & 0x80) != 0;
+            let code = flags & 0x07;
+            let charging = ext && code == 0;
+            let full = ext && code == 1;
+            RawBatteryInfo {
+                percent: Some(lipo_mv_to_percent(mv)),
+                voltage_mv: Some(mv),
+                charging,
+                full,
+                wired,
+                sleeping: false,
+            }
+        }
+        _ => RawBatteryInfo::default(),
+    }
+}
+
+/// Non-intrusive standalone HID++ battery probe for non-RGB wireless Logitech devices
+/// (e.g. G Pro X Superlight, MX Master, Bolt/Unifying receivers).
+pub fn probe_hidpp_battery_standalone(
+    info: &HidDeviceInfo,
+    dev_idx: u8,
+) -> Option<(String, DeviceKind, RawBatteryInfo)> {
+    if info.vid != LOGITECH_VID
+        || info.usage_page != HIDPP_USAGE_PAGE
+        || info.output_report_len != HIDPP_LONG_LEN as u16
+    {
+        return None;
+    }
+    let hid = HidDevice::open(info.clone()).ok()?;
+    let wired = dev_idx == 0xFF;
+    let mut probe = LogitechDevice {
+        id: format!("logitech-bat-{:04x}-{:02x}", info.pid, dev_idx),
+        info: DeviceInfo {
+            id: String::new(),
+            name: String::new(),
+            brand: DeviceBrand::Logitech,
+            kind: DeviceKind::Other,
+            zones: Vec::new(),
+            connected: true,
+            note: None,
+        },
+        is_g915: false,
+        hid,
+        dev_idx,
+        sw_seq: 0x08,
+        feat_1d4b_idx: None,
+        feat_4522_idx: None,
+        feat_8040_idx: None,
+        feat_8100_idx: None,
+        rgb_feature_idx: None,
+        rgb_feature_id: FEAT_RGB_EFFECTS,
+        battery_feat: None,
+        battery_probed: false,
+        features_probed: false,
+        host_initialized: false,
+        last_ok: None,
+        last_wake_fail: None,
+        last_tx: None,
+        last_idle_poll: Instant::now(),
+        tx_err_count: 0,
+        last_offloaded: None,
+    };
+    if !wired && probe.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err() {
+        return None;
+    }
+    let bat = probe.poll_battery()?;
+    if bat.sleeping && bat.percent.is_none() {
+        return None;
+    }
+    let name = probe
+        .query_device_name()
+        .or_else(|| info.product_string.clone())
+        .unwrap_or_else(|| format!("Logitech Device ({:04X})", info.pid));
+    let kind = guess_generic_logitech_kind(info.pid, Some(&name));
+    Some((name, kind, bat))
 }
 
 fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
@@ -739,6 +920,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     feat_8100_idx: None,
                     rgb_feature_idx: None,
                     rgb_feature_id: FEAT_RGB_EFFECTS,
+                    battery_feat: None,
+                    battery_probed: false,
                     features_probed: false,
                     host_initialized: false,
                     last_ok: None,
@@ -861,5 +1044,29 @@ mod tests {
         // HID++ 0x1D4B status: 0x01 = reconnection, 0x00 = sleep/disconnect
         assert!(is_wireless_wakeup_packet(&[0x11, 0x01, 0x0B, 0x00, 0x01, 0x00, 0x00], 0x01, Some(0x0B), true));
         assert!(!is_wireless_wakeup_packet(&[0x11, 0x01, 0x0B, 0x00, 0x00, 0x00, 0x00], 0x01, Some(0x0B), true));
+    }
+
+    #[test]
+    fn lipo_curve_and_battery_decoding() {
+        assert_eq!(lipo_mv_to_percent(3400), 0);
+        assert_eq!(lipo_mv_to_percent(3820), 50);
+        assert_eq!(lipo_mv_to_percent(4200), 100);
+
+        let mut resp = [0u8; HIDPP_LONG_LEN];
+        resp[4] = 0x0F;
+        resp[5] = 0x74; // 3956 mV (~76%)
+        resp[6] = 0x80; // external power + charging (code 0)
+        let b = decode_battery_response(FEAT_BATTERY_VOLTAGE, &resp, false);
+        assert_eq!(b.voltage_mv, Some(3956));
+        assert!(b.charging);
+        assert!(!b.full);
+        assert!(b.percent.unwrap() >= 70 && b.percent.unwrap() <= 80);
+
+        let mut u = [0u8; HIDPP_LONG_LEN];
+        u[4] = 88;
+        u[6] = 0; // discharging
+        let ub = decode_battery_response(FEAT_UNIFIED_BATTERY, &u, false);
+        assert_eq!(ub.percent, Some(88));
+        assert!(!ub.charging);
     }
 }

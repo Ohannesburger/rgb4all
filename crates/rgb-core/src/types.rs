@@ -200,6 +200,16 @@ pub struct DeviceInfo {
     pub note: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct RawBatteryInfo {
+    pub percent: Option<u8>,
+    pub voltage_mv: Option<u16>,
+    pub charging: bool,
+    pub full: bool,
+    pub wired: bool,
+    pub sleeping: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceState {
     pub enabled: bool,

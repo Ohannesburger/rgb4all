@@ -1,7 +1,7 @@
 use crate::api::{
     build_effect, build_effect_with_speed, normalize_base_url, open_external_url, ApiCommand,
-    ApiEvent, ApiWorker,
-    AutomationPatch, EffectKind, StatusResponse, UiSettings, UpdateCheckResult,
+    ApiEvent, ApiWorker, AutomationPatch, BatteryDashboardSnapshot, EffectKind,
+    FanDashboardSnapshot, StatusResponse, UiSettings, UpdateCheckResult,
 };
 use crate::i18n::{detect_default_lang, localize_history_kind, localize_profile_name, tr, Lang};
 use crate::installer::{
@@ -57,6 +57,8 @@ pub enum LaunchMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NavTab {
     Dashboard,
+    Battery,
+    Fan,
     Devices,
     Profiles,
     Automation,
@@ -87,12 +89,12 @@ struct DeviceEditDraft {
 
 pub struct RgbUiApp {
     settings: UiSettings,
-    lang: Lang,
+    pub(crate) lang: Lang,
     lang_synced_from_server: bool,
 
-    worker: ApiWorker,
-    status: Option<StatusResponse>,
-    daemon_online: bool,
+    pub(crate) worker: ApiWorker,
+    pub(crate) status: Option<StatusResponse>,
+    pub(crate) daemon_online: bool,
     last_error: Option<String>,
     last_poll: Instant,
     start_ts: Instant,
@@ -114,6 +116,7 @@ pub struct RgbUiApp {
 
     // Navigation & All Done view
     active_tab: NavTab,
+    sidebar_collapsed: bool,
     show_all_done: bool,
     done_version: String,
     done_show_details: bool,
@@ -155,11 +158,15 @@ pub struct RgbUiApp {
     highlighted_kind: Option<DeviceKind>,
     device_drafts: HashMap<String, DeviceEditDraft>,
 
-    // Updater
+    // Updater & Add-on Plugins
     update_info: Option<UpdateCheckResult>,
     update_checking: bool,
     update_applying: bool,
     update_status_msg: Option<String>,
+    pub(crate) battery_snap: Option<BatteryDashboardSnapshot>,
+    pub(crate) fan_snap: Option<FanDashboardSnapshot>,
+    pub(crate) show_fan_import_modal: bool,
+    pub(crate) fan_import_buf: String,
 }
 
 impl RgbUiApp {
@@ -215,6 +222,7 @@ impl RgbUiApp {
             last_right_col_height: 440.0,
             show_token_modal: false,
             active_tab: if open_setup_tab { NavTab::System } else { NavTab::Dashboard },
+            sidebar_collapsed: false,
             show_all_done,
             done_version,
             done_show_details: false,
@@ -249,6 +257,10 @@ impl RgbUiApp {
             update_checking: true,
             update_applying: false,
             update_status_msg: None,
+            battery_snap: None,
+            fan_snap: None,
+            show_fan_import_modal: false,
+            fan_import_buf: String::new(),
         }
     }
 
@@ -369,6 +381,12 @@ impl RgbUiApp {
                     self.setup_dir_input = dir.display().to_string();
                     self.setup_plan.target_dir = dir.clone();
                     self.worker.send(ApiCommand::ProbeSetup(dir));
+                }
+                ApiEvent::BatterySnapshot(snap) => {
+                    self.battery_snap = Some(snap);
+                }
+                ApiEvent::FanSnapshot(snap) => {
+                    self.fan_snap = Some(snap);
                 }
             }
         }
@@ -2483,25 +2501,52 @@ impl RgbUiApp {
                 ui.separator();
                 ui.add_space(8.0);
 
-                let tabs = [
-                    (NavTab::Dashboard, VectorIcon::Dashboard, tr(lang, "nav_dashboard"), None),
+                let bat_installed = self
+                    .battery_snap
+                    .as_ref()
+                    .map(|b| b.config.installed)
+                    .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.battery_installed));
+                let fan_installed = self
+                    .fan_snap
+                    .as_ref()
+                    .map(|f| f.config.installed)
+                    .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.fan_installed));
+
+                let tabs: [(NavTab, VectorIcon, &str, Option<&str>, Option<String>); 7] = [
+                    (NavTab::Dashboard, VectorIcon::Dashboard, tr(lang, "nav_dashboard"), None, None),
+                    (
+                        NavTab::Battery,
+                        VectorIcon::Battery,
+                        tr(lang, "nav_battery"),
+                        if !bat_installed { Some(tr(lang, "plugin_needs_install")) } else { None },
+                        None,
+                    ),
+                    (
+                        NavTab::Fan,
+                        VectorIcon::Fan,
+                        tr(lang, "nav_fan"),
+                        if !fan_installed { Some(tr(lang, "plugin_needs_install")) } else { None },
+                        None,
+                    ),
                     (
                         NavTab::Devices,
                         VectorIcon::Devices,
                         tr(lang, "nav_devices"),
+                        None,
                         if dev_count > 0 { Some(format!("{dev_count}")) } else { None },
                     ),
-                    (NavTab::Profiles, VectorIcon::Sliders, tr(lang, "nav_profiles"), None),
-                    (NavTab::Automation, VectorIcon::Bolt, tr(lang, "nav_automation"), None),
+                    (NavTab::Profiles, VectorIcon::Sliders, tr(lang, "nav_profiles"), None, None),
+                    (NavTab::Automation, VectorIcon::Bolt, tr(lang, "nav_automation"), None, None),
                     (
                         NavTab::System,
                         VectorIcon::Gear,
                         tr(lang, "nav_system"),
+                        None,
                         if has_update { Some("!".to_string()) } else { None },
                     ),
                 ];
 
-                for (tab, icon, label, badge) in tabs {
+                for (tab, icon, label, sub_warn, badge) in tabs {
                     let active = self.active_tab == tab;
                     let bg = if active {
                         Color32::from_rgba_unmultiplied(0, 180, 255, 38)
@@ -2514,8 +2559,9 @@ impl RgbUiApp {
                         Color32::TRANSPARENT
                     };
                     let fg = if active { CYAN_SOFT } else { TEXT_PRIMARY };
+                    let row_h = if sub_warn.is_some() { 44.0 } else { 34.0 };
                     let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+                        ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::click());
                     let bg_draw = if !active && resp.hovered() {
                         Color32::from_rgba_unmultiplied(148, 163, 184, 24)
                     } else {
@@ -2535,13 +2581,30 @@ impl RgbUiApp {
                         icon,
                         if active { CYAN } else { TEXT_MUTED },
                     );
-                    ui.painter().text(
-                        egui::Pos2::new(rect.left() + 34.0, rect.center().y),
-                        egui::Align2::LEFT_CENTER,
-                        label,
-                        egui::FontId::proportional(12.5),
-                        fg,
-                    );
+                    if let Some(warn_sub) = sub_warn {
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 34.0, rect.top() + 14.0),
+                            egui::Align2::LEFT_CENTER,
+                            label,
+                            egui::FontId::proportional(12.5),
+                            fg,
+                        );
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 34.0, rect.top() + 30.0),
+                            egui::Align2::LEFT_CENTER,
+                            warn_sub,
+                            egui::FontId::proportional(10.0),
+                            WARN_SOFT,
+                        );
+                    } else {
+                        ui.painter().text(
+                            egui::Pos2::new(rect.left() + 34.0, rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            label,
+                            egui::FontId::proportional(12.5),
+                            fg,
+                        );
+                    }
                     if let Some(btxt) = badge {
                         let bcol = if btxt == "!" { WARN_SOFT } else { CYAN_SOFT };
                         let bpos = egui::Pos2::new(rect.right() - 18.0, rect.center().y);
@@ -2560,8 +2623,14 @@ impl RgbUiApp {
                     }
                     if resp.clicked() {
                         self.active_tab = tab;
-                        if tab == NavTab::System {
+                        if tab == NavTab::Battery {
+                            self.worker.send(ApiCommand::FetchBattery);
+                        } else if tab == NavTab::Fan {
+                            self.worker.send(ApiCommand::FetchFan);
+                        } else if tab == NavTab::System {
                             self.worker.send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
+                            self.worker.send(ApiCommand::FetchBattery);
+                            self.worker.send(ApiCommand::FetchFan);
                         }
                     }
                     ui.add_space(4.0);
@@ -2603,14 +2672,37 @@ impl RgbUiApp {
 
     fn draw_compact_nav(&mut self, ui: &mut Ui) {
         let lang = self.lang;
+        let bat_installed = self
+            .battery_snap
+            .as_ref()
+            .map(|b| b.config.installed)
+            .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.battery_installed));
+        let fan_installed = self
+            .fan_snap
+            .as_ref()
+            .map(|f| f.config.installed)
+            .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.fan_installed));
+        let bat_lbl = if bat_installed {
+            tr(lang, "nav_battery").to_string()
+        } else {
+            format!("{} {}", tr(lang, "nav_battery"), tr(lang, "plugin_needs_install"))
+        };
+        let fan_lbl = if fan_installed {
+            tr(lang, "nav_fan").to_string()
+        } else {
+            format!("{} {}", tr(lang, "nav_fan"), tr(lang, "plugin_needs_install"))
+        };
+
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
             for (tab, label) in [
-                (NavTab::Dashboard, tr(lang, "nav_dashboard")),
-                (NavTab::Devices, tr(lang, "nav_devices")),
-                (NavTab::Profiles, tr(lang, "nav_profiles")),
-                (NavTab::Automation, tr(lang, "nav_automation")),
-                (NavTab::System, tr(lang, "nav_system")),
+                (NavTab::Dashboard, tr(lang, "nav_dashboard").to_string()),
+                (NavTab::Battery, bat_lbl),
+                (NavTab::Fan, fan_lbl),
+                (NavTab::Devices, tr(lang, "nav_devices").to_string()),
+                (NavTab::Profiles, tr(lang, "nav_profiles").to_string()),
+                (NavTab::Automation, tr(lang, "nav_automation").to_string()),
+                (NavTab::System, tr(lang, "nav_system").to_string()),
             ] {
                 let active = self.active_tab == tab;
                 let btn = egui::Button::new(
@@ -2624,9 +2716,15 @@ impl RgbUiApp {
                 .corner_radius(CornerRadius::same(255));
                 if ui.add(btn).clicked() {
                     self.active_tab = tab;
-                    if tab == NavTab::System {
+                    if tab == NavTab::Battery {
+                        self.worker.send(ApiCommand::FetchBattery);
+                    } else if tab == NavTab::Fan {
+                        self.worker.send(ApiCommand::FetchFan);
+                    } else if tab == NavTab::System {
                         self.worker
                             .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
+                        self.worker.send(ApiCommand::FetchBattery);
+                        self.worker.send(ApiCommand::FetchFan);
                     }
                 }
             }
@@ -3067,10 +3165,118 @@ impl RgbUiApp {
                     .color(TEXT_MUTED),
             );
         });
+
+        // 4. Add-on Plugins Card (Battery Dashboard & Fan Control)
+        let bat_installed = self
+            .battery_snap
+            .as_ref()
+            .map(|b| b.config.installed)
+            .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.battery_installed));
+        let fan_installed = self
+            .fan_snap
+            .as_ref()
+            .map(|f| f.config.installed)
+            .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.fan_installed));
+
+        glass_frame().show(ui, |ui| {
+            let w = ui.available_width();
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            ui.label(
+                RichText::new(tr(lang, "plugins_card_title"))
+                    .size(13.5)
+                    .strong()
+                    .color(CYAN_SOFT),
+            );
+            ui.add_space(6.0);
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(10.0, 6.0);
+                ui.label(RichText::new(tr(lang, "nav_battery")).size(12.5).strong());
+                pill_badge(
+                    ui,
+                    if bat_installed {
+                        tr(lang, "plugin_installed")
+                    } else {
+                        tr(lang, "plugin_not_installed")
+                    },
+                    if bat_installed { EMERALD_SOFT } else { WARN_SOFT },
+                    SURFACE_ELEVATED,
+                    BORDER_SUBTLE,
+                );
+                if bat_installed {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "plugin_uninstall_btn"),
+                        BtnStyle::Danger,
+                        self.daemon_online,
+                    )
+                    .clicked()
+                    {
+                        self.worker.send(ApiCommand::UninstallBattery);
+                    }
+                } else if styled_icon_button(
+                    ui,
+                    Some(VectorIcon::Battery),
+                    tr(lang, "plugin_install_btn"),
+                    BtnStyle::PrimaryGradient,
+                    self.daemon_online,
+                )
+                .clicked()
+                {
+                    self.worker.send(ApiCommand::InstallBattery);
+                }
+            });
+
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(10.0, 6.0);
+                ui.label(RichText::new(tr(lang, "nav_fan")).size(12.5).strong());
+                pill_badge(
+                    ui,
+                    if fan_installed {
+                        tr(lang, "plugin_installed")
+                    } else {
+                        tr(lang, "plugin_not_installed")
+                    },
+                    if fan_installed { EMERALD_SOFT } else { WARN_SOFT },
+                    SURFACE_ELEVATED,
+                    BORDER_SUBTLE,
+                );
+                if fan_installed {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "plugin_uninstall_btn"),
+                        BtnStyle::Danger,
+                        self.daemon_online,
+                    )
+                    .clicked()
+                    {
+                        self.worker.send(ApiCommand::UninstallFan);
+                    }
+                } else if styled_icon_button(
+                    ui,
+                    Some(VectorIcon::Fan),
+                    tr(lang, "plugin_install_btn"),
+                    BtnStyle::PrimaryGradient,
+                    self.daemon_online,
+                )
+                .clicked()
+                {
+                    self.worker.send(ApiCommand::InstallFan);
+                }
+            });
+        });
+
+        self.draw_battery_settings_card(ui);
+        self.draw_fan_settings_card(ui);
     }
 
     fn draw_modals(&mut self, ctx: &egui::Context) {
         self.draw_setup_modal(ctx);
+        self.draw_fan_import_modal(ctx);
 
         let lang = self.lang;
         if self.show_token_modal {
@@ -3190,6 +3396,11 @@ impl eframe::App for RgbUiApp {
         if now.duration_since(self.last_poll) >= Duration::from_millis(1200) {
             self.last_poll = now;
             self.worker.send(ApiCommand::FetchStatus);
+            if self.active_tab == NavTab::Battery {
+                self.worker.send(ApiCommand::FetchBattery);
+            } else if self.active_tab == NavTab::Fan {
+                self.worker.send(ApiCommand::FetchFan);
+            }
         }
 
         if self.has_active_animations() {
@@ -3228,7 +3439,7 @@ impl eframe::App for RgbUiApp {
         }
 
         let total_w = ui.available_width();
-        let use_sidebar = total_w >= 860.0;
+        let use_sidebar = total_w >= 860.0 && !self.sidebar_collapsed;
         let sidebar_w = 236.0;
 
         egui::CentralPanel::default()
@@ -3244,6 +3455,17 @@ impl eframe::App for RgbUiApp {
                     // Sleek integrated frameless title strip with drag + min/max/close controls
                     let title_h = 32.0;
                     ui.horizontal(|ui| {
+                        let (hrect, hresp) = ui.allocate_exact_size(Vec2::new(28.0, 24.0), Sense::click());
+                        paint_vector_icon(
+                            ui.painter(),
+                            hrect.center(),
+                            7.2,
+                            VectorIcon::Menu,
+                            if hresp.hovered() { CYAN_SOFT } else { TEXT_MUTED },
+                        );
+                        if hresp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            this.sidebar_collapsed = !this.sidebar_collapsed;
+                        }
                         let drag_w = (ui.available_width() - 118.0).max(100.0);
                         let (drag_rect, drag_resp) =
                             ui.allocate_exact_size(Vec2::new(drag_w, title_h), Sense::click_and_drag());
@@ -3255,6 +3477,8 @@ impl eframe::App for RgbUiApp {
                         }
                         let page_title = match this.active_tab {
                             NavTab::Dashboard => tr(lang, "nav_dashboard"),
+                            NavTab::Battery => tr(lang, "nav_battery"),
+                            NavTab::Fan => tr(lang, "nav_fan"),
                             NavTab::Devices => tr(lang, "nav_devices"),
                             NavTab::Profiles => tr(lang, "nav_profiles"),
                             NavTab::Automation => tr(lang, "nav_automation"),
@@ -3381,6 +3605,12 @@ impl eframe::App for RgbUiApp {
                                                     }
                                                     this.draw_history_panel(ui);
                                                     this.draw_footer(ui);
+                                                }
+                                                NavTab::Battery => {
+                                                    this.draw_battery_page(ui);
+                                                }
+                                                NavTab::Fan => {
+                                                    this.draw_fan_page(ui);
                                                 }
                                                 NavTab::Devices => {
                                                     this.draw_devices_panel(ui, t_sec);

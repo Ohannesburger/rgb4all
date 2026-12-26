@@ -1,4 +1,4 @@
-use crate::types::{DeviceInfo, Effect, RgbColor};
+use crate::types::{DeviceInfo, Effect, RawBatteryInfo, RgbColor};
 use anyhow::Result;
 
 pub trait RgbDevice: Send + Sync {
@@ -34,6 +34,10 @@ pub trait RgbDevice: Send + Sync {
     /// Returns `Ok(true)` if hardware now drives the effect autonomously (0% engine RF/CPU).
     fn offload_effect(&mut self, _effect: &Effect, _brightness: u8) -> Result<bool> {
         Ok(false)
+    }
+    /// Non-intrusive wireless battery query (only called when the Battery plugin is installed).
+    fn poll_battery(&mut self) -> Option<RawBatteryInfo> {
+        None
     }
 }
 

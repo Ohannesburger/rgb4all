@@ -391,6 +391,31 @@ input[type="range"] {
 }
 .btn-danger:hover { background: var(--danger); color: #fff; }
 
+.plugin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+.tab-warn {
+  font-size: 0.72rem;
+  color: #fbbf24;
+  margin-left: 4px;
+}
+.plugin-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.plugin-card {
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(9, 14, 26, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
 .auto-cpu-note {
   font-size: 0.72rem;
   color: #86efac;

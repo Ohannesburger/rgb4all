@@ -98,6 +98,16 @@ fn run_uninstall_steps(install_dir: &Path, keep_config: bool) -> anyhow::Result<
     } else {
         None
     };
+    let saved_bat = if keep_config {
+        std::fs::read(install_dir.join("plugins").join("battery.json")).ok()
+    } else {
+        None
+    };
+    let saved_fan = if keep_config {
+        std::fs::read(install_dir.join("plugins").join("fan.json")).ok()
+    } else {
+        None
+    };
 
     let _ = rgb_core::win_os::terminate_rgb4all_processes(None, true);
     std::thread::sleep(Duration::from_millis(250));
@@ -107,13 +117,22 @@ fn run_uninstall_steps(install_dir: &Path, keep_config: bool) -> anyhow::Result<
         keep_user_config: keep_config,
     })?;
 
-    if keep_config && (saved_cfg.is_some() || saved_state.is_some()) {
+    if keep_config && (saved_cfg.is_some() || saved_state.is_some() || saved_bat.is_some() || saved_fan.is_some()) {
         let _ = std::fs::create_dir_all(install_dir);
         if let Some(bytes) = saved_cfg {
             let _ = std::fs::write(install_dir.join("config.toml"), bytes);
         }
         if let Some(bytes) = saved_state {
             let _ = std::fs::write(install_dir.join("state.json"), bytes);
+        }
+        if saved_bat.is_some() || saved_fan.is_some() {
+            let _ = std::fs::create_dir_all(install_dir.join("plugins"));
+            if let Some(bytes) = saved_bat {
+                let _ = std::fs::write(install_dir.join("plugins").join("battery.json"), bytes);
+            }
+            if let Some(bytes) = saved_fan {
+                let _ = std::fs::write(install_dir.join("plugins").join("fan.json"), bytes);
+            }
         }
     }
     Ok(())

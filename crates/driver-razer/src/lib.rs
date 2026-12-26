@@ -1,5 +1,5 @@
 use anyhow::Result;
-use rgb_core::{DeviceBrand, DeviceInfo, DeviceKind, RgbColor, RgbDevice, ZoneInfo};
+use rgb_core::{DeviceBrand, DeviceInfo, DeviceKind, RawBatteryInfo, RgbColor, RgbDevice, ZoneInfo};
 use rgb_hid::{HidDevice, HidDeviceInfo};
 use std::collections::HashSet;
 
@@ -165,7 +165,7 @@ pub struct RazerChromaDevice {
 }
 
 impl RazerChromaDevice {
-    fn tx_and_check(&self, report: &[u8; RAZER_REPORT_LEN]) -> Result<Option<u8>> {
+    fn tx_and_check_resp(&self, report: &[u8; RAZER_REPORT_LEN]) -> Result<Option<[u8; RAZER_REPORT_LEN]>> {
         if self.hid.info.feature_report_len as usize >= RAZER_WIN_REPORT_LEN {
             let win_buf = to_windows_feature_report(report);
             self.hid.send_feature_report(&win_buf)?;
@@ -173,7 +173,9 @@ impl RazerChromaDevice {
             let mut resp = [0u8; RAZER_WIN_REPORT_LEN];
             resp[0] = 0x00;
             if self.hid.get_feature_report(&mut resp).is_ok() {
-                return Ok(Some(resp[1]));
+                let mut out = [0u8; RAZER_REPORT_LEN];
+                out.copy_from_slice(&resp[1..1 + RAZER_REPORT_LEN]);
+                return Ok(Some(out));
             }
             return Ok(None);
         }
@@ -181,13 +183,53 @@ impl RazerChromaDevice {
             std::thread::sleep(std::time::Duration::from_millis(2));
             let mut resp = [0u8; RAZER_REPORT_LEN];
             if self.hid.get_feature_report(&mut resp).is_ok() {
-                return Ok(Some(resp[0]));
+                return Ok(Some(resp));
             }
             return Ok(None);
         }
         let win_buf = to_windows_feature_report(report);
         let _ = self.hid.write_padded(&win_buf)?;
         Ok(None)
+    }
+
+    fn tx_and_check(&self, report: &[u8; RAZER_REPORT_LEN]) -> Result<Option<u8>> {
+        Ok(self.tx_and_check_resp(report)?.map(|r| r[0]))
+    }
+
+    fn query_razer_battery(&self) -> Option<RawBatteryInfo> {
+        let mut bat_req = [0u8; RAZER_REPORT_LEN];
+        bat_req[1] = self.tx_id;
+        bat_req[5] = 0x02;
+        bat_req[6] = 0x07; // Power class
+        bat_req[7] = 0x80; // Get battery level
+        finalize_report(&mut bat_req);
+        let bat_resp = self.tx_and_check_resp(&bat_req).ok().flatten()?;
+        if bat_resp[0] != 0x02 {
+            return None;
+        }
+        let raw_level = bat_resp[9];
+        let pct = ((raw_level as u16 * 100 + 127) / 255).min(100) as u8;
+
+        let mut chg_req = [0u8; RAZER_REPORT_LEN];
+        chg_req[1] = self.tx_id;
+        chg_req[5] = 0x02;
+        chg_req[6] = 0x07;
+        chg_req[7] = 0x84; // Get charging status
+        finalize_report(&mut chg_req);
+        let charging = self
+            .tx_and_check_resp(&chg_req)
+            .ok()
+            .flatten()
+            .is_some_and(|r| r[0] == 0x02 && r[9] != 0);
+
+        Some(RawBatteryInfo {
+            percent: Some(pct),
+            voltage_mv: None,
+            charging,
+            full: charging && pct >= 100,
+            wired: false,
+            sleeping: false,
+        })
     }
 
     fn send_report(&mut self, report: &[u8; RAZER_REPORT_LEN]) -> Result<()> {
@@ -237,6 +279,10 @@ impl RgbDevice for RazerChromaDevice {
 
     fn set_off(&mut self) -> Result<()> {
         self.apply(RgbColor::BLACK, false)
+    }
+
+    fn poll_battery(&mut self) -> Option<RawBatteryInfo> {
+        self.query_razer_battery()
     }
 }
 

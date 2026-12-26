@@ -176,14 +176,19 @@ fn open_preferred_ui(engine: &RgbEngine, panel_url: &str) {
 const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray_64.rgba");
 
 #[cfg(windows)]
-pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
+pub fn run_tray_loop(
+    engine: Arc<RgbEngine>,
+    plugins: Arc<crate::plugins::PluginManager>,
+    panel_url: String,
+) {
     use tray_icon::{
         menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
         Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
     };
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GetMessageW, PostThreadMessageW, TranslateMessage, MSG, WM_QUIT,
+        DispatchMessageW, GetMessageW, PostThreadMessageW, SetTimer, TranslateMessage, MSG,
+        WM_QUIT, WM_TIMER,
     };
 
     let main_tid = unsafe { GetCurrentThreadId() };
@@ -284,6 +289,7 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
     let id_quit = item_quit.id().clone();
     let update_busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
+    let plugins_for_quit = Arc::clone(&plugins);
     let menu_rx = MenuEvent::receiver();
     std::thread::spawn(move || {
         while let Ok(evt) = menu_rx.recv() {
@@ -304,7 +310,8 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
             } else if let Some((_, name)) = profile_items.iter().find(|(id, _)| *id == evt.id) {
                 engine.apply_profile(name);
             } else if evt.id == id_quit {
-                tracing::info!("Quit requested from system tray — closing UI windows and stopping daemon");
+                tracing::info!("Quit requested from system tray — restoring fans and stopping daemon");
+                plugins_for_quit.shutdown_failsafe();
                 rgb_core::win_os::close_all_rgb4all_ui_and_helpers();
                 unsafe {
                     PostThreadMessageW(main_tid, WM_QUIT, 0, 0);
@@ -315,8 +322,22 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
     });
 
     unsafe {
+        SetTimer(std::ptr::null_mut(), 1, 30_000, None);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            if msg.message == WM_TIMER {
+                let default_tip = concat!(
+                    "rgb4all v",
+                    env!("CARGO_PKG_VERSION"),
+                    " (Click to open preferred UI)"
+                );
+                let tip = if let Some(bat) = plugins.tray_battery_summary() {
+                    format!("rgb4all v{} — {bat}", env!("CARGO_PKG_VERSION"))
+                } else {
+                    default_tip.to_string()
+                };
+                let _ = tray.set_tooltip(Some(&tip));
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -327,4 +348,8 @@ pub fn run_tray_loop(engine: Arc<RgbEngine>, panel_url: String) {
 }
 
 #[cfg(not(windows))]
-pub fn run_tray_loop(_engine: Arc<RgbEngine>, _panel_url: String) {}
+pub fn run_tray_loop(
+    _engine: Arc<RgbEngine>,
+    _plugins: Arc<crate::plugins::PluginManager>,
+    _panel_url: String,
+) {}

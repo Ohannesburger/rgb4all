@@ -12,12 +12,14 @@ members = [
     "crates/driver-msi",
     "crates/driver-razer",
     "crates/driver-steelseries",
+    "crates/plugin-battery",
+    "crates/plugin-fan",
     "crates/rgb-daemon",
     "crates/rgb-ui",
 ]
 
 [workspace.package]
-version = "0.6.4"
+version = "0.7.0"
 edition = "2021"
 authors = ["Berkan Ozkan <berkanozkan@ymail.com>"]
 license = "GPL-2.0-or-later"

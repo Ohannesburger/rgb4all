@@ -1,0 +1,510 @@
+use anyhow::Result;
+use rgb_core::{DeviceBrand, DeviceKind, RawBatteryInfo, RgbEngine};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const MAX_BATTERY_HISTORY_SAMPLES: usize = 96;
+const HISTORY_MIN_SPACING_SEC: u64 = 900; // 15 minutes
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BatteryChargeState {
+    Discharging,
+    Charging,
+    Full,
+    Sleeping,
+    Wired,
+    Offline,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatteryDeviceCard {
+    pub id: String,
+    pub name: String,
+    pub brand: DeviceBrand,
+    pub kind: DeviceKind,
+    pub percent: Option<u8>,
+    pub voltage_mv: Option<u16>,
+    pub state: BatteryChargeState,
+    pub connection: String,
+    pub last_seen_epoch_sec: u64,
+    #[serde(default)]
+    pub history: Vec<(u64, u8)>,
+    #[serde(default)]
+    pub drain_pct_per_hr: Option<f32>,
+    #[serde(default)]
+    pub est_hours_left: Option<f32>,
+    #[serde(default)]
+    pub low_battery_alert: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatteryPluginConfig {
+    #[serde(default)]
+    pub installed: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_poll_interval")]
+    pub poll_interval_sec: u32,
+    #[serde(default = "default_low_threshold")]
+    pub low_battery_threshold: u8,
+    #[serde(default = "default_true")]
+    pub notify_low_battery: bool,
+    #[serde(default = "default_true")]
+    pub show_in_tray_tooltip: bool,
+    #[serde(default)]
+    pub hide_wired_devices: bool,
+    #[serde(default = "default_true")]
+    pub smart_sleep_detection: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_poll_interval() -> u32 {
+    60
+}
+
+fn default_low_threshold() -> u8 {
+    20
+}
+
+impl Default for BatteryPluginConfig {
+    fn default() -> Self {
+        Self {
+            installed: false,
+            enabled: true,
+            poll_interval_sec: 60,
+            low_battery_threshold: 20,
+            notify_low_battery: true,
+            show_in_tray_tooltip: true,
+            hide_wired_devices: false,
+            smart_sleep_detection: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct BatteryPluginConfigPatch {
+    pub installed: Option<bool>,
+    pub enabled: Option<bool>,
+    pub poll_interval_sec: Option<u32>,
+    pub low_battery_threshold: Option<u8>,
+    pub notify_low_battery: Option<bool>,
+    pub show_in_tray_tooltip: Option<bool>,
+    pub hide_wired_devices: Option<bool>,
+    pub smart_sleep_detection: Option<bool>,
+}
+
+impl BatteryPluginConfigPatch {
+    pub fn apply_to(self, cfg: &mut BatteryPluginConfig) {
+        if let Some(v) = self.installed {
+            cfg.installed = v;
+        }
+        if let Some(v) = self.enabled {
+            cfg.enabled = v;
+        }
+        if let Some(v) = self.poll_interval_sec {
+            cfg.poll_interval_sec = v.clamp(15, 600);
+        }
+        if let Some(v) = self.low_battery_threshold {
+            cfg.low_battery_threshold = v.clamp(5, 50);
+        }
+        if let Some(v) = self.notify_low_battery {
+            cfg.notify_low_battery = v;
+        }
+        if let Some(v) = self.show_in_tray_tooltip {
+            cfg.show_in_tray_tooltip = v;
+        }
+        if let Some(v) = self.hide_wired_devices {
+            cfg.hide_wired_devices = v;
+        }
+        if let Some(v) = self.smart_sleep_detection {
+            cfg.smart_sleep_detection = v;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct BatteryDashboardSnapshot {
+    pub config: BatteryPluginConfig,
+    pub devices: Vec<BatteryDeviceCard>,
+    pub lowest_percent: Option<u8>,
+    pub charging_count: usize,
+    pub last_poll_epoch_sec: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct BatterySample {
+    pub id: String,
+    pub name: String,
+    pub brand: DeviceBrand,
+    pub kind: DeviceKind,
+    pub connection: String,
+    pub raw: RawBatteryInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct BatteryPluginState {
+    #[serde(default)]
+    pub config: BatteryPluginConfig,
+    #[serde(default)]
+    pub devices: Vec<BatteryDeviceCard>,
+    #[serde(default)]
+    pub last_poll_epoch_sec: Option<u64>,
+}
+
+pub fn now_epoch_sec() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+impl BatteryPluginState {
+    pub fn load_or_default(path: &Path) -> Self {
+        match std::fs::read_to_string(path) {
+            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+            Err(_) => Self::default(),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)?;
+            }
+        }
+        let raw = serde_json::to_string_pretty(self)?;
+        std::fs::write(path, raw)?;
+        Ok(())
+    }
+
+    pub fn apply_samples(&mut self, samples: Vec<BatterySample>, now_sec: u64) {
+        self.last_poll_epoch_sec = Some(now_sec);
+        let mut seen_ids = HashSet::new();
+
+        for sample in samples {
+            seen_ids.insert(sample.id.clone());
+            let new_state = classify_state(&sample.raw, self.config.smart_sleep_detection);
+            let existing = self.devices.iter_mut().find(|d| d.id == sample.id);
+
+            match existing {
+                Some(card) => {
+                    let prev_state = card.state;
+                    card.name = sample.name;
+                    card.brand = sample.brand;
+                    card.kind = sample.kind;
+                    card.connection = sample.connection;
+                    card.state = new_state;
+
+                    if sample.raw.sleeping && self.config.smart_sleep_detection {
+                        // Preserve last known % and voltage while sleeping
+                        if let Some(pct) = sample.raw.percent {
+                            card.percent = Some(pct);
+                        }
+                    } else {
+                        if sample.raw.percent.is_some() {
+                            card.percent = sample.raw.percent;
+                        }
+                        if sample.raw.voltage_mv.is_some() {
+                            card.voltage_mv = sample.raw.voltage_mv;
+                        }
+                        card.last_seen_epoch_sec = now_sec;
+                    }
+
+                    if let Some(pct) = card.percent {
+                        let should_push = match card.history.last() {
+                            None => true,
+                            Some(&(last_ts, _)) => {
+                                prev_state != new_state
+                                    || now_sec.saturating_sub(last_ts) >= HISTORY_MIN_SPACING_SEC
+                            }
+                        };
+                        if should_push && !sample.raw.sleeping {
+                            card.history.push((now_sec, pct));
+                            if card.history.len() > MAX_BATTERY_HISTORY_SAMPLES {
+                                let excess = card.history.len() - MAX_BATTERY_HISTORY_SAMPLES;
+                                card.history.drain(0..excess);
+                            }
+                        }
+                    }
+
+                    recompute_drain_metrics(card, self.config.low_battery_threshold);
+                }
+                None => {
+                    let mut history = Vec::new();
+                    if let Some(pct) = sample.raw.percent {
+                        history.push((now_sec, pct));
+                    }
+                    let mut card = BatteryDeviceCard {
+                        id: sample.id,
+                        name: sample.name,
+                        brand: sample.brand,
+                        kind: sample.kind,
+                        percent: sample.raw.percent,
+                        voltage_mv: sample.raw.voltage_mv,
+                        state: new_state,
+                        connection: sample.connection,
+                        last_seen_epoch_sec: now_sec,
+                        history,
+                        drain_pct_per_hr: None,
+                        est_hours_left: None,
+                        low_battery_alert: false,
+                    };
+                    recompute_drain_metrics(&mut card, self.config.low_battery_threshold);
+                    self.devices.push(card);
+                }
+            }
+        }
+
+        // Mark previously seen devices that weren't in this poll as Offline (retaining last %)
+        for card in &mut self.devices {
+            if !seen_ids.contains(&card.id) {
+                card.state = BatteryChargeState::Offline;
+                recompute_drain_metrics(card, self.config.low_battery_threshold);
+            }
+        }
+    }
+
+    pub fn snapshot(&self) -> BatteryDashboardSnapshot {
+        let devices: Vec<BatteryDeviceCard> = self
+            .devices
+            .iter()
+            .filter(|d| !(self.config.hide_wired_devices && d.state == BatteryChargeState::Wired))
+            .cloned()
+            .collect();
+
+        let lowest_percent = devices
+            .iter()
+            .filter(|d| d.state != BatteryChargeState::Wired)
+            .filter_map(|d| d.percent)
+            .min();
+
+        let charging_count = devices
+            .iter()
+            .filter(|d| matches!(d.state, BatteryChargeState::Charging | BatteryChargeState::Full))
+            .count();
+
+        BatteryDashboardSnapshot {
+            config: self.config.clone(),
+            devices,
+            lowest_percent,
+            charging_count,
+            last_poll_epoch_sec: self.last_poll_epoch_sec,
+        }
+    }
+}
+
+fn classify_state(raw: &RawBatteryInfo, smart_sleep: bool) -> BatteryChargeState {
+    if raw.sleeping && smart_sleep {
+        BatteryChargeState::Sleeping
+    } else if raw.full {
+        BatteryChargeState::Full
+    } else if raw.charging {
+        BatteryChargeState::Charging
+    } else if raw.wired {
+        BatteryChargeState::Wired
+    } else if raw.percent.is_none() {
+        BatteryChargeState::Offline
+    } else {
+        BatteryChargeState::Discharging
+    }
+}
+
+fn recompute_drain_metrics(card: &mut BatteryDeviceCard, threshold: u8) {
+    card.low_battery_alert = matches!(
+        card.state,
+        BatteryChargeState::Discharging | BatteryChargeState::Sleeping
+    ) && card.percent.is_some_and(|p| p <= threshold);
+
+    if card.state != BatteryChargeState::Discharging || card.history.len() < 2 {
+        card.drain_pct_per_hr = None;
+        card.est_hours_left = None;
+        return;
+    }
+
+    let (t_first, p_first) = card.history[0];
+    let (t_last, p_last) = card.history[card.history.len() - 1];
+    let dt_sec = t_last.saturating_sub(t_first);
+    if dt_sec < 300 || p_first <= p_last {
+        card.drain_pct_per_hr = None;
+        card.est_hours_left = None;
+        return;
+    }
+
+    let hours = dt_sec as f32 / 3600.0;
+    let drain_per_hr = (p_first - p_last) as f32 / hours;
+    if drain_per_hr > 0.05 {
+        card.drain_pct_per_hr = Some((drain_per_hr * 10.0).round() / 10.0);
+        let cur = card.percent.unwrap_or(p_last) as f32;
+        card.est_hours_left = Some(((cur / drain_per_hr) * 10.0).round() / 10.0);
+    } else {
+        card.drain_pct_per_hr = None;
+        card.est_hours_left = None;
+    }
+}
+
+/// Polls battery state from `RgbEngine` devices first (avoiding duplicate HID handles on claimed
+/// devices), then scans unclaimed Logitech HID++ wireless peripherals (mice, headsets, Bolt/Unifying).
+pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
+    let mut samples = Vec::new();
+    let mut claimed_ids = HashSet::new();
+
+    for (info, raw) in engine.poll_device_batteries() {
+        claimed_ids.insert(info.id.clone());
+        let conn = if raw.wired {
+            "USB Wired".to_string()
+        } else if info.brand == DeviceBrand::Logitech {
+            "Lightspeed 2.4GHz".to_string()
+        } else {
+            "Wireless".to_string()
+        };
+        samples.push(BatterySample {
+            id: info.id,
+            name: info.name,
+            brand: info.brand,
+            kind: info.kind,
+            connection: conn,
+            raw,
+        });
+    }
+
+    // Standalone scan for non-RGB wireless Logitech devices (e.g. G Pro X Superlight, MX Master, Bolt/Unifying)
+    let hid_devices = rgb_hid::enumerate_hid_devices();
+    let mut seen_logi_pids = HashSet::new();
+    // Skip PIDs already owned by RGB Logitech devices to never contend on the same HID handle
+    let engine_devs = engine.snapshots();
+    for d in &engine_devs {
+        if d.info.brand == DeviceBrand::Logitech {
+            if d.info.id.contains("g915") {
+                seen_logi_pids.insert(0xC545u16);
+                seen_logi_pids.insert(0xC343u16);
+            }
+            if d.info.id.contains("g903") {
+                seen_logi_pids.insert(0xC539u16);
+                seen_logi_pids.insert(0xC086u16);
+            }
+        }
+    }
+
+    for info in &hid_devices {
+        if info.vid != 0x046D
+            || info.usage_page != 0xFF00
+            || info.output_report_len != 20
+            || !seen_logi_pids.insert(info.pid)
+        {
+            continue;
+        }
+        // Probe wireless slot 1 (0x01) and slot 2 (0x02) on receivers
+        for dev_idx in [0x01u8, 0x02u8] {
+            if let Some((name, kind, raw)) = driver_logitech::probe_hidpp_battery_standalone(info, dev_idx) {
+                let id = format!("logitech-bat-{:04x}-{:02x}", info.pid, dev_idx);
+                if claimed_ids.contains(&id) {
+                    continue;
+                }
+                claimed_ids.insert(id.clone());
+                samples.push(BatterySample {
+                    id,
+                    name,
+                    brand: DeviceBrand::Logitech,
+                    kind,
+                    connection: "HID++ Wireless".to_string(),
+                    raw,
+                });
+            }
+        }
+    }
+
+    samples
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_plugin_is_uninstalled() {
+        let st = BatteryPluginState::default();
+        assert!(!st.config.installed);
+        assert!(st.devices.is_empty());
+    }
+
+    #[test]
+    fn smart_sleep_preserves_last_known_percent() {
+        let mut st = BatteryPluginState::default();
+        st.apply_samples(
+            vec![BatterySample {
+                id: "g903".into(),
+                name: "Logitech G903".into(),
+                brand: DeviceBrand::Logitech,
+                kind: DeviceKind::Mouse,
+                connection: "Lightspeed 2.4GHz".into(),
+                raw: RawBatteryInfo {
+                    percent: Some(74),
+                    voltage_mv: Some(3940),
+                    charging: false,
+                    full: false,
+                    wired: false,
+                    sleeping: false,
+                },
+            }],
+            1000,
+        );
+        assert_eq!(st.devices[0].percent, Some(74));
+        assert_eq!(st.devices[0].state, BatteryChargeState::Discharging);
+
+        st.apply_samples(
+            vec![BatterySample {
+                id: "g903".into(),
+                name: "Logitech G903".into(),
+                brand: DeviceBrand::Logitech,
+                kind: DeviceKind::Mouse,
+                connection: "Lightspeed 2.4GHz".into(),
+                raw: RawBatteryInfo {
+                    percent: None,
+                    voltage_mv: None,
+                    charging: false,
+                    full: false,
+                    wired: false,
+                    sleeping: true,
+                },
+            }],
+            1900,
+        );
+        assert_eq!(st.devices[0].state, BatteryChargeState::Sleeping);
+        assert_eq!(st.devices[0].percent, Some(74));
+        assert_eq!(st.devices[0].history.len(), 1);
+    }
+
+    #[test]
+    fn history_ring_buffer_caps_at_96_and_computes_drain() {
+        let mut st = BatteryPluginState::default();
+        for i in 0..120u64 {
+            let pct = (100u64.saturating_sub(i / 2)) as u8;
+            st.apply_samples(
+                vec![BatterySample {
+                    id: "g915".into(),
+                    name: "G915 TKL".into(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Keyboard,
+                    connection: "Lightspeed".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(pct),
+                        voltage_mv: None,
+                        charging: false,
+                        full: false,
+                        wired: false,
+                        sleeping: false,
+                    },
+                }],
+                10_000 + i * 1000,
+            );
+        }
+        assert_eq!(st.devices[0].history.len(), MAX_BATTERY_HISTORY_SAMPLES);
+        assert!(st.devices[0].drain_pct_per_hr.is_some());
+        assert!(st.devices[0].est_hours_left.is_some());
+    }
+}

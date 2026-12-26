@@ -25,6 +25,8 @@ driver-msi = { path = "../driver-msi" }
 driver-nzxt = { path = "../driver-nzxt" }
 driver-razer = { path = "../driver-razer" }
 driver-steelseries = { path = "../driver-steelseries" }
+plugin-battery = { path = "../plugin-battery" }
+plugin-fan = { path = "../plugin-fan" }
 rgb-core = { path = "../rgb-core" }
 rgb-hid = { path = "../rgb-hid" }
 rgb-ui = { path = "../rgb-ui" }

@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod automation;
+mod plugins;
 mod server;
 mod setup;
 mod tray;
@@ -401,6 +402,8 @@ fn cmd_serve(
     // Starts zero threads when both process_auto_switch_enabled and global_hotkeys_enabled are false (default).
     auto_mgr.sync(&engine);
 
+    let plugins = plugins::PluginManager::new(Arc::clone(&engine));
+
     if no_tray {
         let rt = tokio::runtime::Runtime::new()?;
         rt.block_on(run_async_server(
@@ -409,6 +412,7 @@ fn cmd_serve(
             bind_addr,
             discover_fn,
             auto_mgr,
+            plugins,
             lan_enabled,
             api_token,
             true,
@@ -420,6 +424,7 @@ fn cmd_serve(
         let bind_srv = bind_addr.clone();
         let disc_srv = Arc::clone(&discover_fn);
         let auto_srv = Arc::clone(&auto_mgr);
+        let plugins_srv = Arc::clone(&plugins);
         let tok_srv = api_token.clone();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
@@ -429,6 +434,7 @@ fn cmd_serve(
                 bind_srv,
                 disc_srv,
                 auto_srv,
+                plugins_srv,
                 lan_enabled,
                 tok_srv,
                 false,
@@ -439,7 +445,7 @@ fn cmd_serve(
         });
 
         let panel_url = format!("http://{}", bind_addr.replace("0.0.0.0", "127.0.0.1"));
-        tray::run_tray_loop(engine, panel_url);
+        tray::run_tray_loop(engine, plugins, panel_url);
     }
 
     Ok(())
@@ -451,6 +457,7 @@ async fn run_async_server(
     bind_addr: String,
     discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync>,
     automation: Arc<automation::AutomationManager>,
+    plugins: Arc<plugins::PluginManager>,
     lan_enabled: bool,
     api_token: Option<String>,
     no_tray: bool,
@@ -460,12 +467,14 @@ async fn run_async_server(
     tokio::spawn(async move {
         loop_engine.run_loop().await;
     });
+    plugins.start_installed_workers();
 
     let app = server::build_router(server::AppState {
         engine,
         config_path,
         discover_fn,
         automation,
+        plugins,
         lan_enabled,
         api_token,
         no_tray,
