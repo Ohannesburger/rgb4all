@@ -1512,6 +1512,316 @@ pub fn relaunch_elevated() -> Result<()> {
     }
 }
 
+/// Returns true if `vk` requires `KEYEVENTF_EXTENDEDKEY` in Win32 `SendInput`.
+#[cfg(windows)]
+fn is_extended_vk(vk: u16) -> bool {
+    matches!(
+        vk,
+        0x21..=0x28 // PgUp, PgDn, End, Home, Left, Up, Right, Down
+            | 0x2D..=0x2E // Insert, Delete
+            | 0x5B..=0x5C // LWin, RWin
+            | 0xA3 | 0xA5 // RCtrl, RAlt
+            | 0xAD..=0xB3 // Volume Mute/Down/Up, Media Next/Prev/Stop/PlayPause
+    )
+}
+
+/// Send a single keyboard down/up event via Win32 `SendInput`.
+pub fn send_key_event(vk: u16, is_down: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use std::mem::size_of;
+        const INPUT_KEYBOARD: u32 = 1;
+        const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
+        const KEYEVENTF_KEYUP: u32 = 0x0002;
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct KeybdInput {
+            w_vk: u16,
+            w_scan: u16,
+            dw_flags: u32,
+            time: u32,
+            dw_extra_info: usize,
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct MouseInputPad {
+            dx: i32,
+            dy: i32,
+            mouse_data: u32,
+            dw_flags: u32,
+            time: u32,
+            dw_extra_info: usize,
+        }
+        #[repr(C)]
+        union InputUnion {
+            ki: KeybdInput,
+            _mi: MouseInputPad,
+        }
+        #[repr(C)]
+        struct Input {
+            input_type: u32,
+            u: InputUnion,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
+        }
+
+        let mut flags = if is_down { 0 } else { KEYEVENTF_KEYUP };
+        if is_extended_vk(vk) {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        let inp = Input {
+            input_type: INPUT_KEYBOARD,
+            u: InputUnion {
+                ki: KeybdInput {
+                    w_vk: vk,
+                    w_scan: 0,
+                    dw_flags: flags,
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        };
+        unsafe { SendInput(1, &inp, size_of::<Input>() as i32) == 1 }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (vk, is_down);
+        false
+    }
+}
+
+/// Send a modifier chord (e.g., `&[VK_CONTROL]`, `b'C' as u16`) via Win32 `SendInput`.
+pub fn send_key_chord(modifiers: &[u16], vk: u16) -> bool {
+    let mut ok = true;
+    for &m in modifiers {
+        ok &= send_key_event(m, true);
+    }
+    ok &= send_key_event(vk, true);
+    ok &= send_key_event(vk, false);
+    for &m in modifiers.iter().rev() {
+        ok &= send_key_event(m, false);
+    }
+    ok
+}
+
+/// Lock the Windows desktop session (`Win+L`).
+pub fn lock_workstation() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn LockWorkStation() -> i32;
+        }
+        unsafe { LockWorkStation() != 0 }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Cycle the default Windows audio output (render) endpoint via CoreAudio COM + `IPolicyConfig`.
+/// Returns the ID of the newly selected default endpoint.
+pub fn cycle_default_audio_output() -> Result<String> {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Guid {
+            data1: u32,
+            data2: u16,
+            data3: u16,
+            data4: [u8; 8],
+        }
+
+        const CLSID_MM_DEVICE_ENUMERATOR: Guid = Guid {
+            data1: 0xBCDE_0395,
+            data2: 0xE52F,
+            data3: 0x467C,
+            data4: [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E],
+        };
+        const IID_IMM_DEVICE_ENUMERATOR: Guid = Guid {
+            data1: 0xA956_64D2,
+            data2: 0x9614,
+            data3: 0x4F35,
+            data4: [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6],
+        };
+        const CLSID_POLICY_CONFIG: Guid = Guid {
+            data1: 0x870A_F99C,
+            data2: 0x171D,
+            data3: 0x4F9E,
+            data4: [0xAF, 0x0D, 0xE6, 0x3D, 0xF4, 0x0C, 0x2B, 0xC9],
+        };
+        const IID_IPOLICY_CONFIG: Guid = Guid {
+            data1: 0xF867_9F50,
+            data2: 0x850A,
+            data3: 0x41CF,
+            data4: [0x9C, 0x72, 0x43, 0x0F, 0x29, 0x02, 0x90, 0xC8],
+        };
+
+        const CLSCTX_ALL: u32 = 23;
+        const COINIT_APARTMENTTHREADED: u32 = 0x2;
+        const E_RENDER: u32 = 0;
+        const E_CONSOLE: u32 = 0;
+        const DEVICE_STATE_ACTIVE: u32 = 1;
+
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(pv_reserved: *const c_void, dw_co_init: u32) -> i32;
+            fn CoUninitialize();
+            fn CoCreateInstance(
+                rclsid: *const Guid,
+                p_unk_outer: *mut c_void,
+                dw_cls_context: u32,
+                riid: *const Guid,
+                ppv: *mut *mut c_void,
+            ) -> i32;
+            fn CoTaskMemFree(pv: *const c_void);
+        }
+
+        unsafe fn vtbl_fn(obj: *mut c_void, idx: usize) -> *const c_void {
+            let vtbl = *(obj as *const *const *const c_void);
+            *vtbl.add(idx)
+        }
+        unsafe fn release_com(obj: *mut c_void) {
+            if !obj.is_null() {
+                let f: extern "system" fn(*mut c_void) -> u32 =
+                    std::mem::transmute::<*const c_void, _>(vtbl_fn(obj, 2));
+                let _ = f(obj);
+            }
+        }
+        unsafe fn read_pwstr_and_free(pwstr: *mut u16) -> String {
+            if pwstr.is_null() {
+                return String::new();
+            }
+            let mut len = 0usize;
+            while *pwstr.add(len) != 0 && len < 1024 {
+                len += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(pwstr, len));
+            CoTaskMemFree(pwstr as *const c_void);
+            s
+        }
+
+        unsafe {
+            let hr_init = CoInitializeEx(null(), COINIT_APARTMENTTHREADED);
+            let need_uninit = hr_init == 0 || hr_init == 1;
+
+            let mut enumerator: *mut c_void = null_mut();
+            let hr = CoCreateInstance(
+                &CLSID_MM_DEVICE_ENUMERATOR,
+                null_mut(),
+                CLSCTX_ALL,
+                &IID_IMM_DEVICE_ENUMERATOR,
+                &mut enumerator,
+            );
+            if hr < 0 || enumerator.is_null() {
+                if need_uninit {
+                    CoUninitialize();
+                }
+                anyhow::bail!("IMMDeviceEnumerator creation failed (0x{:08X})", hr as u32);
+            }
+
+            // GetDefaultAudioEndpoint (vtbl slot 4)
+            let get_default: extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32 =
+                std::mem::transmute::<*const c_void, _>(vtbl_fn(enumerator, 4));
+            let mut cur_dev: *mut c_void = null_mut();
+            let mut cur_id = String::new();
+            if get_default(enumerator, E_RENDER, E_CONSOLE, &mut cur_dev) >= 0 && !cur_dev.is_null()
+            {
+                let get_id: extern "system" fn(*mut c_void, *mut *mut u16) -> i32 =
+                    std::mem::transmute::<*const c_void, _>(vtbl_fn(cur_dev, 5));
+                let mut pw: *mut u16 = null_mut();
+                if get_id(cur_dev, &mut pw) >= 0 {
+                    cur_id = read_pwstr_and_free(pw);
+                }
+                release_com(cur_dev);
+            }
+
+            // EnumAudioEndpoints (vtbl slot 3)
+            let enum_ep: extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32 =
+                std::mem::transmute::<*const c_void, _>(vtbl_fn(enumerator, 3));
+            let mut col: *mut c_void = null_mut();
+            let mut ids: Vec<String> = Vec::new();
+            if enum_ep(enumerator, E_RENDER, DEVICE_STATE_ACTIVE, &mut col) >= 0 && !col.is_null() {
+                let get_count: extern "system" fn(*mut c_void, *mut u32) -> i32 =
+                    std::mem::transmute::<*const c_void, _>(vtbl_fn(col, 3));
+                let item_fn: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+                    std::mem::transmute::<*const c_void, _>(vtbl_fn(col, 4));
+                let mut count = 0u32;
+                if get_count(col, &mut count) >= 0 {
+                    for i in 0..count {
+                        let mut dev: *mut c_void = null_mut();
+                        if item_fn(col, i, &mut dev) >= 0 && !dev.is_null() {
+                            let get_id: extern "system" fn(*mut c_void, *mut *mut u16) -> i32 =
+                                std::mem::transmute::<*const c_void, _>(vtbl_fn(dev, 5));
+                            let mut pw: *mut u16 = null_mut();
+                            if get_id(dev, &mut pw) >= 0 {
+                                let s = read_pwstr_and_free(pw);
+                                if !s.is_empty() {
+                                    ids.push(s);
+                                }
+                            }
+                            release_com(dev);
+                        }
+                    }
+                }
+                release_com(col);
+            }
+            release_com(enumerator);
+
+            if ids.len() < 2 {
+                if need_uninit {
+                    CoUninitialize();
+                }
+                anyhow::bail!("Need at least 2 active audio output devices to cycle");
+            }
+            let cur_pos = ids.iter().position(|id| id == &cur_id).unwrap_or(0);
+            let next_id = ids[(cur_pos + 1) % ids.len()].clone();
+
+            let mut policy: *mut c_void = null_mut();
+            let hr_pol = CoCreateInstance(
+                &CLSID_POLICY_CONFIG,
+                null_mut(),
+                CLSCTX_ALL,
+                &IID_IPOLICY_CONFIG,
+                &mut policy,
+            );
+            if hr_pol < 0 || policy.is_null() {
+                if need_uninit {
+                    CoUninitialize();
+                }
+                anyhow::bail!("IPolicyConfig creation failed (0x{:08X})", hr_pol as u32);
+            }
+
+            // IPolicyConfig::SetDefaultEndpoint is vtbl slot 13
+            let set_def: extern "system" fn(*mut c_void, *const u16, u32) -> i32 =
+                std::mem::transmute::<*const c_void, _>(vtbl_fn(policy, 13));
+            let next_w: Vec<u16> = next_id.encode_utf16().chain(Some(0)).collect();
+            for role in [0u32, 1u32, 2u32] {
+                let _ = set_def(policy, next_w.as_ptr(), role);
+            }
+            release_com(policy);
+            let _ = null::<u16>();
+
+            if need_uninit {
+                CoUninitialize();
+            }
+            Ok(next_id)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        anyhow::bail!("Audio output switching is only supported on Windows")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

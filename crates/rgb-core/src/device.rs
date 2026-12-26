@@ -47,9 +47,13 @@ pub trait RgbDevice: Send + Sync {
     fn set_mouse_tuning(&mut self, _dpi: Option<u16>, _polling_hz: Option<u16>) -> Result<()> {
         Ok(())
     }
-    /// Write extended peripheral tuning patch (DPI, polling Hz, SmartShift, button remap).
+    /// Write extended peripheral tuning patch (DPI, polling Hz, SmartShift, scroll, host, button remap/divert).
     fn set_mouse_tuning_patch(&mut self, patch: &MouseTuningPatch) -> Result<()> {
         self.set_mouse_tuning(patch.dpi, patch.polling_hz)
+    }
+    /// Non-blocking poll for diverted button press CIDs (`0x1B04` notification).
+    fn poll_diverted_cids(&mut self) -> Vec<u16> {
+        Vec::new()
     }
 }
 

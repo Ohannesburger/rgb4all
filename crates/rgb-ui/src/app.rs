@@ -191,7 +191,20 @@ pub struct RgbUiApp {
     mouse_tuning: HashMap<String, rgb_core::MouseTuningInfo>,
     mouse_dpi_draft: HashMap<String, u16>,
     mouse_hz_draft: HashMap<String, u16>,
+    mouse_ss_thresh_draft: HashMap<String, u8>,
     mouse_tuning_requested: std::collections::HashSet<String>,
+    button_actions: HashMap<String, HashMap<u16, rgb_core::ButtonAction>>,
+    shortcut_modal_target: Option<(String, u16)>,
+    shortcut_ctrl: bool,
+    shortcut_alt: bool,
+    shortcut_shift: bool,
+    shortcut_win: bool,
+    shortcut_vk: u16,
+    macro_modal_target: Option<(String, u16)>,
+    macro_name_buf: String,
+    macro_recording: bool,
+    macro_last_ts: Option<Instant>,
+    macro_steps_buf: Vec<rgb_core::MacroStep>,
     pub(crate) ha_snap: Option<crate::api::HaDashboardSnapshot>,
     pub(crate) ha_url_input: String,
     pub(crate) ha_token_input: String,
@@ -325,7 +338,20 @@ impl RgbUiApp {
             mouse_tuning: HashMap::new(),
             mouse_dpi_draft: HashMap::new(),
             mouse_hz_draft: HashMap::new(),
+            mouse_ss_thresh_draft: HashMap::new(),
             mouse_tuning_requested: std::collections::HashSet::new(),
+            button_actions: HashMap::new(),
+            shortcut_modal_target: None,
+            shortcut_ctrl: true,
+            shortcut_alt: false,
+            shortcut_shift: false,
+            shortcut_win: false,
+            shortcut_vk: b'C' as u16,
+            macro_modal_target: None,
+            macro_name_buf: "My Macro".into(),
+            macro_recording: false,
+            macro_last_ts: None,
+            macro_steps_buf: Vec::new(),
             ha_snap: None,
             ha_url_input: "http://192.168.31.17:8123".to_string(),
             ha_token_input: String::new(),
@@ -489,7 +515,13 @@ impl RgbUiApp {
                     if let Some(hz) = info.polling_hz {
                         self.mouse_hz_draft.insert(device_id.clone(), hz);
                     }
+                    if let Some(t) = info.smartshift_threshold {
+                        self.mouse_ss_thresh_draft.insert(device_id.clone(), t);
+                    }
                     self.mouse_tuning.insert(device_id, info);
+                }
+                ApiEvent::ButtonActions { device_id, actions } => {
+                    self.button_actions.insert(device_id, actions);
                 }
                 ApiEvent::HaSnapshot(snap) => {
                     self.ha_url_input = snap.config.ha_url.clone();
@@ -1887,6 +1919,7 @@ impl RgbUiApp {
             {
                 if self.mouse_tuning_requested.insert(id.clone()) {
                     self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
+                    self.worker.send(ApiCommand::FetchButtonActions(id.clone()));
                 }
                 if let Some(mt) = self.mouse_tuning.get(&id).cloned() {
                     let is_tr = matches!(lang, Lang::Tr);
@@ -2012,9 +2045,13 @@ impl RgbUiApp {
                     }
                     if let Some(info) = self.mouse_tuning.get(&id).cloned() {
                         if info.smartshift_supported {
+                            let cur_mode = info.smartshift_mode.unwrap_or(2);
+                            let mut thresh = *self
+                                .mouse_ss_thresh_draft
+                                .entry(id.clone())
+                                .or_insert_with(|| info.smartshift_threshold.unwrap_or(20));
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                                let cur_mode = info.smartshift_mode.unwrap_or(2);
                                 let mode_lbl = match cur_mode {
                                     1 => if is_tr { "SmartShift: Serbest" } else { "SmartShift: Free-Spin" },
                                     _ => if is_tr { "SmartShift: Kademeli" } else { "SmartShift: Ratchet" },
@@ -2039,7 +2076,93 @@ impl RgbUiApp {
                                             device_id: id.clone(),
                                             patch: rgb_core::MouseTuningPatch {
                                                 smartshift_mode: Some(target_mode),
-                                                smartshift_threshold: info.smartshift_threshold,
+                                                smartshift_threshold: Some(thresh),
+                                                ..Default::default()
+                                            },
+                                        });
+                                    }
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(if is_tr { "Hassasiyet:" } else { "Sensitivity:" })
+                                        .size(10.5)
+                                        .color(TEXT_MUTED),
+                                );
+                                let sl = ui.add(egui::Slider::new(&mut thresh, 1..=255));
+                                if sl.drag_stopped() || (sl.changed() && !sl.dragged()) {
+                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                        device_id: id.clone(),
+                                        patch: rgb_core::MouseTuningPatch {
+                                            smartshift_mode: Some(cur_mode),
+                                            smartshift_threshold: Some(thresh),
+                                            ..Default::default()
+                                        },
+                                    });
+                                }
+                            });
+                            self.mouse_ss_thresh_draft.insert(id.clone(), thresh);
+                        }
+                        if info.hires_scroll_supported {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                                let mut hr = info.hires_scroll_enabled;
+                                let mut inv = info.scroll_inverted;
+                                if ui
+                                    .checkbox(
+                                        &mut hr,
+                                        if is_tr { "Yüksek Çöz. Kaydırma" } else { "Hi-Res Scroll" },
+                                    )
+                                    .changed()
+                                {
+                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                        device_id: id.clone(),
+                                        patch: rgb_core::MouseTuningPatch {
+                                            hires_scroll: Some(hr),
+                                            ..Default::default()
+                                        },
+                                    });
+                                }
+                                if ui
+                                    .checkbox(
+                                        &mut inv,
+                                        if is_tr { "Ters Kaydırma" } else { "Invert Scroll" },
+                                    )
+                                    .changed()
+                                {
+                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                        device_id: id.clone(),
+                                        patch: rgb_core::MouseTuningPatch {
+                                            scroll_inverted: Some(inv),
+                                            ..Default::default()
+                                        },
+                                    });
+                                }
+                            });
+                        }
+                        if info.host_count > 1 {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                ui.label(RichText::new("Easy-Switch:").size(10.5).color(CYAN_SOFT));
+                                for h in 0..info.host_count {
+                                    let active = info.current_host == Some(h);
+                                    let btn = egui::Button::new(
+                                        RichText::new(format!("PC {}", h + 1))
+                                            .size(10.5)
+                                            .strong()
+                                            .color(if active {
+                                                Color32::from_rgb(5, 17, 29)
+                                            } else {
+                                                TEXT_MUTED
+                                            }),
+                                    )
+                                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                                    .corner_radius(CornerRadius::same(255));
+                                    if ui.add(btn).clicked() {
+                                        self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                            device_id: id.clone(),
+                                            patch: rgb_core::MouseTuningPatch {
+                                                switch_host: Some(h),
                                                 ..Default::default()
                                             },
                                         });
@@ -2048,6 +2171,11 @@ impl RgbUiApp {
                             });
                         }
                         if !info.programmable_buttons.is_empty() {
+                            let dev_actions = self
+                                .button_actions
+                                .get(&id)
+                                .cloned()
+                                .unwrap_or_default();
                             ui.collapsing(
                                 RichText::new(if is_tr {
                                     format!("Programlanabilir Tuşlar ({})", info.programmable_buttons.len())
@@ -2055,40 +2183,102 @@ impl RgbUiApp {
                                     format!("Programmable Buttons ({})", info.programmable_buttons.len())
                                 })
                                 .size(10.5)
-                                .color(TEXT_MUTED),
+                                .color(CYAN_SOFT),
                                 |ui| {
+                                    let mut pending_action: Option<(u16, rgb_core::ButtonAction)> = None;
                                     for b in info.programmable_buttons.iter().take(12) {
-                                        ui.horizontal(|ui| {
+                                        let cur_act = dev_actions
+                                            .get(&b.cid)
+                                            .cloned()
+                                            .unwrap_or({
+                                                if let Some(rm) = b.remapped_to_cid {
+                                                    rgb_core::ButtonAction::HardwareRemap { target_cid: rm }
+                                                } else {
+                                                    rgb_core::ButtonAction::Default
+                                                }
+                                            });
+                                        let is_custom = !matches!(cur_act, rgb_core::ButtonAction::Default);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                                             ui.label(
-                                                RichText::new(format!("CID 0x{:04X}", b.cid))
+                                                RichText::new(cid_label(b.cid, is_tr))
                                                     .size(10.5)
+                                                    .strong()
                                                     .color(TEXT_PRIMARY),
-                                            );
-                                            if let Some(rm) = b.remapped_to_cid {
-                                                ui.label(
-                                                    RichText::new(format!("→ 0x{:04X}", rm))
-                                                        .size(10.5)
-                                                        .color(CYAN_SOFT),
-                                                );
-                                                if ui
+                                            )
+                                            .on_hover_text(format!("CID 0x{:04X}", b.cid));
+                                            ComboBox::from_id_salt(("btn_act", &id, b.cid))
+                                                .width(165.0)
+                                                .selected_text(action_summary(&cur_act, is_tr))
+                                                .show_ui(ui, |ui| {
+                                                    if ui
+                                                        .selectable_label(
+                                                            matches!(cur_act, rgb_core::ButtonAction::Default),
+                                                            if is_tr { "Varsayılan" } else { "Default" },
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        pending_action = Some((b.cid, rgb_core::ButtonAction::Default));
+                                                    }
+                                                    ui.separator();
+                                                    for &(pid, en, tr_lbl) in PRESET_BUTTON_ACTIONS {
+                                                        let lbl = if is_tr { tr_lbl } else { en };
+                                                        let sel = matches!(&cur_act, rgb_core::ButtonAction::Preset { id: x } if x == pid);
+                                                        if ui.selectable_label(sel, lbl).clicked() {
+                                                            pending_action = Some((
+                                                                b.cid,
+                                                                rgb_core::ButtonAction::Preset { id: pid.to_string() },
+                                                            ));
+                                                        }
+                                                    }
+                                                    ui.separator();
+                                                    for &(tcid, en, tr_lbl) in HW_REMAP_TARGETS {
+                                                        let lbl = if is_tr { tr_lbl } else { en };
+                                                        let sel = matches!(cur_act, rgb_core::ButtonAction::HardwareRemap { target_cid } if target_cid == tcid);
+                                                        if ui.selectable_label(sel, lbl).clicked() {
+                                                            pending_action = Some((
+                                                                b.cid,
+                                                                rgb_core::ButtonAction::HardwareRemap { target_cid: tcid },
+                                                            ));
+                                                        }
+                                                    }
+                                                    ui.separator();
+                                                    if ui
+                                                        .selectable_label(
+                                                            false,
+                                                            if is_tr { "Özel Kısayol..." } else { "Custom Shortcut..." },
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        self.shortcut_modal_target = Some((id.clone(), b.cid));
+                                                    }
+                                                    if ui
+                                                        .selectable_label(
+                                                            false,
+                                                            if is_tr { "Makro Kaydet..." } else { "Record Macro..." },
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        self.macro_modal_target = Some((id.clone(), b.cid));
+                                                        self.macro_steps_buf.clear();
+                                                        self.macro_recording = false;
+                                                        self.macro_last_ts = None;
+                                                    }
+                                                });
+                                            if is_custom
+                                                && ui
                                                     .small_button(if is_tr { "Sıfırla" } else { "Reset" })
                                                     .clicked()
-                                                {
-                                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
-                                                        device_id: id.clone(),
-                                                        patch: rgb_core::MouseTuningPatch {
-                                                            button_remap: Some((b.cid, None)),
-                                                            ..Default::default()
-                                                        },
-                                                    });
-                                                }
-                                            } else {
-                                                ui.label(
-                                                    RichText::new(if is_tr { "Varsayılan" } else { "Default" })
-                                                        .size(10.5)
-                                                        .color(TEXT_MUTED),
-                                                );
+                                            {
+                                                pending_action = Some((b.cid, rgb_core::ButtonAction::Default));
                                             }
+                                        });
+                                    }
+                                    if let Some((cid, action)) = pending_action {
+                                        self.worker.send(ApiCommand::SetButtonAction {
+                                            device_id: id.clone(),
+                                            cid,
+                                            action,
                                         });
                                     }
                                 },
@@ -4040,6 +4230,191 @@ impl RgbUiApp {
         self.draw_setup_modal(ctx);
         self.draw_fan_import_modal(ctx);
 
+        if let Some((dev_id, cid)) = self.shortcut_modal_target.clone() {
+            let is_tr = matches!(self.lang, Lang::Tr);
+            egui::Window::new(if is_tr {
+                "Özel Kısayol Ata"
+            } else {
+                "Assign Custom Shortcut"
+            })
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(cid_label(cid, is_tr))
+                        .size(12.0)
+                        .strong()
+                        .color(CYAN_SOFT),
+                );
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.shortcut_ctrl, "Ctrl");
+                    ui.checkbox(&mut self.shortcut_alt, "Alt");
+                    ui.checkbox(&mut self.shortcut_shift, "Shift");
+                    ui.checkbox(&mut self.shortcut_win, "Win");
+                });
+                let cur_key_name = SHORTCUT_KEYS
+                    .iter()
+                    .find(|(vk, _)| *vk == self.shortcut_vk)
+                    .map(|(_, n)| *n)
+                    .unwrap_or("Key");
+                ComboBox::from_id_salt("shortcut_vk_combo")
+                    .selected_text(cur_key_name)
+                    .show_ui(ui, |ui| {
+                        for &(vk, name) in SHORTCUT_KEYS {
+                            ui.selectable_value(&mut self.shortcut_vk, vk, name);
+                        }
+                    });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(self.lang, "btn_save"),
+                        BtnStyle::PrimaryGradient,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.worker.send(ApiCommand::SetButtonAction {
+                            device_id: dev_id,
+                            cid,
+                            action: rgb_core::ButtonAction::Shortcut {
+                                ctrl: self.shortcut_ctrl,
+                                alt: self.shortcut_alt,
+                                shift: self.shortcut_shift,
+                                win: self.shortcut_win,
+                                vk: self.shortcut_vk,
+                            },
+                        });
+                        self.shortcut_modal_target = None;
+                    }
+                    if ui.button(tr(self.lang, "btn_cancel")).clicked() {
+                        self.shortcut_modal_target = None;
+                    }
+                });
+            });
+        }
+
+        if let Some((dev_id, cid)) = self.macro_modal_target.clone() {
+            let is_tr = matches!(self.lang, Lang::Tr);
+            if self.macro_recording {
+                let events = ctx.input(|i| i.events.clone());
+                for ev in events {
+                    if let egui::Event::Key { key, pressed, repeat: false, .. } = ev {
+                        if let Some(vk) = egui_key_to_vk(key) {
+                            let now = Instant::now();
+                            let delay_ms = self
+                                .macro_last_ts
+                                .map(|prev| now.duration_since(prev).as_millis().min(5000) as u32)
+                                .unwrap_or(0);
+                            self.macro_last_ts = Some(now);
+                            self.macro_steps_buf.push(rgb_core::MacroStep {
+                                vk,
+                                down: pressed,
+                                delay_ms,
+                            });
+                        }
+                    }
+                }
+            }
+            egui::Window::new(if is_tr {
+                "Makro Kaydedici"
+            } else {
+                "Macro Recorder"
+            })
+            .collapsible(false)
+            .resizable(false)
+            .default_width(380.0)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(if is_tr { "Ad:" } else { "Name:" });
+                    ui.add(egui::TextEdit::singleline(&mut self.macro_name_buf).desired_width(200.0));
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        if self.macro_recording {
+                            if is_tr { "Kaydı Durdur" } else { "Stop Recording" }
+                        } else if is_tr {
+                            "Kaydı Başlat"
+                        } else {
+                            "Start Recording"
+                        },
+                        if self.macro_recording {
+                            BtnStyle::Danger
+                        } else {
+                            BtnStyle::PrimaryGradient
+                        },
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.macro_recording = !self.macro_recording;
+                        if self.macro_recording {
+                            self.macro_last_ts = Some(Instant::now());
+                        }
+                    }
+                    if ui.button(if is_tr { "Temizle" } else { "Clear" }).clicked() {
+                        self.macro_steps_buf.clear();
+                    }
+                });
+                ui.add_space(4.0);
+                ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                    if self.macro_steps_buf.is_empty() {
+                        ui.label(
+                            RichText::new(if is_tr {
+                                "Kayıt başlatıp klavye tuşlarına basın..."
+                            } else {
+                                "Start recording and press keyboard keys..."
+                            })
+                            .size(11.0)
+                            .color(TEXT_MUTED),
+                        );
+                    } else {
+                        for st in &self.macro_steps_buf {
+                            let dir = if st.down { "↓" } else { "↑" };
+                            ui.label(
+                                RichText::new(format!("+{}ms  VK 0x{:02X} {}", st.delay_ms, st.vk, dir))
+                                    .size(10.5)
+                                    .color(TEXT_PRIMARY),
+                            );
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(self.lang, "btn_save"),
+                        BtnStyle::PrimaryGradient,
+                        !self.macro_steps_buf.is_empty(),
+                    )
+                    .clicked()
+                    {
+                        self.macro_recording = false;
+                        self.worker.send(ApiCommand::SetButtonAction {
+                            device_id: dev_id,
+                            cid,
+                            action: rgb_core::ButtonAction::Macro {
+                                name: self.macro_name_buf.trim().to_string(),
+                                steps: self.macro_steps_buf.clone(),
+                            },
+                        });
+                        self.macro_modal_target = None;
+                    }
+                    if ui.button(tr(self.lang, "btn_cancel")).clicked() {
+                        self.macro_recording = false;
+                        self.macro_modal_target = None;
+                    }
+                });
+            });
+        }
+
         if self.show_settings_import_modal {
             let lang = self.lang;
             egui::Window::new(if lang == Lang::Tr {
@@ -4899,6 +5274,128 @@ pub fn parse_profiles_json(raw: &str) -> std::result::Result<Vec<Profile>, Strin
 
 fn default_offline_profiles() -> Vec<Profile> {
     rgb_core::AppConfig::default().profiles
+}
+
+const PRESET_BUTTON_ACTIONS: &[(&str, &str, &str)] = &[
+    ("copy", "Copy (Ctrl+C)", "Kopyala (Ctrl+C)"),
+    ("cut", "Cut (Ctrl+X)", "Kes (Ctrl+X)"),
+    ("paste", "Paste (Ctrl+V)", "Yapıştır (Ctrl+V)"),
+    ("undo", "Undo (Ctrl+Z)", "Geri Al (Ctrl+Z)"),
+    ("redo", "Redo (Ctrl+Y)", "Yinele (Ctrl+Y)"),
+    ("select_all", "Select All (Ctrl+A)", "Tümünü Seç (Ctrl+A)"),
+    ("find", "Find (Ctrl+F)", "Bul (Ctrl+F)"),
+    ("refresh_f5", "Refresh (F5)", "Sayfa Yenile (F5)"),
+    ("new_tab", "New Tab (Ctrl+T)", "Yeni Sekme (Ctrl+T)"),
+    ("close_tab", "Close Tab (Ctrl+W)", "Sekme Kapat (Ctrl+W)"),
+    ("alt_tab", "Switch App (Alt+Tab)", "Uygulama Değiştir (Alt+Tab)"),
+    ("win_tab", "Task View (Win+Tab)", "Görev Görünümü (Win+Tab)"),
+    ("show_desktop", "Show Desktop (Win+D)", "Masaüstü (Win+D)"),
+    ("screenshot", "Screenshot (Win+Shift+S)", "Ekran Görüntüsü (Win+Shift+S)"),
+    ("lock_screen", "Lock PC (Win+L)", "Kilitle (Win+L)"),
+    ("vol_mute", "Mute Audio", "Sesi Kapat"),
+    ("vol_up", "Volume Up", "Ses Aç"),
+    ("vol_down", "Volume Down", "Ses Kıs"),
+    ("media_play_pause", "Play / Pause", "Oynat / Duraklat"),
+    ("media_next", "Next Track", "Sonraki Parça"),
+    ("media_prev", "Previous Track", "Önceki Parça"),
+    ("cycle_audio", "Switch Audio Device", "Ses Cihazı Değiştir"),
+    ("rgb_toggle_power", "RGB On / Off", "RGB Aç / Kapa"),
+    ("rgb_next_profile", "Next RGB Profile", "Sonraki RGB Profili"),
+];
+
+const HW_REMAP_TARGETS: &[(u16, &str, &str)] = &[
+    (0x0052, "HW: Middle Click", "Donanım: Orta Tık"),
+    (0x0053, "HW: Back", "Donanım: Geri"),
+    (0x0056, "HW: Forward", "Donanım: İleri"),
+    (0x00C4, "HW: SmartShift Toggle", "Donanım: SmartShift Modu"),
+];
+
+const SHORTCUT_KEYS: &[(u16, &str)] = &[
+    (b'A' as u16, "A"), (b'B' as u16, "B"), (b'C' as u16, "C"), (b'D' as u16, "D"),
+    (b'E' as u16, "E"), (b'F' as u16, "F"), (b'G' as u16, "G"), (b'H' as u16, "H"),
+    (b'I' as u16, "I"), (b'J' as u16, "J"), (b'K' as u16, "K"), (b'L' as u16, "L"),
+    (b'M' as u16, "M"), (b'N' as u16, "N"), (b'O' as u16, "O"), (b'P' as u16, "P"),
+    (b'Q' as u16, "Q"), (b'R' as u16, "R"), (b'S' as u16, "S"), (b'T' as u16, "T"),
+    (b'U' as u16, "U"), (b'V' as u16, "V"), (b'W' as u16, "W"), (b'X' as u16, "X"),
+    (b'Y' as u16, "Y"), (b'Z' as u16, "Z"),
+    (0x70, "F1"), (0x71, "F2"), (0x72, "F3"), (0x73, "F4"),
+    (0x74, "F5"), (0x75, "F6"), (0x76, "F7"), (0x77, "F8"),
+    (0x78, "F9"), (0x79, "F10"), (0x7A, "F11"), (0x7B, "F12"),
+    (0x0D, "Enter"), (0x1B, "Esc"), (0x09, "Tab"), (0x20, "Space"),
+    (0x2E, "Delete"), (0x08, "Backspace"),
+    (0x26, "Up"), (0x28, "Down"), (0x25, "Left"), (0x27, "Right"),
+];
+
+fn cid_label(cid: u16, is_tr: bool) -> String {
+    match cid {
+        0x0050 => if is_tr { "Sol Tık" } else { "Left Click" }.into(),
+        0x0051 => if is_tr { "Sağ Tık" } else { "Right Click" }.into(),
+        0x0052 => if is_tr { "Orta Tık" } else { "Middle Click" }.into(),
+        0x0053 => if is_tr { "Geri Tuşu" } else { "Back" }.into(),
+        0x0056 => if is_tr { "İleri Tuşu" } else { "Forward" }.into(),
+        0x00C3 => if is_tr { "Başparmak (Gesture)" } else { "Thumb (Gesture)" }.into(),
+        0x00C4 => if is_tr { "SmartShift Mod Tuşu" } else { "Mode Shift" }.into(),
+        0x00D7 => if is_tr { "Yatay Teker / Kanal" } else { "Thumb Wheel / Host" }.into(),
+        0x00FD => if is_tr { "DPI Döngüsü" } else { "DPI Cycle" }.into(),
+        _ => if is_tr { format!("Tuş 0x{cid:04X}") } else { format!("Button 0x{cid:04X}") },
+    }
+}
+
+fn action_summary(act: &rgb_core::ButtonAction, is_tr: bool) -> String {
+    match act {
+        rgb_core::ButtonAction::Default => if is_tr { "Varsayılan".into() } else { "Default".into() },
+        rgb_core::ButtonAction::HardwareRemap { target_cid } => {
+            HW_REMAP_TARGETS
+                .iter()
+                .find(|(c, _, _)| *c == *target_cid)
+                .map(|(_, en, tr_l)| if is_tr { (*tr_l).into() } else { (*en).into() })
+                .unwrap_or_else(|| format!("HW 0x{target_cid:04X}"))
+        }
+        rgb_core::ButtonAction::Preset { id } => {
+            PRESET_BUTTON_ACTIONS
+                .iter()
+                .find(|(p, _, _)| *p == id.as_str())
+                .map(|(_, en, tr_l)| if is_tr { (*tr_l).into() } else { (*en).into() })
+                .unwrap_or_else(|| id.clone())
+        }
+        rgb_core::ButtonAction::Shortcut { ctrl, alt, shift, win, vk } => {
+            let mut parts = Vec::new();
+            if *ctrl { parts.push("Ctrl".to_string()); }
+            if *alt { parts.push("Alt".to_string()); }
+            if *shift { parts.push("Shift".to_string()); }
+            if *win { parts.push("Win".to_string()); }
+            let key = SHORTCUT_KEYS.iter().find(|(k, _)| *k == *vk).map(|(_, n)| *n).unwrap_or("Key");
+            parts.push(key.to_string());
+            parts.join("+")
+        }
+        rgb_core::ButtonAction::Macro { name, steps } => {
+            let label = if name.is_empty() { "Macro" } else { name.as_str() };
+            format!("{} ({})", label, steps.len())
+        }
+    }
+}
+
+fn egui_key_to_vk(key: egui::Key) -> Option<u16> {
+    use egui::Key;
+    Some(match key {
+        Key::A => b'A' as u16, Key::B => b'B' as u16, Key::C => b'C' as u16, Key::D => b'D' as u16,
+        Key::E => b'E' as u16, Key::F => b'F' as u16, Key::G => b'G' as u16, Key::H => b'H' as u16,
+        Key::I => b'I' as u16, Key::J => b'J' as u16, Key::K => b'K' as u16, Key::L => b'L' as u16,
+        Key::M => b'M' as u16, Key::N => b'N' as u16, Key::O => b'O' as u16, Key::P => b'P' as u16,
+        Key::Q => b'Q' as u16, Key::R => b'R' as u16, Key::S => b'S' as u16, Key::T => b'T' as u16,
+        Key::U => b'U' as u16, Key::V => b'V' as u16, Key::W => b'W' as u16, Key::X => b'X' as u16,
+        Key::Y => b'Y' as u16, Key::Z => b'Z' as u16,
+        Key::Num0 => b'0' as u16, Key::Num1 => b'1' as u16, Key::Num2 => b'2' as u16, Key::Num3 => b'3' as u16,
+        Key::Num4 => b'4' as u16, Key::Num5 => b'5' as u16, Key::Num6 => b'6' as u16, Key::Num7 => b'7' as u16,
+        Key::Num8 => b'8' as u16, Key::Num9 => b'9' as u16,
+        Key::F1 => 0x70, Key::F2 => 0x71, Key::F3 => 0x72, Key::F4 => 0x73,
+        Key::F5 => 0x74, Key::F6 => 0x75, Key::F7 => 0x76, Key::F8 => 0x77,
+        Key::F9 => 0x78, Key::F10 => 0x79, Key::F11 => 0x7A, Key::F12 => 0x7B,
+        Key::Enter => 0x0D, Key::Escape => 0x1B, Key::Tab => 0x09, Key::Space => 0x20,
+        Key::Delete => 0x2E, Key::Backspace => 0x08,
+        Key::ArrowUp => 0x26, Key::ArrowDown => 0x28, Key::ArrowLeft => 0x25, Key::ArrowRight => 0x27,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

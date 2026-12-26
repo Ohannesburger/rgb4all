@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod actions;
 mod automation;
 mod plugins;
 mod server;
@@ -495,6 +496,8 @@ async fn run_async_server(
         tel_engine.run_telemetry_loop().await;
     });
     plugins.start_installed_workers();
+    let actions = actions::ButtonActionManager::load_default();
+    actions.start_worker(Arc::clone(&engine));
 
     let app = server::build_router(server::AppState {
         engine,
@@ -502,6 +505,7 @@ async fn run_async_server(
         discover_fn,
         automation,
         plugins,
+        actions,
         lan_enabled,
         api_token,
         no_tray,

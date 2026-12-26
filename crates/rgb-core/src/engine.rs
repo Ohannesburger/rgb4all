@@ -537,6 +537,39 @@ impl RgbEngine {
         Ok(m.device.get_mouse_tuning())
     }
 
+    pub fn poll_diverted_events(&self) -> Vec<(String, u16)> {
+        let mut out = Vec::new();
+        let mut guard = lock_unpoisoned(&self.devices);
+        for m in guard.iter_mut() {
+            let cids = m.device.poll_diverted_cids();
+            for cid in cids {
+                out.push((m.device.id().to_string(), cid));
+            }
+        }
+        out
+    }
+
+    pub fn cycle_next_profile(&self) -> Option<String> {
+        let next_name = {
+            let cfg = lock_unpoisoned(&self.config);
+            if cfg.profiles.is_empty() {
+                return None;
+            }
+            let cur = lock_unpoisoned(&self.active_profile).clone();
+            let idx = cur
+                .as_deref()
+                .and_then(|c| cfg.profiles.iter().position(|p| p.name == c))
+                .map(|i| (i + 1) % cfg.profiles.len())
+                .unwrap_or(0);
+            cfg.profiles[idx].name.clone()
+        };
+        if self.apply_profile(&next_name) {
+            Some(next_name)
+        } else {
+            None
+        }
+    }
+
     pub fn set_mouse_tuning(
         &self,
         device_id: &str,

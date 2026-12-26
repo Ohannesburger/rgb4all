@@ -212,6 +212,44 @@ pub struct RawBatteryInfo {
     pub sleeping: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MacroStep {
+    pub vk: u16,
+    pub down: bool,
+    #[serde(default)]
+    pub delay_ms: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ButtonAction {
+    #[default]
+    Default,
+    HardwareRemap {
+        target_cid: u16,
+    },
+    Preset {
+        id: String,
+    },
+    Shortcut {
+        #[serde(default)]
+        ctrl: bool,
+        #[serde(default)]
+        alt: bool,
+        #[serde(default)]
+        shift: bool,
+        #[serde(default)]
+        win: bool,
+        vk: u16,
+    },
+    Macro {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        steps: Vec<MacroStep>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ProgrammableButtonInfo {
     pub cid: u16,
@@ -238,6 +276,18 @@ pub struct MouseTuningInfo {
     pub smartshift_mode: Option<u8>,
     #[serde(default)]
     pub smartshift_threshold: Option<u8>,
+    /// Logitech HID++ `0x2121` Hi-Res / Inverted scroll wheel support.
+    #[serde(default)]
+    pub hires_scroll_supported: bool,
+    #[serde(default)]
+    pub hires_scroll_enabled: bool,
+    #[serde(default)]
+    pub scroll_inverted: bool,
+    /// Logitech HID++ `0x1814`/`0x1815` Easy-Switch multi-host support.
+    #[serde(default)]
+    pub host_count: u8,
+    #[serde(default)]
+    pub current_host: Option<u8>,
     /// Logitech HID++ `0x1B04` programmable buttons/controls (`MX Master 3S`, `G903`, `G915`).
     #[serde(default)]
     pub programmable_buttons: Vec<ProgrammableButtonInfo>,
@@ -254,7 +304,15 @@ pub struct MouseTuningPatch {
     #[serde(default)]
     pub smartshift_threshold: Option<u8>,
     #[serde(default)]
+    pub hires_scroll: Option<bool>,
+    #[serde(default)]
+    pub scroll_inverted: Option<bool>,
+    #[serde(default)]
+    pub switch_host: Option<u8>,
+    #[serde(default)]
     pub button_remap: Option<(u16, Option<u16>)>,
+    #[serde(default)]
+    pub divert_cid: Option<(u16, bool)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

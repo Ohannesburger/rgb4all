@@ -32,6 +32,9 @@ const FEAT_REPORT_RATE: u16 = 0x8060;
 const FEAT_EXTENDED_REPORT_RATE: u16 = 0x8061;
 const FEAT_SMARTSHIFT: u16 = 0x2110;
 const FEAT_SMARTSHIFT_ENHANCED: u16 = 0x2111;
+const FEAT_HIRES_WHEEL: u16 = 0x2121;
+const FEAT_CHANGE_HOST: u16 = 0x1814;
+const FEAT_HOSTS_INFO: u16 = 0x1815;
 const FEAT_REPROG_CONTROLS_V4: u16 = 0x1B04;
 
 pub struct LogitechDevice {
@@ -42,6 +45,8 @@ pub struct LogitechDevice {
     dev_idx: u8,
     sw_seq: u8,
     feat_1d4b_idx: Option<u8>,
+    feat_1b04_idx: Option<u8>,
+    prev_diverted_cids: Vec<u16>,
     feat_4522_idx: Option<u8>,
     feat_8040_idx: Option<u8>,
     feat_8100_idx: Option<u8>,
@@ -646,6 +651,11 @@ impl RgbDevice for LogitechDevice {
             smartshift_supported: false,
             smartshift_mode: None,
             smartshift_threshold: None,
+            hires_scroll_supported: false,
+            hires_scroll_enabled: false,
+            scroll_inverted: false,
+            host_count: 0,
+            current_host: None,
             programmable_buttons: Vec::new(),
         };
         let mut any = false;
@@ -712,8 +722,34 @@ impl RgbDevice for LogitechDevice {
             }
         }
 
+        // Hi-Res / Inverted Scroll Wheel (0x2121 — MX Master 3/3S/4, Anywhere, etc.)
+        if let Ok(Some(w_idx)) = self.query_feature_index(FEAT_HIRES_WHEEL, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(w_idx, 0x10, &[], 300) {
+                info.hires_scroll_supported = true;
+                info.scroll_inverted = (resp[4] & 0x04) != 0;
+                info.hires_scroll_enabled = (resp[4] & 0x02) != 0;
+                any = true;
+            }
+        }
+
+        // Easy-Switch Multi-Host Info (0x1815 / 0x1814)
+        if let Ok(Some(h_idx)) = self.query_feature_index(FEAT_HOSTS_INFO, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(h_idx, 0x00, &[], 300) {
+                info.host_count = resp[5].min(6);
+                info.current_host = Some(resp[6]);
+                any = true;
+            }
+        } else if let Ok(Some(ch_idx)) = self.query_feature_index(FEAT_CHANGE_HOST, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(ch_idx, 0x00, &[], 300) {
+                info.host_count = resp[4].min(6);
+                info.current_host = Some(resp[5]);
+                any = true;
+            }
+        }
+
         // Programmable Controls V4 (0x1B04 — MX Master 3S, G903 Lightspeed, G915 TKL)
         if let Ok(Some(rc_idx)) = self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350) {
+            self.feat_1b04_idx = Some(rc_idx);
             if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 350) {
                 let count = cnt_resp[4].min(24) as usize;
                 for i in 0..count {
@@ -788,17 +824,88 @@ impl RgbDevice for LogitechDevice {
                 bail!("Device does not expose HID++ SmartShift (0x2111/0x2110)");
             }
         }
+        if patch.hires_scroll.is_some() || patch.scroll_inverted.is_some() {
+            let w_idx = self
+                .query_feature_index(FEAT_HIRES_WHEEL, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x2121 Hi-Res Wheel"))?;
+            let cur = self
+                .hidpp_tx_timeout(w_idx, 0x10, &[], 250)
+                .map(|r| r[4])
+                .unwrap_or(0x02);
+            let mut flags = cur & 0x07;
+            if let Some(hr) = patch.hires_scroll {
+                if hr {
+                    flags |= 0x02;
+                } else {
+                    flags &= !0x02;
+                }
+            }
+            if let Some(inv) = patch.scroll_inverted {
+                if inv {
+                    flags |= 0x04;
+                } else {
+                    flags &= !0x04;
+                }
+            }
+            self.hidpp_tx_timeout(w_idx, 0x20, &[flags], 250)?;
+        }
+        if let Some(host_idx) = patch.switch_host {
+            let ch_idx = self
+                .query_feature_index(FEAT_CHANGE_HOST, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1814 Easy-Switch"))?;
+            self.hidpp_tx_timeout(ch_idx, 0x10, &[host_idx], 250)?;
+        }
         if let Some((src_cid, dst_cid_opt)) = patch.button_remap {
             let rc_idx = self
                 .query_feature_index(FEAT_REPROG_CONTROLS_V4, 220)?
                 .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1B04 Programmable Controls"))?;
+            self.feat_1b04_idx = Some(rc_idx);
             let [s_hi, s_lo] = src_cid.to_be_bytes();
             let [d_hi, d_lo] = dst_cid_opt.unwrap_or(0).to_be_bytes();
-            // Flag byte 0x00 = keep default routing, 0x02 = update remap target
-            let flags = if dst_cid_opt.is_some() { 0x02 } else { 0x00 };
+            let flags = 0x02;
             self.hidpp_tx_timeout(rc_idx, 0x30, &[s_hi, s_lo, flags, d_hi, d_lo], 250)?;
         }
+        if let Some((cid, divert)) = patch.divert_cid {
+            let rc_idx = self
+                .query_feature_index(FEAT_REPROG_CONTROLS_V4, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1B04 Programmable Controls"))?;
+            self.feat_1b04_idx = Some(rc_idx);
+            let [c_hi, c_lo] = cid.to_be_bytes();
+            // 0x03 = dvalid | divert; 0x02 = dvalid | !divert
+            let flags = if divert { 0x03 } else { 0x02 };
+            self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, flags, 0x00, 0x00], 250)?;
+        }
         Ok(())
+    }
+
+    fn poll_diverted_cids(&mut self) -> Vec<u16> {
+        let Some(rc_idx) = self.feat_1b04_idx else {
+            return Vec::new();
+        };
+        let mut newly_pressed = Vec::new();
+        let mut buf = [0u8; HIDPP_LONG_LEN];
+        for _ in 0..8 {
+            match self.hid.read_report_timeout(&mut buf, 0) {
+                Ok(n) if n >= 12 => {
+                    if buf[1] == self.dev_idx && buf[2] == rc_idx && (buf[3] >> 4) == 0x00 {
+                        let mut cur = Vec::with_capacity(4);
+                        for chunk in buf[4..12].as_chunks::<2>().0 {
+                            let cid = u16::from_be_bytes([chunk[0], chunk[1]]);
+                            if cid == 0 {
+                                break;
+                            }
+                            cur.push(cid);
+                            if !self.prev_diverted_cids.contains(&cid) {
+                                newly_pressed.push(cid);
+                            }
+                        }
+                        self.prev_diverted_cids = cur;
+                    }
+                }
+                _ => break,
+            }
+        }
+        newly_pressed
     }
 }
 
@@ -965,6 +1072,8 @@ pub fn probe_hidpp_battery_standalone(
         dev_idx,
         sw_seq: 0x08,
         feat_1d4b_idx: None,
+        feat_1b04_idx: None,
+        prev_diverted_cids: Vec::new(),
         feat_4522_idx: None,
         feat_8040_idx: None,
         feat_8100_idx: None,
@@ -1177,6 +1286,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     dev_idx,
                     sw_seq: 0x08,
                     feat_1d4b_idx: None,
+        feat_1b04_idx: None,
+        prev_diverted_cids: Vec::new(),
                     feat_4522_idx: None,
                     feat_8040_idx: None,
                     feat_8100_idx: None,
@@ -1287,6 +1398,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 dev_idx: probe_idx,
                                 sw_seq: 0x08,
                                 feat_1d4b_idx: None,
+        feat_1b04_idx: None,
+        prev_diverted_cids: Vec::new(),
                                 feat_4522_idx: None,
                                 feat_8040_idx: None,
                                 feat_8100_idx: None,

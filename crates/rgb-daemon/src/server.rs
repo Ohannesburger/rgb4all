@@ -38,6 +38,7 @@ pub struct AppState {
     pub discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync>,
     pub automation: Arc<AutomationManager>,
     pub plugins: Arc<PluginManager>,
+    pub actions: Arc<crate::actions::ButtonActionManager>,
     pub lan_enabled: bool,
     pub api_token: Option<String>,
     pub no_tray: bool,
@@ -207,6 +208,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/all/effect", post(post_all_effect))
         .route("/api/devices/:id/state", post(post_device_state))
         .route("/api/devices/:id/mouse-tuning", get(get_mouse_tuning).post(post_mouse_tuning))
+        .route("/api/devices/:id/button-actions", get(get_button_actions).post(post_button_action))
         .route("/api/automation", post(post_automation))
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles/export", get(get_export_profiles))
@@ -442,6 +444,33 @@ async fn post_mouse_tuning(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     res.map(Json).ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn get_button_actions(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Json<std::collections::HashMap<u16, rgb_core::ButtonAction>> {
+    Json(st.actions.get_device_actions(&id))
+}
+
+#[derive(Deserialize)]
+struct SetButtonActionReq {
+    cid: u16,
+    action: rgb_core::ButtonAction,
+}
+
+async fn post_button_action(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<SetButtonActionReq>,
+) -> Result<Json<std::collections::HashMap<u16, rgb_core::ButtonAction>>, StatusCode> {
+    let acts = Arc::clone(&st.actions);
+    let eng = Arc::clone(&st.engine);
+    let res = tokio::task::spawn_blocking(move || acts.set_action(&eng, &id, req.cid, req.action))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(Json(res))
 }
 
 async fn post_automation(

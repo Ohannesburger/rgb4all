@@ -376,6 +376,12 @@ pub enum ApiCommand {
         device_id: String,
         patch: rgb_core::MouseTuningPatch,
     },
+    FetchButtonActions(String),
+    SetButtonAction {
+        device_id: String,
+        cid: u16,
+        action: rgb_core::ButtonAction,
+    },
     ExportAllSettingsFile,
     ImportAllSettingsJson(String),
     ExportHaConfigFile,
@@ -422,6 +428,10 @@ pub enum ApiEvent {
     FanImportError(String),
     FanJsonFileLoaded { path: PathBuf, content: String },
     MouseTuning { device_id: String, info: MouseTuningInfo },
+    ButtonActions {
+        device_id: String,
+        actions: std::collections::HashMap<u16, rgb_core::ButtonAction>,
+    },
     HaSnapshot(HaDashboardSnapshot),
     HardwareReportSaved(Result<String, String>),
     SettingsBackupSaved(Result<String, String>),
@@ -734,6 +744,28 @@ impl ApiWorker {
                             match client.post_plugin_json::<_, MouseTuningInfo>(&ep, &patch) {
                                 Ok(info) => {
                                     let _ = evt_tx.send(ApiEvent::MouseTuning { device_id, info });
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::FetchButtonActions(device_id) => {
+                            let ep = format!("/api/devices/{}/button-actions", url_encode_segment(&device_id));
+                            if let Ok(actions) = client.get_plugin_json::<std::collections::HashMap<u16, rgb_core::ButtonAction>>(&ep) {
+                                let _ = evt_tx.send(ApiEvent::ButtonActions { device_id, actions });
+                            }
+                        }
+                        ApiCommand::SetButtonAction {
+                            device_id,
+                            cid,
+                            action,
+                        } => {
+                            let ep = format!("/api/devices/{}/button-actions", url_encode_segment(&device_id));
+                            let body = serde_json::json!({ "cid": cid, "action": action });
+                            match client.post_plugin_json::<_, std::collections::HashMap<u16, rgb_core::ButtonAction>>(&ep, &body) {
+                                Ok(actions) => {
+                                    let _ = evt_tx.send(ApiEvent::ButtonActions { device_id, actions });
                                 }
                                 Err(e) => {
                                     let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
