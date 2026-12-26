@@ -30,6 +30,9 @@ const FEAT_ONBOARD_PROFILES: u16 = 0x8100;
 const FEAT_ADJUSTABLE_DPI: u16 = 0x2201;
 const FEAT_REPORT_RATE: u16 = 0x8060;
 const FEAT_EXTENDED_REPORT_RATE: u16 = 0x8061;
+const FEAT_SMARTSHIFT: u16 = 0x2110;
+const FEAT_SMARTSHIFT_ENHANCED: u16 = 0x2111;
+const FEAT_REPROG_CONTROLS_V4: u16 = 0x1B04;
 
 pub struct LogitechDevice {
     id: String,
@@ -620,7 +623,7 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn get_mouse_tuning(&mut self) -> Option<rgb_core::MouseTuningInfo> {
-        if self.info.kind != DeviceKind::Mouse {
+        if !matches!(self.info.kind, DeviceKind::Mouse | DeviceKind::Keyboard) {
             return None;
         }
         let mut info = rgb_core::MouseTuningInfo {
@@ -630,48 +633,106 @@ impl RgbDevice for LogitechDevice {
             dpi_step: 50,
             polling_hz: None,
             supported_polling_hz: Vec::new(),
+            smartshift_supported: false,
+            smartshift_mode: None,
+            smartshift_threshold: None,
+            programmable_buttons: Vec::new(),
         };
         let mut any = false;
 
-        if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 200) {
-            if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 220) {
-                let cur = u16::from_be_bytes([resp[5], resp[6]]);
-                if cur > 0 {
-                    info.dpi = Some(cur);
-                    any = true;
+        if self.info.kind == DeviceKind::Mouse {
+            if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 200) {
+                if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 220) {
+                    let cur = u16::from_be_bytes([resp[5], resp[6]]);
+                    if cur > 0 {
+                        info.dpi = Some(cur);
+                        any = true;
+                    }
+                }
+                if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 220) {
+                    let min_v = u16::from_be_bytes([list[5], list[6]]);
+                    if min_v >= 50 {
+                        info.dpi_min = min_v;
+                    }
+                    // Extended range encoding: 0xE000 | step in slot 1, max in slot 2
+                    let w1 = u16::from_be_bytes([list[7], list[8]]);
+                    let w2 = u16::from_be_bytes([list[9], list[10]]);
+                    if (w1 & 0xE000) == 0xE000 && w2 >= info.dpi_min {
+                        let step = (w1 & 0x1FFF).max(1);
+                        info.dpi_step = step;
+                        info.dpi_max = w2;
+                    }
                 }
             }
-            if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 220) {
-                let min_v = u16::from_be_bytes([list[5], list[6]]);
-                if min_v >= 50 {
-                    info.dpi_min = min_v;
+
+            if let Ok(Some(rr_idx)) = self
+                .query_feature_index(FEAT_REPORT_RATE, 200)
+                .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 200))
+            {
+                if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 220) {
+                    let rates = decode_report_rate_mask(list[4]);
+                    if !rates.is_empty() {
+                        info.supported_polling_hz = rates;
+                        any = true;
+                    }
                 }
-                // Extended range encoding: 0xE000 | step in slot 1, max in slot 2
-                let w1 = u16::from_be_bytes([list[7], list[8]]);
-                let w2 = u16::from_be_bytes([list[9], list[10]]);
-                if (w1 & 0xE000) == 0xE000 && w2 >= info.dpi_min {
-                    let step = (w1 & 0x1FFF).max(1);
-                    info.dpi_step = step;
-                    info.dpi_max = w2;
+                if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 220) {
+                    if let Some(hz) = interval_ms_to_hz(cur[4]) {
+                        info.polling_hz = Some(hz);
+                        any = true;
+                    }
+                }
+            }
+
+            // SmartShift Enhanced (0x2111, MX Master 3S) or Classic (0x2110)
+            if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 200) {
+                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x10, &[], 220) {
+                    info.smartshift_supported = true;
+                    info.smartshift_mode = Some(resp[4]);
+                    info.smartshift_threshold = Some(resp[5]);
+                    any = true;
+                }
+            } else if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT, 200) {
+                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x00, &[], 220) {
+                    info.smartshift_supported = true;
+                    info.smartshift_mode = Some(resp[4]);
+                    info.smartshift_threshold = Some(resp[5]);
+                    any = true;
                 }
             }
         }
 
-        if let Ok(Some(rr_idx)) = self
-            .query_feature_index(FEAT_REPORT_RATE, 200)
-            .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 200))
-        {
-            if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 220) {
-                let rates = decode_report_rate_mask(list[4]);
-                if !rates.is_empty() {
-                    info.supported_polling_hz = rates;
-                    any = true;
-                }
-            }
-            if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 220) {
-                if let Some(hz) = interval_ms_to_hz(cur[4]) {
-                    info.polling_hz = Some(hz);
-                    any = true;
+        // Programmable Controls V4 (0x1B04 — MX Master 3S, G903 Lightspeed, G915 TKL)
+        if let Ok(Some(rc_idx)) = self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 200) {
+            if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 220) {
+                let count = cnt_resp[4].min(24) as usize;
+                for i in 0..count {
+                    if let Ok(info_resp) = self.hidpp_tx_timeout(rc_idx, 0x10, &[i as u8], 180) {
+                        let cid = u16::from_be_bytes([info_resp[4], info_resp[5]]);
+                        let flags = u16::from_be_bytes([info_resp[8], info_resp[9]]);
+                        if cid == 0 {
+                            continue;
+                        }
+                        // Only include reprogrammable or divertable controls (bit 4 or bit 5)
+                        if (flags & 0x0030) != 0 || info.programmable_buttons.len() < 12 {
+                            let (diverted, remapped_to_cid) = self
+                                .hidpp_tx_timeout(rc_idx, 0x20, &[info_resp[4], info_resp[5]], 160)
+                                .ok()
+                                .map(|r| {
+                                    let div = (r[6] & 0x01) != 0;
+                                    let rm = u16::from_be_bytes([r[7], r[8]]);
+                                    (div, (rm != 0 && rm != cid).then_some(rm))
+                                })
+                                .unwrap_or((false, None));
+                            info.programmable_buttons.push(rgb_core::ProgrammableButtonInfo {
+                                cid,
+                                flags,
+                                diverted,
+                                remapped_to_cid,
+                            });
+                            any = true;
+                        }
+                    }
                 }
             }
         }
@@ -698,6 +759,34 @@ impl RgbDevice for LogitechDevice {
             let ms = hz_to_interval_ms(target_hz)
                 .ok_or_else(|| anyhow::anyhow!("Unsupported polling rate: {target_hz} Hz"))?;
             self.hidpp_tx_timeout(rr_idx, 0x20, &[ms], 250)?;
+        }
+        Ok(())
+    }
+
+    fn set_mouse_tuning_patch(&mut self, patch: &rgb_core::MouseTuningPatch) -> Result<()> {
+        if patch.dpi.is_some() || patch.polling_hz.is_some() {
+            self.set_mouse_tuning(patch.dpi, patch.polling_hz)?;
+        }
+        if patch.smartshift_mode.is_some() || patch.smartshift_threshold.is_some() {
+            let mode = patch.smartshift_mode.unwrap_or(2);
+            let thresh = patch.smartshift_threshold.unwrap_or(0);
+            if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 220) {
+                self.hidpp_tx_timeout(ss_idx, 0x20, &[mode, thresh, thresh], 250)?;
+            } else if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT, 220) {
+                self.hidpp_tx_timeout(ss_idx, 0x10, &[mode, thresh, thresh], 250)?;
+            } else {
+                bail!("Device does not expose HID++ SmartShift (0x2111/0x2110)");
+            }
+        }
+        if let Some((src_cid, dst_cid_opt)) = patch.button_remap {
+            let rc_idx = self
+                .query_feature_index(FEAT_REPROG_CONTROLS_V4, 220)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1B04 Programmable Controls"))?;
+            let [s_hi, s_lo] = src_cid.to_be_bytes();
+            let [d_hi, d_lo] = dst_cid_opt.unwrap_or(0).to_be_bytes();
+            // Flag byte 0x00 = keep default routing, 0x02 = update remap target
+            let flags = if dst_cid_opt.is_some() { 0x02 } else { 0x00 };
+            self.hidpp_tx_timeout(rc_idx, 0x30, &[s_hi, s_lo, flags, d_hi, d_lo], 250)?;
         }
         Ok(())
     }

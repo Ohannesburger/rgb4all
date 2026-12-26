@@ -183,6 +183,22 @@ impl RgbUiApp {
                     self.show_fan_import_modal = true;
                 }
 
+                if styled_icon_button(
+                    ui,
+                    None,
+                    if is_tr {
+                        "Fan Ayarlarını Dışa Aktar"
+                    } else {
+                        "Export Fan Config"
+                    },
+                    BtnStyle::Ghost,
+                    self.daemon_online,
+                )
+                .clicked()
+                {
+                    self.worker.send(ApiCommand::ExportFanConfigFile);
+                }
+
                 if ui
                     .button(if is_tr { "+ Grafik Eğri" } else { "+ Graph Curve" })
                     .clicked()
@@ -1318,11 +1334,21 @@ fn draw_fan_control_card(
                             .color(DANGER),
                     );
                 } else if card.overridden_external {
-                    ui.label(
-                        RichText::new("WARN: Overridden by external controller")
-                            .size(10.5)
-                            .color(WARN_SOFT),
-                    );
+                    let is_vbios = cfg.zero_rpm_override
+                        && card.target_pct < 30.0
+                        && card.id.starts_with("NVApiWrapper");
+                    let warn_text = if is_vbios {
+                        if is_tr {
+                            "NVIDIA VBIOS tarafından geçersiz kılındı (<%30 Zero-RPM)"
+                        } else {
+                            "Overridden by NVIDIA VBIOS"
+                        }
+                    } else if is_tr {
+                        "UYARI: Harici kontrolcü tarafından geçersiz kılındı"
+                    } else {
+                        "WARN: Overridden by external controller"
+                    };
+                    ui.label(RichText::new(warn_text).size(10.5).color(WARN_SOFT));
                 }
             });
         });

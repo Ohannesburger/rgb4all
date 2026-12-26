@@ -779,7 +779,7 @@ pub fn read_clipboard_text() -> Option<String> {
         }
         #[link(name = "kernel32")]
         extern "system" {
-            fn GlobalLock(hmem: *mut c_void) -> *const u16;
+            fn GlobalLock(hmem: *mut c_void) -> *mut c_void;
             fn GlobalUnlock(hmem: *mut c_void) -> i32;
         }
 
@@ -789,7 +789,7 @@ pub fn read_clipboard_text() -> Option<String> {
             }
             let h = GetClipboardData(CF_UNICODETEXT);
             let out = if !h.is_null() {
-                let ptr = GlobalLock(h);
+                let ptr = GlobalLock(h) as *const u16;
                 if !ptr.is_null() {
                     let mut len = 0usize;
                     while *ptr.add(len) != 0 && len < 4 * 1024 * 1024 {
@@ -833,7 +833,7 @@ pub fn write_clipboard_text(text: &str) -> bool {
         #[link(name = "kernel32")]
         extern "system" {
             fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
-            fn GlobalLock(hmem: *mut c_void) -> *mut u16;
+            fn GlobalLock(hmem: *mut c_void) -> *mut c_void;
             fn GlobalUnlock(hmem: *mut c_void) -> i32;
             fn GlobalFree(hmem: *mut c_void) -> *mut c_void;
         }
@@ -850,7 +850,7 @@ pub fn write_clipboard_text(text: &str) -> bool {
                 CloseClipboard();
                 return false;
             }
-            let ptr = GlobalLock(h);
+            let ptr = GlobalLock(h) as *mut u16;
             if ptr.is_null() {
                 GlobalFree(h);
                 CloseClipboard();
@@ -1172,6 +1172,345 @@ pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
     #[cfg(not(windows))]
     {
         (None, None)
+    }
+}
+
+/// Prefix used for Windows DPAPI-encrypted secret strings stored on disk.
+pub const DPAPI_PREFIX: &str = "dpapi:";
+
+const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn b64_encode(input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(B64_TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(B64_TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            B64_TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64_TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn b64_val(b: u8) -> Option<u32> {
+    match b {
+        b'A'..=b'Z' => Some((b - b'A') as u32),
+        b'a'..=b'z' => Some((b - b'a' + 26) as u32),
+        b'0'..=b'9' => Some((b - b'0' + 52) as u32),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+fn b64_decode(input: &str) -> Option<Vec<u8>> {
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    for chunk in bytes.as_chunks::<4>().0 {
+        let a = b64_val(chunk[0])?;
+        let b = b64_val(chunk[1])?;
+        let c = if chunk[2] == b'=' { None } else { Some(b64_val(chunk[2])?) };
+        let d = if chunk[3] == b'=' { None } else { Some(b64_val(chunk[3])?) };
+        let n = (a << 18) | (b << 12) | (c.unwrap_or(0) << 6) | d.unwrap_or(0);
+        out.push(((n >> 16) & 0xff) as u8);
+        if c.is_some() {
+            out.push(((n >> 8) & 0xff) as u8);
+        }
+        if d.is_some() {
+            out.push((n & 0xff) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Encrypt a secret string using Windows DPAPI (`CryptProtectData`, CurrentUser scope).
+/// Returns `"dpapi:<base64>"` on Windows; passes through unchanged on non-Windows or empty strings.
+pub fn dpapi_protect_str(plain: &str) -> String {
+    if plain.is_empty() || plain.starts_with(DPAPI_PREFIX) {
+        return plain.to_string();
+    }
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        struct DataBlob {
+            cb_data: u32,
+            pb_data: *mut u8,
+        }
+        const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+
+        #[link(name = "crypt32")]
+        extern "system" {
+            fn CryptProtectData(
+                p_data_in: *const DataBlob,
+                sz_data_descr: *const u16,
+                p_optional_entropy: *const DataBlob,
+                pv_reserved: *mut c_void,
+                p_prompt_struct: *mut c_void,
+                dw_flags: u32,
+                p_data_out: *mut DataBlob,
+            ) -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
+        }
+
+        let input_bytes = plain.as_bytes();
+        let data_in = DataBlob {
+            cb_data: input_bytes.len() as u32,
+            pb_data: input_bytes.as_ptr() as *mut u8,
+        };
+        let mut data_out = DataBlob {
+            cb_data: 0,
+            pb_data: null_mut(),
+        };
+        let ok = unsafe {
+            CryptProtectData(
+                &data_in,
+                null(),
+                null(),
+                null_mut(),
+                null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut data_out,
+            )
+        };
+        if ok != 0 && !data_out.pb_data.is_null() {
+            let enc = unsafe {
+                let slice = std::slice::from_raw_parts(data_out.pb_data, data_out.cb_data as usize);
+                let s = format!("{}{}", DPAPI_PREFIX, b64_encode(slice));
+                let _ = LocalFree(data_out.pb_data as *mut c_void);
+                s
+            };
+            return enc;
+        }
+    }
+    plain.to_string()
+}
+
+/// Decrypt a string previously encrypted with [`dpapi_protect_str`].
+/// If it does not start with `"dpapi:"`, returns it as-is (for seamless plaintext migration).
+pub fn dpapi_unprotect_str(stored: &str) -> String {
+    let Some(b64) = stored.strip_prefix(DPAPI_PREFIX) else {
+        return stored.to_string();
+    };
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        struct DataBlob {
+            cb_data: u32,
+            pb_data: *mut u8,
+        }
+        const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+
+        #[link(name = "crypt32")]
+        extern "system" {
+            fn CryptUnprotectData(
+                p_data_in: *const DataBlob,
+                ppsz_data_descr: *mut *mut u16,
+                p_optional_entropy: *const DataBlob,
+                pv_reserved: *mut c_void,
+                p_prompt_struct: *mut c_void,
+                dw_flags: u32,
+                p_data_out: *mut DataBlob,
+            ) -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
+        }
+
+        let Some(cipher) = b64_decode(b64) else {
+            return String::new();
+        };
+        let data_in = DataBlob {
+            cb_data: cipher.len() as u32,
+            pb_data: cipher.as_ptr() as *mut u8,
+        };
+        let mut data_out = DataBlob {
+            cb_data: 0,
+            pb_data: null_mut(),
+        };
+        let ok = unsafe {
+            CryptUnprotectData(
+                &data_in,
+                null_mut(),
+                null(),
+                null_mut(),
+                null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut data_out,
+            )
+        };
+        if ok != 0 && !data_out.pb_data.is_null() {
+            let dec = unsafe {
+                let slice = std::slice::from_raw_parts(data_out.pb_data, data_out.cb_data as usize);
+                let s = String::from_utf8_lossy(slice).into_owned();
+                let _ = LocalFree(data_out.pb_data as *mut c_void);
+                s
+            };
+            return dec;
+        }
+        String::new()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = b64;
+        String::new()
+    }
+}
+
+/// Check whether Windows AppCompat `RUNASADMIN` flag is set for the current executable.
+pub fn get_run_as_admin_compat() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        let exe_s = exe.to_string_lossy();
+        let out = std::process::Command::new("reg")
+            .args(["query", KEY, "/v", exe_s.as_ref()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        if let Ok(o) = out {
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            return stdout.to_ascii_uppercase().contains("RUNASADMIN");
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Set or clear the Windows AppCompat `RUNASADMIN` flag for the current executable in HKCU.
+pub fn set_run_as_admin_compat(enabled: bool) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+
+        let exe = std::env::current_exe()?;
+        let exe_s = exe.to_string_lossy();
+        if enabled {
+            let status = std::process::Command::new("reg")
+                .args([
+                    "add",
+                    KEY,
+                    "/v",
+                    exe_s.as_ref(),
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    "~ RUNASADMIN",
+                    "/f",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status()?;
+            if !status.success() {
+                anyhow::bail!("Failed to set RUNASADMIN AppCompat layer");
+            }
+        } else {
+            let _ = std::process::Command::new("reg")
+                .args(["delete", KEY, "/v", exe_s.as_ref(), "/f"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Ok(())
+    }
+}
+
+/// Trigger a UAC-elevated relaunch of the current executable (`ShellExecuteW` with `"runas"`).
+pub fn relaunch_elevated() -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut c_void,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+        const SW_SHOWNORMAL: i32 = 1;
+
+        let exe = std::env::current_exe()?;
+        let verb: Vec<u16> = "runas\0".encode_utf16().collect();
+        let file: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let params_str = args
+            .iter()
+            .map(|a| {
+                if a.contains(' ') {
+                    format!("\"{a}\"")
+                } else {
+                    a.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let params: Vec<u16> = params_str.encode_utf16().chain(Some(0)).collect();
+
+        let rc = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                if params_str.is_empty() {
+                    null()
+                } else {
+                    params.as_ptr()
+                },
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if rc <= 32 {
+            anyhow::bail!("UAC relaunch cancelled or failed (code {rc})");
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        anyhow::bail!("Elevated relaunch is only supported on Windows")
     }
 }
 

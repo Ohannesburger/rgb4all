@@ -888,7 +888,7 @@ function render(data) {
     ? devs
     : devs.filter((d) => d.info.brand === activeBrandFilter);
   const dGrid = $('devices-grid');
-  dGrid.innerHTML = '';
+  dGrid.replaceChildren();
   filteredDevs.forEach((d, idx) => {
     const card = document.createElement('div');
     card.className = 'dev-card';
@@ -901,65 +901,92 @@ function render(data) {
     const effType = d.state?.effect?.type || 'Static';
     const bri = d.state?.brightness ?? 100;
     const zoneCount = (d.info.zones || []).length || 1;
-    const accentBg = d.state.enabled && data.master_power && effType !== 'Off'
-      ? (effType === 'Rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : curHex)
-      : 'rgba(148,163,184,0.22)';
-
     const safeCurHex = safeHex(curHex, '#000000');
     const safePickerHex = safeHex(pickerHex, '#00B4FF');
     const safeAccentBg = d.state.enabled && data.master_power && effType !== 'Off'
       ? (effType === 'Rainbow' ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#6a4c93)' : safeCurHex)
       : 'rgba(148,163,184,0.22)';
 
-    card.innerHTML = `
-      <div class="dev-accent-bar" style="background:${safeAccentBg}"></div>
-      <div class="dev-head">
-        <div>
-          <div class="dev-title">
-            <span class="swatch" style="background:${safeCurHex};box-shadow:0 0 9px ${safeCurHex}99"></span>
-            <span>${escapeHtml(d.info.name)}</span>
-          </div>
-          <div class="dev-note">${escapeHtml(d.info.note || '')}</div>
-        </div>
-        <div class="dev-badges">
-          ${d.offloaded ? `<span class="badge badge-offload">${escapeHtml(t('hwOffloadBadge'))}</span>` : ''}
-          <span class="badge badge-zone">${escapeHtml(zoneCount)} ${escapeHtml(t('zones'))}</span>
-          <span class="badge">${escapeHtml(d.info.brand)}</span>
-        </div>
-      </div>
-      <div class="dev-controls">
-        <input type="color" class="dev-color" value="${safePickerHex}" />
-        <select class="dev-eff">
-          <option value="Static" ${effType === 'Static' ? 'selected' : ''}>${t('eff_Static')}</option>
-          <option value="Breathing" ${effType === 'Breathing' ? 'selected' : ''}>${t('eff_Breathing')}</option>
-          <option value="ColorPulse" ${effType === 'ColorPulse' ? 'selected' : ''}>${t('eff_ColorPulse')}</option>
-          <option value="Rainbow" ${effType === 'Rainbow' ? 'selected' : ''}>${t('eff_Rainbow')}</option>
-          <option value="SpectrumCycle" ${effType === 'SpectrumCycle' ? 'selected' : ''}>${t('eff_SpectrumCycle')}</option>
-          <option value="Wave" ${effType === 'Wave' ? 'selected' : ''}>${t('eff_Wave')}</option>
-          <option value="Cyberpunk" ${effType === 'Cyberpunk' ? 'selected' : ''}>${t('eff_Cyberpunk')}</option>
-          <option value="Aurora" ${effType === 'Aurora' ? 'selected' : ''}>${t('eff_Aurora')}</option>
-          <option value="Sunset" ${effType === 'Sunset' ? 'selected' : ''}>${t('eff_Sunset')}</option>
-          <option value="Candle" ${effType === 'Candle' ? 'selected' : ''}>${t('eff_Candle')}</option>
-          <option value="Strobe" ${effType === 'Strobe' ? 'selected' : ''}>${t('eff_Strobe')}</option>
-          <option value="Police" ${effType === 'Police' ? 'selected' : ''}>${t('eff_Police')}</option>
-          <option value="TempReactive" ${effType === 'TempReactive' ? 'selected' : ''}>${t('eff_TempReactive')}</option>
-          <option value="ScreenAmbience" ${effType === 'ScreenAmbience' ? 'selected' : ''}>${t('eff_ScreenAmbience')}</option>
-          <option value="Off" ${effType === 'Off' ? 'selected' : ''}>${t('eff_Off')}</option>
-        </select>
-        <button class="btn btn-sm dev-toggle">${d.state.enabled ? t('devOn') : t('devOff')}</button>
-      </div>
-      <div class="dev-bri-row">
-        <span>${t('lblBrightness')}</span>
-        <input type="range" class="dev-bri" min="0" max="100" value="${bri}" />
-        <strong class="dev-bri-val">${bri}%</strong>
-      </div>
-    `;
+    const accentBar = document.createElement('div');
+    accentBar.className = 'dev-accent-bar';
+    accentBar.style.background = safeAccentBg;
 
-    const colorInput = card.querySelector('.dev-color');
-    const effSelect = card.querySelector('.dev-eff');
-    const briSlider = card.querySelector('.dev-bri');
-    const briLabel = card.querySelector('.dev-bri-val');
-    const toggleBtn = card.querySelector('.dev-toggle');
+    const head = document.createElement('div');
+    head.className = 'dev-head';
+    const headLeft = document.createElement('div');
+    const devTitle = document.createElement('div');
+    devTitle.className = 'dev-title';
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = safeCurHex;
+    swatch.style.boxShadow = `0 0 9px ${safeCurHex}99`;
+    const titleText = document.createElement('span');
+    titleText.textContent = d.info.name || '';
+    devTitle.append(swatch, titleText);
+    const devNote = document.createElement('div');
+    devNote.className = 'dev-note';
+    devNote.textContent = d.info.note || '';
+    headLeft.append(devTitle, devNote);
+
+    const badges = document.createElement('div');
+    badges.className = 'dev-badges';
+    if (d.offloaded) {
+      const offloadBadge = document.createElement('span');
+      offloadBadge.className = 'badge badge-offload';
+      offloadBadge.textContent = t('hwOffloadBadge');
+      badges.appendChild(offloadBadge);
+    }
+    const zoneBadge = document.createElement('span');
+    zoneBadge.className = 'badge badge-zone';
+    zoneBadge.textContent = `${zoneCount} ${t('zones')}`;
+    const brandBadge = document.createElement('span');
+    brandBadge.className = 'badge';
+    brandBadge.textContent = d.info.brand || '';
+    badges.append(zoneBadge, brandBadge);
+    head.append(headLeft, badges);
+
+    const controls = document.createElement('div');
+    controls.className = 'dev-controls';
+    const colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.className = 'dev-color';
+    colorInput.value = safePickerHex;
+
+    const effSelect = document.createElement('select');
+    effSelect.className = 'dev-eff';
+    [
+      'Static', 'Breathing', 'ColorPulse', 'Rainbow', 'SpectrumCycle',
+      'Wave', 'Cyberpunk', 'Aurora', 'Sunset', 'Candle', 'Strobe',
+      'Police', 'TempReactive', 'ScreenAmbience', 'Off',
+    ].forEach((eff) => {
+      const opt = document.createElement('option');
+      opt.value = eff;
+      opt.textContent = t(`eff_${eff}`);
+      if (effType === eff) opt.selected = true;
+      effSelect.appendChild(opt);
+    });
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.className = 'btn btn-sm dev-toggle';
+    toggleBtn.textContent = d.state.enabled ? t('devOn') : t('devOff');
+    controls.append(colorInput, effSelect, toggleBtn);
+
+    const briRow = document.createElement('div');
+    briRow.className = 'dev-bri-row';
+    const briTitle = document.createElement('span');
+    briTitle.textContent = t('lblBrightness');
+    const briSlider = document.createElement('input');
+    briSlider.type = 'range';
+    briSlider.className = 'dev-bri';
+    briSlider.min = '0';
+    briSlider.max = '100';
+    briSlider.value = String(bri);
+    const briLabel = document.createElement('strong');
+    briLabel.className = 'dev-bri-val';
+    briLabel.textContent = `${bri}%`;
+    briRow.append(briTitle, briSlider, briLabel);
+
+    card.append(accentBar, head, controls, briRow);
 
     const pushDevice = () => {
       const color = hexToRgb(colorInput.value);
@@ -990,7 +1017,7 @@ function render(data) {
   const hist = (data.history || []).slice(0, 5);
   $('history-count').textContent = `${hist.length}/5`;
   const hList = $('history-list');
-  hList.innerHTML = '';
+  hList.replaceChildren();
   if (!hist.length) {
     const li = document.createElement('li');
     li.className = 'history-empty';
@@ -1006,11 +1033,17 @@ function render(data) {
       const msg = currentLang === 'tr' ? (h.message_tr || h.message_en) : (h.message_en || h.message_tr);
       const kindKey = String(h.kind || 'info').toLowerCase();
       const kindLabel = KIND_LABELS[currentLang]?.[kindKey] || kindKey.toUpperCase();
-      li.innerHTML = `
-        <span class="hist-ts" title="${escapeHtml(dateStr)}">${escapeHtml(timeStr)}</span>
-        <span class="hist-kind ${escapeHtml(kindKey)}">${escapeHtml(kindLabel)}</span>
-        <span class="hist-msg">${escapeHtml(msg)}</span>
-      `;
+      const tsSpan = document.createElement('span');
+      tsSpan.className = 'hist-ts';
+      tsSpan.title = dateStr;
+      tsSpan.textContent = timeStr;
+      const kindSpan = document.createElement('span');
+      kindSpan.className = `hist-kind ${kindKey.replace(/[^a-z0-9_-]/g, '')}`;
+      kindSpan.textContent = kindLabel;
+      const msgSpan = document.createElement('span');
+      msgSpan.className = 'hist-msg';
+      msgSpan.textContent = msg;
+      li.append(tsSpan, kindSpan, msgSpan);
       hList.appendChild(li);
     });
   }

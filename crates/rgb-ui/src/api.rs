@@ -99,6 +99,10 @@ pub struct UpdateCheckResult {
     pub current_version: String,
     pub latest_version: String,
     pub update_available: bool,
+    #[serde(default)]
+    pub is_prerelease: bool,
+    #[serde(default)]
+    pub is_beta_ahead_of_stable: bool,
     pub release_url: String,
     #[serde(default)]
     pub zip_url: Option<String>,
@@ -233,6 +237,15 @@ pub fn build_effect_with_speed(kind: EffectKind, color: RgbColor, speed: f32) ->
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RgbDeviceGroup {
+    pub name: String,
+    #[serde(default)]
+    pub device_ids: Vec<String>,
+    #[serde(default)]
+    pub ha_entity_ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UiSettings {
     #[serde(default = "default_url")]
@@ -243,6 +256,10 @@ pub struct UiSettings {
     pub language: Option<Lang>,
     #[serde(default)]
     pub api_token: Option<String>,
+    #[serde(default)]
+    pub include_beta_releases: bool,
+    #[serde(default)]
+    pub device_groups: Vec<RgbDeviceGroup>,
 }
 
 fn default_url() -> String {
@@ -256,6 +273,8 @@ impl Default for UiSettings {
             auto_start_on_launch: true,
             language: None,
             api_token: None,
+            include_beta_releases: false,
+            device_groups: Vec::new(),
         }
     }
 }
@@ -318,8 +337,8 @@ pub enum ApiCommand {
     UpsertProfile(Profile),
     DeleteProfile(String),
     ImportProfiles(Vec<Profile>),
-    CheckUpdates,
-    ApplyUpdate,
+    CheckUpdates { include_beta: bool },
+    ApplyUpdate { include_beta: bool, force_stable: bool },
     StartLocalDaemon,
     ProbeSetup(PathBuf),
     RunInstall(InstallPlan),
@@ -353,6 +372,14 @@ pub enum ApiCommand {
         dpi: Option<u16>,
         polling_hz: Option<u16>,
     },
+    SetMouseTuningPatch {
+        device_id: String,
+        patch: rgb_core::MouseTuningPatch,
+    },
+    ExportAllSettingsFile,
+    ImportAllSettingsJson(String),
+    ExportHaConfigFile,
+    ExportFanConfigFile,
     FetchHa,
     InstallHa,
     UninstallHa,
@@ -397,6 +424,10 @@ pub enum ApiEvent {
     MouseTuning { device_id: String, info: MouseTuningInfo },
     HaSnapshot(HaDashboardSnapshot),
     HardwareReportSaved(Result<String, String>),
+    SettingsBackupSaved(Result<String, String>),
+    SettingsBackupImported(Result<Vec<String>, String>),
+    HaExportSaved(Result<String, String>),
+    FanExportSaved(Result<String, String>),
 }
 
 pub struct ApiWorker {
@@ -498,7 +529,7 @@ impl ApiWorker {
                                 &evt_tx,
                             );
                         }
-                        ApiCommand::CheckUpdates => match client.check_updates() {
+                        ApiCommand::CheckUpdates { include_beta } => match client.check_updates(include_beta) {
                             Ok(res) => {
                                 let _ = evt_tx.send(ApiEvent::UpdateChecked(res));
                             }
@@ -506,7 +537,7 @@ impl ApiWorker {
                                 let _ = evt_tx.send(ApiEvent::UpdateError(e.to_string()));
                             }
                         },
-                        ApiCommand::ApplyUpdate => match client.apply_update() {
+                        ApiCommand::ApplyUpdate { include_beta, force_stable } => match client.apply_update(include_beta, force_stable) {
                             Ok(ver) => {
                                 let _ = evt_tx.send(ApiEvent::UpdateApplied { updated_to: ver });
                             }
@@ -695,6 +726,106 @@ impl ApiWorker {
                                 }
                                 Err(e) => {
                                     let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::SetMouseTuningPatch { device_id, patch } => {
+                            let ep = format!("/api/devices/{}/mouse-tuning", url_encode_segment(&device_id));
+                            match client.post_plugin_json::<_, MouseTuningInfo>(&ep, &patch) {
+                                Ok(info) => {
+                                    let _ = evt_tx.send(ApiEvent::MouseTuning { device_id, info });
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::ExportAllSettingsFile => {
+                            match client.post_plugin_empty::<serde_json::Value>("/api/settings/export-file") {
+                                Ok(v) => {
+                                    let p = v
+                                        .get("path")
+                                        .and_then(|x| x.as_str())
+                                        .unwrap_or("rgb4all-settings-backup.json")
+                                        .to_string();
+                                    let _ = evt_tx.send(ApiEvent::SettingsBackupSaved(Ok(p)));
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::SettingsBackupSaved(Err(e.to_string())));
+                                }
+                            }
+                        }
+                        ApiCommand::ImportAllSettingsJson(raw) => {
+                            let parsed: Result<serde_json::Value> =
+                                serde_json::from_str(&raw).context("Invalid backup JSON");
+                            match parsed {
+                                Ok(val) => match client.post_plugin_json::<_, serde_json::Value>("/api/settings/import", &val) {
+                                    Ok(v) => {
+                                        let restored = v
+                                            .get("restored")
+                                            .and_then(|x| x.as_array())
+                                            .map(|arr| {
+                                                arr.iter()
+                                                    .filter_map(|i| i.as_str().map(str::to_string))
+                                                    .collect::<Vec<_>>()
+                                            })
+                                            .unwrap_or_default();
+                                        let _ = evt_tx.send(ApiEvent::SettingsBackupImported(Ok(restored)));
+                                    }
+                                    Err(e) => {
+                                        let _ = evt_tx.send(ApiEvent::SettingsBackupImported(Err(e.to_string())));
+                                    }
+                                },
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::SettingsBackupImported(Err(e.to_string())));
+                                }
+                            }
+                        }
+                        ApiCommand::ExportHaConfigFile => {
+                            match client.get_plugin_json::<HaDashboardSnapshot>("/api/plugins/ha") {
+                                Ok(snap) => {
+                                    let out = std::env::current_exe()
+                                        .ok()
+                                        .and_then(|p| p.parent().map(|d| d.join("ha-config-backup.json")))
+                                        .unwrap_or_else(|| PathBuf::from("ha-config-backup.json"));
+                                    match serde_json::to_string_pretty(&snap.config)
+                                        .map_err(|e| e.to_string())
+                                        .and_then(|s| std::fs::write(&out, s).map_err(|e| e.to_string()))
+                                    {
+                                        Ok(()) => {
+                                            let _ = evt_tx.send(ApiEvent::HaExportSaved(Ok(out.display().to_string())));
+                                        }
+                                        Err(e) => {
+                                            let _ = evt_tx.send(ApiEvent::HaExportSaved(Err(e)));
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::HaExportSaved(Err(e.to_string())));
+                                }
+                            }
+                        }
+                        ApiCommand::ExportFanConfigFile => {
+                            match client.get_plugin_json::<serde_json::Value>("/api/plugins/fan/export") {
+                                Ok(val) => {
+                                    let out = std::env::current_exe()
+                                        .ok()
+                                        .and_then(|p| p.parent().map(|d| d.join("fan-config-backup.json")))
+                                        .unwrap_or_else(|| PathBuf::from("fan-config-backup.json"));
+                                    match serde_json::to_string_pretty(&val)
+                                        .map_err(|e| e.to_string())
+                                        .and_then(|s| std::fs::write(&out, s).map_err(|e| e.to_string()))
+                                    {
+                                        Ok(()) => {
+                                            let _ = evt_tx.send(ApiEvent::FanExportSaved(Ok(out.display().to_string())));
+                                        }
+                                        Err(e) => {
+                                            let _ = evt_tx.send(ApiEvent::FanExportSaved(Err(e)));
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::FanExportSaved(Err(e.to_string())));
                                 }
                             }
                         }
@@ -967,9 +1098,13 @@ impl DaemonHttp {
         parse_status_response(resp)
     }
 
-    fn check_updates(&self) -> Result<UpdateCheckResult> {
+    fn check_updates(&self, include_beta: bool) -> Result<UpdateCheckResult> {
         // Prefer daemon's /api/update/check when online; fall back to direct GitHub query when daemon is offline.
-        let daemon_url = format!("{}/api/update/check", self.base_url);
+        let daemon_url = format!(
+            "{}/api/update/check?include_beta={}",
+            self.base_url,
+            if include_beta { "true" } else { "false" }
+        );
         if let Ok(resp) = self.apply_auth(self.long.get(&daemon_url)).send() {
             if resp.status().is_success() {
                 if let Ok(parsed) = resp.json::<UpdateCheckResult>() {
@@ -982,6 +1117,8 @@ impl DaemonHttp {
         struct GhRel {
             tag_name: String,
             html_url: String,
+            #[serde(default)]
+            prerelease: bool,
         }
         let rel: GhRel = self
             .long
@@ -999,6 +1136,8 @@ impl DaemonHttp {
             update_available: is_newer_semver(&rel.tag_name, &current),
             current_version: current,
             latest_version: rel.tag_name,
+            is_prerelease: rel.prerelease,
+            is_beta_ahead_of_stable: false,
             release_url: rel.html_url,
             zip_url: None,
             zip_name: None,
@@ -1008,7 +1147,7 @@ impl DaemonHttp {
         })
     }
 
-    fn apply_update(&self) -> Result<String> {
+    fn apply_update(&self, include_beta: bool, force_stable: bool) -> Result<String> {
         #[derive(Deserialize)]
         struct ApplyResp {
             #[serde(default)]
@@ -1019,6 +1158,10 @@ impl DaemonHttp {
         let url = format!("{}/api/update/apply", self.base_url);
         let resp = self
             .apply_auth(self.long.post(&url))
+            .json(&serde_json::json!({
+                "include_beta": include_beta,
+                "force_stable": force_stable,
+            }))
             .send()
             .context("Daemon unreachable for update")?;
         let status = resp.status();

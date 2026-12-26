@@ -239,7 +239,32 @@ impl RgbUiApp {
                     self.ha_token_input.clear();
                     self.ha_mqtt_pass_input.clear();
                 }
+                if styled_icon_button(
+                    ui,
+                    None,
+                    if is_tr {
+                        "HA Ayarlarını Dışa Aktar"
+                    } else {
+                        "Export HA Config"
+                    },
+                    BtnStyle::Ghost,
+                    self.daemon_online,
+                )
+                .clicked()
+                {
+                    self.worker.send(ApiCommand::ExportHaConfigFile);
+                }
             });
+            if let Some((ok, ref msg)) = self.ha_export_status {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(msg).size(11.0).color(if ok {
+                        EMERALD_SOFT
+                    } else {
+                        crate::theme::DANGER
+                    }),
+                );
+            }
         });
 
         // 2. Curated HA Entities Panel (Favorites / RGB Lights / Switches & Fans / Scenes / Browse All)

@@ -235,6 +235,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/ha/refresh", post(post_ha_refresh))
         .route("/api/plugins/ha/entity/control", post(post_ha_entity_control))
         .route("/api/hardware/report", post(post_hardware_report))
+        .route("/api/settings/export", get(get_settings_export))
+        .route("/api/settings/export-file", post(post_settings_export_file))
+        .route("/api/settings/import", post(post_settings_import))
         .route("/ws", get(ws_handler))
         .merge(profile_mut)
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
@@ -416,12 +419,6 @@ async fn post_device_state(
     }
 }
 
-#[derive(Deserialize)]
-struct MouseTuningReq {
-    dpi: Option<u16>,
-    polling_hz: Option<u16>,
-}
-
 async fn get_mouse_tuning(
     State(st): State<AppState>,
     Path(id): Path<String>,
@@ -437,10 +434,10 @@ async fn get_mouse_tuning(
 async fn post_mouse_tuning(
     State(st): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<MouseTuningReq>,
+    Json(req): Json<rgb_core::MouseTuningPatch>,
 ) -> Result<Json<rgb_core::MouseTuningInfo>, StatusCode> {
     let eng = Arc::clone(&st.engine);
-    let res = tokio::task::spawn_blocking(move || eng.set_mouse_tuning(&id, req.dpi, req.polling_hz))
+    let res = tokio::task::spawn_blocking(move || eng.set_mouse_tuning_patch(&id, &req))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(|_| StatusCode::BAD_REQUEST)?;
@@ -540,8 +537,21 @@ async fn post_apply_profile(
     }
 }
 
-async fn get_update_check() -> Result<Json<crate::updater::UpdateCheckResult>, (StatusCode, Json<serde_json::Value>)> {
-    match crate::updater::check_latest_release().await {
+#[derive(Deserialize, Default)]
+struct UpdateCheckQuery {
+    include_beta: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+struct UpdateApplyReq {
+    include_beta: Option<bool>,
+    force_stable: Option<bool>,
+}
+
+async fn get_update_check(
+    axum::extract::Query(q): axum::extract::Query<UpdateCheckQuery>,
+) -> Result<Json<crate::updater::UpdateCheckResult>, (StatusCode, Json<serde_json::Value>)> {
+    match crate::updater::check_release(q.include_beta.unwrap_or(false)).await {
         Ok(res) => Ok(Json(res)),
         Err(e) => Err((
             StatusCode::BAD_GATEWAY,
@@ -552,7 +562,11 @@ async fn get_update_check() -> Result<Json<crate::updater::UpdateCheckResult>, (
 
 async fn post_update_apply(
     State(st): State<AppState>,
+    body: Option<Json<UpdateApplyReq>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let include_beta = req.include_beta.unwrap_or(false);
+    let force_stable = req.force_stable.unwrap_or(false);
     let cur_exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => {
@@ -564,7 +578,7 @@ async fn post_update_apply(
     };
     let install_dir = cur_exe.parent().unwrap_or_else(|| std::path::Path::new("."));
     let new_ver = if cfg!(windows) && !rgb_core::win_os::is_dir_writable(install_dir) {
-        let info = match crate::updater::check_latest_release().await {
+        let info = match crate::updater::check_release(include_beta && !force_stable).await {
             Ok(v) => v,
             Err(e) => {
                 return Err((
@@ -573,7 +587,7 @@ async fn post_update_apply(
                 ));
             }
         };
-        if !info.update_available {
+        if !info.update_available && !(force_stable && info.is_beta_ahead_of_stable) {
             return Err((
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({
@@ -592,7 +606,7 @@ async fn post_update_apply(
         }
         info.latest_version
     } else {
-        let bundle = match crate::updater::download_and_verify_latest_bundle().await {
+        let bundle = match crate::updater::download_and_verify_bundle(include_beta, force_stable).await {
             Ok(v) => v,
             Err(e) => {
                 return Err((
@@ -810,6 +824,125 @@ async fn post_hardware_report(
         Ok(Err(e)) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
         Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
     }
+}
+
+fn build_all_settings_bundle(st: &AppState) -> serde_json::Value {
+    let base_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let config_toml = std::fs::read_to_string(base_dir.join("config.toml")).ok();
+    let state_json: Option<serde_json::Value> = std::fs::read_to_string(base_dir.join("state.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok());
+    let fan_json: Option<serde_json::Value> =
+        std::fs::read_to_string(base_dir.join("plugins").join("fan.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+    let battery_json: Option<serde_json::Value> =
+        std::fs::read_to_string(base_dir.join("plugins").join("battery.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+    let ha_snap = st.plugins.ha_snapshot(); // already redacted!
+
+    serde_json::json!({
+        "schema": "rgb4all-settings-backup-v1",
+        "version": env!("CARGO_PKG_VERSION"),
+        "exported_at_epoch_sec": plugin_ha::now_epoch_sec(),
+        "secrets_redacted": true,
+        "config_toml": config_toml,
+        "state_json": state_json,
+        "plugins": {
+            "fan": fan_json,
+            "battery": battery_json,
+            "ha": ha_snap.config,
+        }
+    })
+}
+
+async fn get_settings_export(State(st): State<AppState>) -> Json<serde_json::Value> {
+    Json(build_all_settings_bundle(&st))
+}
+
+async fn post_settings_export_file(
+    State(st): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let bundle = build_all_settings_bundle(&st);
+    let base_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let out_path = base_dir.join("rgb4all-settings-backup.json");
+    let raw = serde_json::to_string_pretty(&bundle)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    std::fs::write(&out_path, raw)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "path": out_path.display().to_string(),
+    })))
+}
+
+async fn post_settings_import(
+    State(st): State<AppState>,
+    Json(bundle): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let base_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let plugins_dir = base_dir.join("plugins");
+    let _ = std::fs::create_dir_all(&plugins_dir);
+    let mut restored = Vec::<&str>::new();
+
+    if let Some(cfg_str) = bundle.get("config_toml").and_then(|v| v.as_str()) {
+        if !cfg_str.trim().is_empty() {
+            std::fs::write(base_dir.join("config.toml"), cfg_str)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            restored.push("config.toml");
+        }
+    }
+    if let Some(state_val) = bundle.get("state_json") {
+        if !state_val.is_null() {
+            let s = serde_json::to_string_pretty(state_val)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            std::fs::write(base_dir.join("state.json"), s)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            restored.push("state.json");
+        }
+    }
+    if let Some(plugins) = bundle.get("plugins") {
+        if let Some(fan_val) = plugins.get("fan").filter(|v| !v.is_null()) {
+            let s = serde_json::to_string_pretty(fan_val)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            std::fs::write(plugins_dir.join("fan.json"), s)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            restored.push("plugins/fan.json");
+        }
+        if let Some(bat_val) = plugins.get("battery").filter(|v| !v.is_null()) {
+            let s = serde_json::to_string_pretty(bat_val)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            std::fs::write(plugins_dir.join("battery.json"), s)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            restored.push("plugins/battery.json");
+        }
+        if let Some(ha_val) = plugins.get("ha").filter(|v| !v.is_null()) {
+            if let Ok(patch) = serde_json::from_value::<plugin_ha::HaPluginConfigPatch>(ha_val.clone()) {
+                // HaPluginConfigPatch ignores empty ha_token / mqtt_pass, preserving local secrets.
+                let _ = st.plugins.update_ha_config(patch).await;
+                restored.push("plugins/ha.json");
+            }
+        }
+    }
+    st.engine.record_history(
+        "system",
+        format!("Imported settings backup ({})", restored.join(", ")),
+        format!("Ayar yedeği içe aktarıldı ({})", restored.join(", ")),
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "restored": restored,
+    })))
 }
 
 async fn handle_ws(mut socket: WebSocket, st: AppState) {

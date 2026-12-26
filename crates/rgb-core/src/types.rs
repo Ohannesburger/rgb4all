@@ -213,6 +213,16 @@ pub struct RawBatteryInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ProgrammableButtonInfo {
+    pub cid: u16,
+    pub flags: u16,
+    #[serde(default)]
+    pub diverted: bool,
+    #[serde(default)]
+    pub remapped_to_cid: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MouseTuningInfo {
     pub dpi: Option<u16>,
     pub dpi_min: u16,
@@ -221,6 +231,30 @@ pub struct MouseTuningInfo {
     pub polling_hz: Option<u16>,
     #[serde(default)]
     pub supported_polling_hz: Vec<u16>,
+    /// Logitech HID++ `0x2111`/`0x2110` SmartShift ratchet/free-spin state.
+    #[serde(default)]
+    pub smartshift_supported: bool,
+    #[serde(default)]
+    pub smartshift_mode: Option<u8>,
+    #[serde(default)]
+    pub smartshift_threshold: Option<u8>,
+    /// Logitech HID++ `0x1B04` programmable buttons/controls (`MX Master 3S`, `G903`, `G915`).
+    #[serde(default)]
+    pub programmable_buttons: Vec<ProgrammableButtonInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct MouseTuningPatch {
+    #[serde(default)]
+    pub dpi: Option<u16>,
+    #[serde(default)]
+    pub polling_hz: Option<u16>,
+    #[serde(default)]
+    pub smartshift_mode: Option<u8>,
+    #[serde(default)]
+    pub smartshift_threshold: Option<u8>,
+    #[serde(default)]
+    pub button_remap: Option<(u16, Option<u16>)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

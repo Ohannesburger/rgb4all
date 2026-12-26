@@ -165,6 +165,18 @@ pub struct RgbUiApp {
     update_applying: bool,
     update_status_msg: Option<String>,
     hw_report_status: Option<(bool, String)>,
+    run_as_admin_compat: bool,
+    settings_backup_status: Option<(bool, String)>,
+    show_settings_import_modal: bool,
+    settings_import_buf: String,
+    pub(crate) ha_export_status: Option<(bool, String)>,
+    pub(crate) fan_export_status: Option<(bool, String)>,
+    // RGB Studio Device Grouping
+    active_group_idx: Option<usize>,
+    show_group_modal: bool,
+    group_draft_name: String,
+    group_draft_pc_ids: Vec<String>,
+    group_draft_ha_ids: Vec<String>,
     pub(crate) battery_snap: Option<BatteryDashboardSnapshot>,
     pub(crate) fan_snap: Option<FanDashboardSnapshot>,
     pub(crate) show_fan_import_modal: bool,
@@ -225,7 +237,9 @@ impl RgbUiApp {
         let open_setup_tab = matches!(mode, LaunchMode::OpenSetup | LaunchMode::OpenUninstall);
         let worker = ApiWorker::spawn(base_url.clone(), token.clone());
         worker.send(ApiCommand::FetchStatus);
-        worker.send(ApiCommand::CheckUpdates);
+        worker.send(ApiCommand::CheckUpdates {
+            include_beta: settings.include_beta_releases,
+        });
         worker.send(ApiCommand::ProbeSetup(setup_plan.target_dir.clone()));
 
         let now = Instant::now();
@@ -286,6 +300,17 @@ impl RgbUiApp {
             update_applying: false,
             update_status_msg: None,
             hw_report_status: None,
+            run_as_admin_compat: rgb_core::win_os::get_run_as_admin_compat(),
+            settings_backup_status: None,
+            show_settings_import_modal: false,
+            settings_import_buf: String::new(),
+            ha_export_status: None,
+            fan_export_status: None,
+            active_group_idx: None,
+            show_group_modal: false,
+            group_draft_name: String::new(),
+            group_draft_pc_ids: Vec::new(),
+            group_draft_ha_ids: Vec::new(),
             battery_snap: None,
             fan_snap: None,
             show_fan_import_modal: false,
@@ -480,6 +505,48 @@ impl RgbUiApp {
                     }
                     Err(e) => {
                         self.hw_report_status = Some((false, e));
+                    }
+                },
+                ApiEvent::SettingsBackupSaved(res) => match res {
+                    Ok(path) => {
+                        self.settings_backup_status = Some((true, path));
+                    }
+                    Err(e) => {
+                        self.settings_backup_status = Some((false, e));
+                    }
+                },
+                ApiEvent::SettingsBackupImported(res) => match res {
+                    Ok(restored) => {
+                        let msg = if restored.is_empty() {
+                            "No matching sections found in backup.".to_string()
+                        } else {
+                            format!("Restored: {}", restored.join(", "))
+                        };
+                        self.settings_backup_status = Some((true, msg));
+                        self.show_settings_import_modal = false;
+                        self.worker.send(ApiCommand::FetchStatus);
+                        self.worker.send(ApiCommand::FetchFan);
+                        self.worker.send(ApiCommand::FetchBattery);
+                        self.worker.send(ApiCommand::FetchHa);
+                    }
+                    Err(e) => {
+                        self.settings_backup_status = Some((false, e));
+                    }
+                },
+                ApiEvent::HaExportSaved(res) => match res {
+                    Ok(path) => {
+                        self.ha_export_status = Some((true, path));
+                    }
+                    Err(e) => {
+                        self.ha_export_status = Some((false, e));
+                    }
+                },
+                ApiEvent::FanExportSaved(res) => match res {
+                    Ok(path) => {
+                        self.fan_export_status = Some((true, path));
+                    }
+                    Err(e) => {
+                        self.fan_export_status = Some((false, e));
                     }
                 },
             }
@@ -702,6 +769,58 @@ impl RgbUiApp {
             });
             ui.add_space(6.0);
 
+            if !self.settings.device_groups.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
+                    ui.label(
+                        RichText::new(if lang == Lang::Tr { "GRUPLAR:" } else { "GROUPS:" })
+                            .size(10.5)
+                            .strong()
+                            .color(CYAN_SOFT),
+                    );
+                    let mut remove_idx: Option<usize> = None;
+                    for (idx, grp) in self.settings.device_groups.iter().enumerate() {
+                        let selected = self.active_group_idx == Some(idx);
+                        let label = format!(
+                            "{} ({})",
+                            grp.name,
+                            grp.device_ids.len() + grp.ha_entity_ids.len()
+                        );
+                        let btn = egui::Button::new(
+                            RichText::new(label).size(11.0).strong().color(if selected {
+                                Color32::from_rgb(5, 17, 29)
+                            } else {
+                                TEXT_PRIMARY
+                            }),
+                        )
+                        .fill(if selected { CYAN } else { SURFACE_ELEVATED })
+                        .corner_radius(CornerRadius::same(255));
+                        if ui.add(btn).clicked() {
+                            self.active_group_idx = if selected { None } else { Some(idx) };
+                        }
+                        if ui
+                            .small_button("×")
+                            .on_hover_text(if lang == Lang::Tr {
+                                "Grubu sil"
+                            } else {
+                                "Delete group"
+                            })
+                            .clicked()
+                        {
+                            remove_idx = Some(idx);
+                        }
+                    }
+                    if let Some(rm) = remove_idx {
+                        self.settings.device_groups.remove(rm);
+                        if self.active_group_idx == Some(rm) {
+                            self.active_group_idx = None;
+                        }
+                        self.settings.save();
+                    }
+                });
+                ui.add_space(4.0);
+            }
+
             let profiles: Vec<Profile> = self
                 .status
                 .as_ref()
@@ -883,14 +1002,42 @@ impl RgbUiApp {
                         }
                         if self.daemon_online {
                             let col = RgbColor::new(rgb[0], rgb[1], rgb[2]);
-                            self.worker.send(ApiCommand::SetAllEffect {
-                                effect: build_effect_with_speed(
-                                    self.master_effect,
-                                    col,
-                                    self.master_speed,
-                                ),
-                                brightness: self.master_brightness,
-                            });
+                            let eff = build_effect_with_speed(
+                                self.master_effect,
+                                col,
+                                self.master_speed,
+                            );
+                            if let Some(grp) = self
+                                .active_group_idx
+                                .and_then(|i| self.settings.device_groups.get(i))
+                                .cloned()
+                            {
+                                let ha_bri = (self.master_brightness as f32 * 2.55).round() as u8;
+                                for dev_id in grp.device_ids {
+                                    self.worker.send(ApiCommand::SetDeviceState {
+                                        id: dev_id,
+                                        state: DeviceState {
+                                            enabled: self.master_effect != EffectKind::Off,
+                                            brightness: self.master_brightness,
+                                            effect: eff.clone(),
+                                        },
+                                    });
+                                }
+                                for ent_id in grp.ha_entity_ids {
+                                    self.worker.send(ApiCommand::ControlHaEntity {
+                                        entity_id: ent_id,
+                                        domain: "light".into(),
+                                        turn_on: self.master_effect != EffectKind::Off,
+                                        rgb_color: Some(rgb),
+                                        brightness: Some(ha_bri),
+                                    });
+                                }
+                            } else {
+                                self.worker.send(ApiCommand::SetAllEffect {
+                                    effect: eff,
+                                    brightness: self.master_brightness,
+                                });
+                            }
                         }
                     }
                 }
@@ -1054,13 +1201,26 @@ impl RgbUiApp {
 
     fn draw_master_apply_group(&mut self, ui: &mut Ui) {
         let lang = self.lang;
+        let active_grp = self
+            .active_group_idx
+            .and_then(|i| self.settings.device_groups.get(i))
+            .cloned();
+        let apply_label = if let Some(ref g) = active_grp {
+            if lang == Lang::Tr {
+                format!("Gruba Uygula: {}", g.name)
+            } else {
+                format!("Apply to Group: {}", g.name)
+            }
+        } else {
+            tr(lang, "apply_all").to_string()
+        };
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.label(RichText::new(" ").size(11.5));
             if styled_icon_button(
                 ui,
                 None,
-                tr(lang, "apply_all"),
+                &apply_label,
                 BtnStyle::PrimaryGradient,
                 self.daemon_online,
             )
@@ -1071,14 +1231,38 @@ impl RgbUiApp {
                     self.master_color[1],
                     self.master_color[2],
                 );
-                self.worker.send(ApiCommand::SetAllEffect {
-                    effect: build_effect_with_speed(
-                        self.master_effect,
-                        col,
-                        self.master_speed,
-                    ),
-                    brightness: self.master_brightness,
-                });
+                let eff = build_effect_with_speed(
+                    self.master_effect,
+                    col,
+                    self.master_speed,
+                );
+                if let Some(grp) = active_grp {
+                    let ha_bri = (self.master_brightness as f32 * 2.55).round() as u8;
+                    for dev_id in grp.device_ids {
+                        self.worker.send(ApiCommand::SetDeviceState {
+                            id: dev_id,
+                            state: DeviceState {
+                                enabled: self.master_effect != EffectKind::Off,
+                                brightness: self.master_brightness,
+                                effect: eff.clone(),
+                            },
+                        });
+                    }
+                    for ent_id in grp.ha_entity_ids {
+                        self.worker.send(ApiCommand::ControlHaEntity {
+                            entity_id: ent_id,
+                            domain: "light".into(),
+                            turn_on: self.master_effect != EffectKind::Off,
+                            rgb_color: Some(self.master_color),
+                            brightness: Some(ha_bri),
+                        });
+                    }
+                } else {
+                    self.worker.send(ApiCommand::SetAllEffect {
+                        effect: eff,
+                        brightness: self.master_brightness,
+                    });
+                }
             }
         });
     }
@@ -1449,8 +1633,8 @@ impl RgbUiApp {
             }
             ui.add_space(5.0);
 
-            // Header row: Swatch + Name
-            ui.horizontal(|ui| {
+            // Header row: Swatch + Name (double-click to create device group)
+            let title_resp = ui.horizontal(|ui| {
                 let (sw_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
                 ui.painter().circle_filled(
                     sw_rect.center(),
@@ -1463,6 +1647,18 @@ impl RgbUiApp {
                         .strong()
                         .color(TEXT_PRIMARY),
                 );
+            });
+            let dbl_resp = title_resp.response.interact(Sense::click());
+            if dbl_resp.double_clicked() {
+                self.group_draft_name = format!("{} Group", d.info.name);
+                self.group_draft_pc_ids = vec![id.clone()];
+                self.group_draft_ha_ids.clear();
+                self.show_group_modal = true;
+            }
+            let _ = dbl_resp.on_hover_text(if lang == Lang::Tr {
+                "Grup oluşturmak için çift tıklayın"
+            } else {
+                "Double-click to create a group"
             });
 
             let note_str = d.info.note.as_deref().unwrap_or(" ");
@@ -1596,54 +1792,59 @@ impl RgbUiApp {
                 });
             }
 
-            // Mouse DPI & Polling Rate Tuning (Logitech HID++ 2.0)
-            if d.info.kind == DeviceKind::Mouse && self.daemon_online {
+            // Logitech HID++ 2.0 Peripheral Tuning (DPI, Polling Rate, SmartShift, Programmable Buttons)
+            if matches!(d.info.kind, DeviceKind::Mouse | DeviceKind::Keyboard)
+                && d.info.brand == DeviceBrand::Logitech
+                && self.daemon_online
+            {
                 if self.mouse_tuning_requested.insert(id.clone()) {
                     self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
                 }
                 if let Some(mt) = self.mouse_tuning.get(&id).cloned() {
                     let is_tr = matches!(lang, Lang::Tr);
                     ui.separator();
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                        ui.label(
-                            RichText::new(if is_tr { "DPI:" } else { "DPI:" })
-                                .size(11.5)
-                                .strong()
-                                .color(CYAN_SOFT),
-                        );
-                        let dpi_val = self
-                            .mouse_dpi_draft
-                            .entry(id.clone())
-                            .or_insert_with(|| mt.dpi.unwrap_or(800));
-                        let dpi_min = mt.dpi_min.max(100);
-                        let dpi_max = mt.dpi_max.max(dpi_min + 100);
-                        ui.add(
-                            egui::Slider::new(dpi_val, dpi_min..=dpi_max)
-                                .step_by(mt.dpi_step.max(50) as f64)
-                                .suffix(" DPI"),
-                        )
-                        .on_hover_text(if is_tr {
-                            "Fare hassasiyeti (HID++ 0x2201 Adjustable DPI)."
-                        } else {
-                            "Mouse sensor sensitivity (HID++ 0x2201 Adjustable DPI)."
-                        });
-                        for preset_dpi in [400u16, 800, 1600, 3200] {
-                            let active = *dpi_val == preset_dpi;
-                            let pbtn = egui::Button::new(
-                                RichText::new(format!("{preset_dpi}")).size(10.5).color(if active {
-                                    Color32::from_rgb(5, 17, 29)
-                                } else {
-                                    TEXT_MUTED
-                                }),
+                    if mt.dpi.is_some() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            ui.label(
+                                RichText::new("DPI:")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(CYAN_SOFT),
+                            );
+                            let dpi_val = self
+                                .mouse_dpi_draft
+                                .entry(id.clone())
+                                .or_insert_with(|| mt.dpi.unwrap_or(800));
+                            let dpi_min = mt.dpi_min.max(100);
+                            let dpi_max = mt.dpi_max.max(dpi_min + 100);
+                            ui.add(
+                                egui::Slider::new(dpi_val, dpi_min..=dpi_max)
+                                    .step_by(mt.dpi_step.max(50) as f64)
+                                    .suffix(" DPI"),
                             )
-                            .fill(if active { CYAN } else { SURFACE_ELEVATED })
-                            .corner_radius(CornerRadius::same(255));
-                            if ui.add(pbtn).clicked() {
-                                *dpi_val = preset_dpi;
+                            .on_hover_text(if is_tr {
+                                "Fare hassasiyeti (HID++ 0x2201 Adjustable DPI)."
+                            } else {
+                                "Mouse sensor sensitivity (HID++ 0x2201 Adjustable DPI)."
+                            });
+                            for preset_dpi in [400u16, 800, 1600, 3200] {
+                                let active = *dpi_val == preset_dpi;
+                                let pbtn = egui::Button::new(
+                                    RichText::new(format!("{preset_dpi}")).size(10.5).color(if active {
+                                        Color32::from_rgb(5, 17, 29)
+                                    } else {
+                                        TEXT_MUTED
+                                    }),
+                                )
+                                .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                                .corner_radius(CornerRadius::same(255));
+                                if ui.add(pbtn).clicked() {
+                                    *dpi_val = preset_dpi;
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
                     if !mt.supported_polling_hz.is_empty() {
                         let mut hz_val = *self
                             .mouse_hz_draft
@@ -1701,6 +1902,91 @@ impl RgbUiApp {
                                 dpi: d_opt,
                                 polling_hz: Some(hz_val),
                             });
+                        }
+                    }
+                    if let Some(info) = self.mouse_tuning.get(&id).cloned() {
+                        if info.smartshift_supported {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                let cur_mode = info.smartshift_mode.unwrap_or(2);
+                                let mode_lbl = match cur_mode {
+                                    1 => if is_tr { "SmartShift: Serbest" } else { "SmartShift: Free-Spin" },
+                                    _ => if is_tr { "SmartShift: Kademeli" } else { "SmartShift: Ratchet" },
+                                };
+                                ui.label(RichText::new(mode_lbl).size(10.5).color(CYAN_SOFT));
+                                for (lbl, target_mode) in [
+                                    (if is_tr { "Serbest" } else { "Free" }, 1u8),
+                                    (if is_tr { "Kademeli" } else { "Ratchet" }, 2u8),
+                                ] {
+                                    let active = cur_mode == target_mode;
+                                    let sbtn = egui::Button::new(
+                                        RichText::new(lbl).size(10.5).strong().color(if active {
+                                            Color32::from_rgb(5, 17, 29)
+                                        } else {
+                                            TEXT_MUTED
+                                        }),
+                                    )
+                                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                                    .corner_radius(CornerRadius::same(255));
+                                    if ui.add(sbtn).clicked() {
+                                        self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                            device_id: id.clone(),
+                                            patch: rgb_core::MouseTuningPatch {
+                                                smartshift_mode: Some(target_mode),
+                                                smartshift_threshold: info.smartshift_threshold,
+                                                ..Default::default()
+                                            },
+                                        });
+                                    }
+                                }
+                            });
+                        }
+                        if !info.programmable_buttons.is_empty() {
+                            ui.collapsing(
+                                RichText::new(if is_tr {
+                                    format!("Programlanabilir Tuşlar ({})", info.programmable_buttons.len())
+                                } else {
+                                    format!("Programmable Buttons ({})", info.programmable_buttons.len())
+                                })
+                                .size(10.5)
+                                .color(TEXT_MUTED),
+                                |ui| {
+                                    for b in info.programmable_buttons.iter().take(12) {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(format!("CID 0x{:04X}", b.cid))
+                                                    .size(10.5)
+                                                    .color(TEXT_PRIMARY),
+                                            );
+                                            if let Some(rm) = b.remapped_to_cid {
+                                                ui.label(
+                                                    RichText::new(format!("→ 0x{:04X}", rm))
+                                                        .size(10.5)
+                                                        .color(CYAN_SOFT),
+                                                );
+                                                if ui
+                                                    .small_button(if is_tr { "Sıfırla" } else { "Reset" })
+                                                    .clicked()
+                                                {
+                                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                                        device_id: id.clone(),
+                                                        patch: rgb_core::MouseTuningPatch {
+                                                            button_remap: Some((b.cid, None)),
+                                                            ..Default::default()
+                                                        },
+                                                    });
+                                                }
+                                            } else {
+                                                ui.label(
+                                                    RichText::new(if is_tr { "Varsayılan" } else { "Default" })
+                                                        .size(10.5)
+                                                        .color(TEXT_MUTED),
+                                                );
+                                            }
+                                        });
+                                    }
+                                },
+                            );
                         }
                     }
                 }
@@ -1871,7 +2157,10 @@ impl RgbUiApp {
                         .clicked()
                         {
                             self.update_applying = true;
-                            self.worker.send(ApiCommand::ApplyUpdate);
+                            self.worker.send(ApiCommand::ApplyUpdate {
+                                include_beta: self.settings.include_beta_releases,
+                                force_stable: false,
+                            });
                         }
                     } else {
                         icon_pill_badge(
@@ -1921,7 +2210,9 @@ impl RgbUiApp {
         {
             self.update_checking = true;
             self.update_status_msg = None;
-            self.worker.send(ApiCommand::CheckUpdates);
+            self.worker.send(ApiCommand::CheckUpdates {
+                include_beta: self.settings.include_beta_releases,
+            });
         }
     }
 
@@ -3125,6 +3416,57 @@ impl RgbUiApp {
                     self.worker.send(ApiCommand::StartLocalDaemon);
                 }
             }
+            ui.add_space(6.0);
+            let mut always_admin = self.run_as_admin_compat;
+            if draw_auto_row(
+                ui,
+                &mut always_admin,
+                if lang == Lang::Tr {
+                    "Her Zaman Yönetici Olarak Çalıştır"
+                } else {
+                    "Always Run as Administrator"
+                },
+                if lang == Lang::Tr {
+                    "PawnIO (Corsair/AMD SMBus RAM RGB ve anakart Super I/O fan/CPU telemetrisi) için gereklidir."
+                } else {
+                    "Required for PawnIO (Corsair/AMD SMBus RAM RGB & motherboard Super I/O fan/CPU telemetry)."
+                },
+                lang,
+                true,
+            ) {
+                match rgb_core::win_os::set_run_as_admin_compat(always_admin) {
+                    Ok(()) => {
+                        self.run_as_admin_compat = always_admin;
+                    }
+                    Err(e) => {
+                        self.setup_msg = Some((false, e.to_string()));
+                    }
+                }
+            }
+            if !self.setup_status.is_elevated {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        Some(VectorIcon::Power),
+                        if lang == Lang::Tr {
+                            "Yönetici Olarak Yeniden Başlat"
+                        } else {
+                            "Relaunch as Admin"
+                        },
+                        BtnStyle::SubtleCyan,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        if let Err(e) = rgb_core::win_os::relaunch_elevated() {
+                            self.setup_msg = Some((false, e.to_string()));
+                        } else {
+                            std::process::exit(0);
+                        }
+                    }
+                });
+            }
             ui.add_space(8.0);
             let current_mode = self
                 .status
@@ -3206,7 +3548,10 @@ impl RgbUiApp {
                         .clicked()
                         {
                             self.update_applying = true;
-                            self.worker.send(ApiCommand::ApplyUpdate);
+                            self.worker.send(ApiCommand::ApplyUpdate {
+                                include_beta: self.settings.include_beta_releases,
+                                force_stable: false,
+                            });
                         }
                         if let Some(ref msi_url) = info.msi_url {
                             if styled_icon_button(
@@ -3220,6 +3565,37 @@ impl RgbUiApp {
                             {
                                 open_external_url(msi_url);
                             }
+                        }
+                    } else if info.is_beta_ahead_of_stable {
+                        icon_pill_badge(
+                            ui,
+                            VectorIcon::Warn,
+                            &format!(
+                                "Beta {} > Stable {}",
+                                info.current_version, info.latest_version
+                            ),
+                            WARN_SOFT,
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 28),
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 115),
+                        );
+                        if styled_icon_button(
+                            ui,
+                            None,
+                            if lang == Lang::Tr {
+                                "Kararlı Sürüme Geç"
+                            } else {
+                                "Switch to Stable"
+                            },
+                            BtnStyle::Ghost,
+                            self.daemon_online && !self.update_applying,
+                        )
+                        .clicked()
+                        {
+                            self.update_applying = true;
+                            self.worker.send(ApiCommand::ApplyUpdate {
+                                include_beta: false,
+                                force_stable: true,
+                            });
                         }
                     } else {
                         icon_pill_badge(
@@ -3243,7 +3619,32 @@ impl RgbUiApp {
                 {
                     self.update_checking = true;
                     self.update_status_msg = None;
-                    self.worker.send(ApiCommand::CheckUpdates);
+                    self.worker.send(ApiCommand::CheckUpdates {
+                        include_beta: self.settings.include_beta_releases,
+                    });
+                }
+                if ui
+                    .checkbox(
+                        &mut self.settings.include_beta_releases,
+                        if lang == Lang::Tr {
+                            "Beta sürümleri dahil et"
+                        } else {
+                            "Include Beta Releases"
+                        },
+                    )
+                    .on_hover_text(if lang == Lang::Tr {
+                        "İşaretlendiğinde GitHub'daki ön-sürüm (beta) güncellemelerini de kontrol eder."
+                    } else {
+                        "When enabled, checks GitHub pre-release (beta) builds in addition to stable releases."
+                    })
+                    .changed()
+                {
+                    self.settings.save();
+                    self.update_checking = true;
+                    self.update_status_msg = None;
+                    self.worker.send(ApiCommand::CheckUpdates {
+                        include_beta: self.settings.include_beta_releases,
+                    });
                 }
             });
             if let Some(ref msg) = self.update_status_msg {
@@ -3324,7 +3725,53 @@ impl RgbUiApp {
                     self.worker
                         .send(ApiCommand::StopVendorConflicts(self.setup_plan.target_dir.clone()));
                 }
+                if styled_icon_button(
+                    ui,
+                    None,
+                    if lang == Lang::Tr {
+                        "Tüm Ayarları Dışa Aktar"
+                    } else {
+                        "Export All Settings"
+                    },
+                    BtnStyle::SubtleCyan,
+                    self.daemon_online,
+                )
+                .on_hover_text(if lang == Lang::Tr {
+                    "config.toml, state.json, fan.json, battery.json ve ha.json (tokenlar gizlenerek) tek dosyaya kaydedilir."
+                } else {
+                    "Bundles config.toml, state.json, fan.json, battery.json and ha.json (secrets redacted) into one JSON backup."
+                })
+                .clicked()
+                {
+                    self.worker.send(ApiCommand::ExportAllSettingsFile);
+                }
+                if styled_icon_button(
+                    ui,
+                    None,
+                    if lang == Lang::Tr {
+                        "Ayarları İçe Aktar"
+                    } else {
+                        "Import Settings"
+                    },
+                    BtnStyle::Ghost,
+                    self.daemon_online,
+                )
+                .clicked()
+                {
+                    self.settings_import_buf.clear();
+                    self.show_settings_import_modal = true;
+                }
             });
+            if let Some((ok, ref msg)) = self.settings_backup_status {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(msg).size(11.0).color(if ok {
+                        EMERALD_SOFT
+                    } else {
+                        Color32::from_rgb(248, 113, 113)
+                    }),
+                );
+            }
             if let Some((ok, ref m)) = self.setup_msg {
                 ui.add_space(6.0);
                 icon_pill_badge(
@@ -3455,6 +3902,176 @@ impl RgbUiApp {
     fn draw_modals(&mut self, ctx: &egui::Context) {
         self.draw_setup_modal(ctx);
         self.draw_fan_import_modal(ctx);
+
+        if self.show_settings_import_modal {
+            let lang = self.lang;
+            egui::Window::new(if lang == Lang::Tr {
+                "Ayar Yedeğini İçe Aktar"
+            } else {
+                "Import Settings Backup"
+            })
+            .collapsible(false)
+            .resizable(true)
+            .default_size(Vec2::new(480.0, 320.0))
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(if lang == Lang::Tr {
+                        "rgb4all-settings-backup.json içeriğini yapıştırın (mevcut HA/MQTT tokenlarınız korunur)."
+                    } else {
+                        "Paste rgb4all-settings-backup.json contents (existing local HA/MQTT secrets are preserved)."
+                    })
+                    .size(11.5)
+                    .color(TEXT_MUTED),
+                );
+                ui.add_space(6.0);
+                ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.settings_import_buf)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(10),
+                    );
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "btn_import"),
+                        BtnStyle::PrimaryGradient,
+                        !self.settings_import_buf.trim().is_empty(),
+                    )
+                    .clicked()
+                    {
+                        self.worker
+                            .send(ApiCommand::ImportAllSettingsJson(self.settings_import_buf.clone()));
+                    }
+                    if ui.button(tr(lang, "btn_cancel")).clicked() {
+                        self.show_settings_import_modal = false;
+                    }
+                });
+            });
+        }
+
+        if self.show_group_modal {
+            let lang = self.lang;
+            let pc_devices: Vec<(String, String)> = self
+                .status
+                .as_ref()
+                .map(|s| {
+                    s.devices
+                        .iter()
+                        .map(|d| (d.info.id.clone(), d.info.name.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let ha_lights: Vec<(String, String)> = self
+                .ha_snap
+                .as_ref()
+                .filter(|h| h.config.installed)
+                .map(|h| {
+                    h.entities
+                        .iter()
+                        .filter(|e| e.domain == "light")
+                        .map(|e| (e.entity_id.clone(), e.friendly_name.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            egui::Window::new(if lang == Lang::Tr {
+                "Cihaz Grubu Oluştur"
+            } else {
+                "Create Device Group"
+            })
+            .collapsible(false)
+            .resizable(false)
+            .default_width(420.0)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(if lang == Lang::Tr { "Grup Adı:" } else { "Group Name:" });
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.group_draft_name).desired_width(240.0),
+                    );
+                });
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(if lang == Lang::Tr {
+                        "Başka PC cihazı eklemek ister misiniz?"
+                    } else {
+                        "Add other PC devices?"
+                    })
+                    .size(11.5)
+                    .strong()
+                    .color(CYAN_SOFT),
+                );
+                for (dev_id, dev_name) in &pc_devices {
+                    let mut checked = self.group_draft_pc_ids.contains(dev_id);
+                    if ui.checkbox(&mut checked, dev_name).changed() {
+                        if checked {
+                            if !self.group_draft_pc_ids.contains(dev_id) {
+                                self.group_draft_pc_ids.push(dev_id.clone());
+                            }
+                        } else {
+                            self.group_draft_pc_ids.retain(|x| x != dev_id);
+                        }
+                    }
+                }
+                if !ha_lights.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(if lang == Lang::Tr {
+                            "Home Assistant cihazı eklemek ister misiniz?"
+                        } else {
+                            "Add Home Assistant devices?"
+                        })
+                        .size(11.5)
+                        .strong()
+                        .color(CYAN_SOFT),
+                    );
+                    ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
+                        for (ent_id, ent_name) in &ha_lights {
+                            let mut checked = self.group_draft_ha_ids.contains(ent_id);
+                            if ui.checkbox(&mut checked, ent_name).changed() {
+                                if checked {
+                                    if !self.group_draft_ha_ids.contains(ent_id) {
+                                        self.group_draft_ha_ids.push(ent_id.clone());
+                                    }
+                                } else {
+                                    self.group_draft_ha_ids.retain(|x| x != ent_id);
+                                }
+                            }
+                        }
+                    });
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "btn_save"),
+                        BtnStyle::PrimaryGradient,
+                        !self.group_draft_name.trim().is_empty()
+                            && (!self.group_draft_pc_ids.is_empty()
+                                || !self.group_draft_ha_ids.is_empty()),
+                    )
+                    .clicked()
+                    {
+                        self.settings.device_groups.push(crate::api::RgbDeviceGroup {
+                            name: self.group_draft_name.trim().to_string(),
+                            device_ids: self.group_draft_pc_ids.clone(),
+                            ha_entity_ids: self.group_draft_ha_ids.clone(),
+                        });
+                        self.active_group_idx = Some(self.settings.device_groups.len() - 1);
+                        self.settings.save();
+                        self.show_group_modal = false;
+                    }
+                    if ui.button(tr(lang, "btn_cancel")).clicked() {
+                        self.show_group_modal = false;
+                    }
+                });
+            });
+        }
 
         let lang = self.lang;
         if self.show_token_modal {
@@ -3960,11 +4577,9 @@ fn draw_auto_row(
                     ui.set_min_width(inner_w);
                     ui.set_max_width(inner_w);
                     ui.spacing_mut().item_spacing.x = 12.0;
-                    ui.add_enabled_ui(enabled, |ui| {
-                        if pill_toggle_switch(ui, val, enabled).changed() {
-                            changed = true;
-                        }
-                    });
+                    if pill_toggle_switch(ui, val, enabled).changed() {
+                        changed = true;
+                    }
                     let text_max_w = (inner_w - 114.0).max(100.0);
                     ui.allocate_ui_with_layout(
                         Vec2::new(text_max_w, 0.0),

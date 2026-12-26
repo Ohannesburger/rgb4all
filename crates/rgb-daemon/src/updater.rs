@@ -5,6 +5,7 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 
 pub const GITHUB_LATEST_API: &str = "https://api.github.com/repos/Ohannesburger/rgb4all/releases/latest";
+pub const GITHUB_RELEASES_API: &str = "https://api.github.com/repos/Ohannesburger/rgb4all/releases?per_page=10";
 pub const MAX_RELEASE_BYTES: u64 = 50 * 1024 * 1024;
 const ALLOWED_DOWNLOAD_HOSTS: [&str; 5] = [
     "github.com",
@@ -40,6 +41,10 @@ pub struct GitHubRelease {
     pub tag_name: String,
     pub html_url: String,
     #[serde(default)]
+    pub prerelease: bool,
+    #[serde(default)]
+    pub draft: bool,
+    #[serde(default)]
     pub assets: Vec<GitHubAsset>,
 }
 
@@ -48,6 +53,10 @@ pub struct UpdateCheckResult {
     pub current_version: String,
     pub latest_version: String,
     pub update_available: bool,
+    #[serde(default)]
+    pub is_prerelease: bool,
+    #[serde(default)]
+    pub is_beta_ahead_of_stable: bool,
     pub release_url: String,
     pub zip_url: Option<String>,
     pub zip_name: Option<String>,
@@ -68,6 +77,7 @@ pub fn current_version_tag() -> String {
     format!("v{}", env!("CARGO_PKG_VERSION"))
 }
 
+#[allow(dead_code)]
 pub fn parse_semver(tag: &str) -> (u64, u64, u64) {
     let clean = tag.trim().trim_start_matches(['v', 'V']);
     let main = clean.split('-').next().unwrap_or(clean);
@@ -79,8 +89,39 @@ pub fn parse_semver(tag: &str) -> (u64, u64, u64) {
     )
 }
 
+/// Returns `((major, minor, patch), is_stable, prerelease_num)`.
+/// Ordering: `0.8.2 < 0.8.3-beta.1 < 0.8.3-beta.2 < 0.8.3`.
+pub fn parse_semver_key(tag: &str) -> ((u64, u64, u64), bool, u64) {
+    let clean = tag.trim().trim_start_matches(['v', 'V']);
+    let (main, pre_opt) = match clean.split_once('-') {
+        Some((m, p)) => (m, Some(p)),
+        None => (clean, None),
+    };
+    let mut parts = main.split('.').map(|s| s.parse::<u64>().unwrap_or(0));
+    let ver = (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    );
+    match pre_opt {
+        None => (ver, true, u64::MAX),
+        Some(pre) => {
+            let num = pre
+                .rsplit(['.', '-'])
+                .next()
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            (ver, false, num)
+        }
+    }
+}
+
+pub fn is_prerelease_tag(tag: &str) -> bool {
+    tag.contains('-')
+}
+
 pub fn is_newer_semver(remote: &str, local: &str) -> bool {
-    parse_semver(remote) > parse_semver(local)
+    parse_semver_key(remote) > parse_semver_key(local)
 }
 
 pub fn parse_sha256sums(txt: &str, target_filename: &str) -> Option<String> {
@@ -206,18 +247,40 @@ fn http_client() -> Result<&'static reqwest::Client> {
 }
 
 pub async fn check_latest_release() -> Result<UpdateCheckResult> {
+    check_release(false).await
+}
+
+pub async fn check_release(include_beta: bool) -> Result<UpdateCheckResult> {
     let client = http_client()?;
-    let rel: GitHubRelease = client
-        .get(GITHUB_LATEST_API)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .context("Failed to query GitHub releases/latest")?
-        .error_for_status()
-        .context("GitHub releases/latest returned error status")?
-        .json()
-        .await
-        .context("Failed to parse GitHub release JSON")?;
+    let rel: GitHubRelease = if include_beta {
+        let list: Vec<GitHubRelease> = client
+            .get(GITHUB_RELEASES_API)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .context("Failed to query GitHub releases list")?
+            .error_for_status()
+            .context("GitHub releases list returned error status")?
+            .json()
+            .await
+            .context("Failed to parse GitHub releases list JSON")?;
+        list.into_iter()
+            .filter(|r| !r.draft)
+            .max_by_key(|r| parse_semver_key(&r.tag_name))
+            .context("No published releases found on GitHub")?
+    } else {
+        client
+            .get(GITHUB_LATEST_API)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+            .context("Failed to query GitHub releases/latest")?
+            .error_for_status()
+            .context("GitHub releases/latest returned error status")?
+            .json()
+            .await
+            .context("Failed to parse GitHub release JSON")?
+    };
 
     let current = current_version_tag();
     let zip_asset = rel.assets.iter().find(|a| {
@@ -233,10 +296,17 @@ pub async fn check_latest_release() -> Result<UpdateCheckResult> {
         low == "sha256sums.txt" || (low.starts_with("sha256sums") && low.ends_with(".txt"))
     });
 
+    let is_prerelease = rel.prerelease || is_prerelease_tag(&rel.tag_name);
+    let is_beta_ahead_of_stable = !include_beta
+        && is_prerelease_tag(&current)
+        && parse_semver_key(&current) > parse_semver_key(&rel.tag_name);
+
     Ok(UpdateCheckResult {
         update_available: is_newer_semver(&rel.tag_name, &current),
         current_version: current,
         latest_version: rel.tag_name,
+        is_prerelease,
+        is_beta_ahead_of_stable,
         release_url: rel.html_url,
         zip_url: zip_asset.map(|a| a.browser_download_url.clone()),
         zip_name: zip_asset.map(|a| a.name.clone()),
@@ -247,8 +317,15 @@ pub async fn check_latest_release() -> Result<UpdateCheckResult> {
 }
 
 pub async fn download_and_verify_latest_bundle() -> Result<VerifiedUpdateBundle> {
-    let info = check_latest_release().await?;
-    if !info.update_available {
+    download_and_verify_bundle(false, false).await
+}
+
+pub async fn download_and_verify_bundle(
+    include_beta: bool,
+    force_stable: bool,
+) -> Result<VerifiedUpdateBundle> {
+    let info = check_release(include_beta && !force_stable).await?;
+    if !info.update_available && !(force_stable && info.is_beta_ahead_of_stable) {
         bail!(
             "Already running latest version {} (remote: {})",
             info.current_version,
