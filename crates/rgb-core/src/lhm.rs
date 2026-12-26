@@ -21,13 +21,22 @@ fn walk_node(node: &Value, snap: &mut LhmSnapshot, parent_hint: &str) {
     let sensor_type = node.get("Type").and_then(|v| v.as_str()).unwrap_or("");
     let next_hint = if text.is_empty() { parent_hint } else { text };
 
-    if sensor_type == "Temperature" || val_str.contains("°C") {
+    if sensor_type == "Temperature" || val_str.contains("°C") || val_str.ends_with("C") {
         if let Some(temp) = parse_celsius(val_str) {
             let combined = format!("{} {}", parent_hint, text).to_lowercase();
-            if combined.contains("gpu core") || (combined.contains("gpu") && snap.gpu_temp_c.is_none()) {
-                snap.gpu_temp_c = Some(temp);
-            } else if combined.contains("cpu package") || (combined.contains("core") && snap.cpu_temp_c.is_none()) {
-                snap.cpu_temp_c = Some(temp);
+            let is_distance = combined.contains("distance") || combined.contains("tjmax");
+            if !is_distance {
+                if combined.contains("gpu core")
+                    || (combined.contains("gpu") && snap.gpu_temp_c.is_none())
+                {
+                    snap.gpu_temp_c = Some(temp);
+                } else if combined.contains("cpu package")
+                    || combined.contains("tctl")
+                    || combined.contains("tdie")
+                    || (combined.contains("core") && snap.cpu_temp_c.is_none())
+                {
+                    snap.cpu_temp_c = Some(temp);
+                }
             }
         }
     }

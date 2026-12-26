@@ -10,7 +10,7 @@ use crate::installer::{
 };
 use crate::rig_preview::RigPreviewState;
 use crate::theme::{
-    apply_theme, danger_button, draw_window_titlebar_controls, github_icon_button, glass_frame,
+    apply_theme, draw_window_titlebar_controls, github_icon_button, glass_frame,
     glass_subcard, gradient_button, handle_frameless_resize, icon_pill_badge, load_logo_texture,
     paint_ambient_background, paint_brand_title, paint_brand_title_sized, paint_vector_icon, pill_badge,
     pill_toggle_switch, profile_chip_button, styled_icon_button, BtnStyle, VectorIcon, BG_BASE,
@@ -171,6 +171,9 @@ pub struct RgbUiApp {
     pub(crate) fan_import_pending: bool,
     pub(crate) fan_dragging_point: Option<(usize, usize)>,
     pub(crate) fan_graph_dirty_pending: bool,
+    pub(crate) fan_global_test_pct: f32,
+    pub(crate) fan_test_include_pumps: bool,
+    pub(crate) fan_per_test_pct: HashMap<String, f32>,
 }
 
 impl RgbUiApp {
@@ -269,6 +272,9 @@ impl RgbUiApp {
             fan_import_pending: false,
             fan_dragging_point: None,
             fan_graph_dirty_pending: false,
+            fan_global_test_pct: 60.0,
+            fan_test_include_pumps: false,
+            fan_per_test_pct: HashMap::new(),
         }
     }
 
@@ -509,30 +515,15 @@ impl RgbUiApp {
         } else {
             BtnStyle::Ghost
         };
-        if styled_icon_button(ui, Some(VectorIcon::Power), power_lbl, power_style, true).clicked() {
-            self.worker.send(ApiCommand::SetPower(!master_on));
-        }
-
-        // Blackout
-        if danger_button(ui, tr(lang, "blackout")).clicked() {
-            self.worker.send(ApiCommand::SetPower(false));
-        }
-
-        // Unified Settings & Setup button (single entry point in UI)
-        if styled_icon_button(
-            ui,
-            Some(VectorIcon::Gear),
-            tr(lang, "btn_settings"),
-            BtnStyle::SubtleCyan,
-            true,
-        )
-        .clicked()
+        if styled_icon_button(ui, Some(VectorIcon::Power), power_lbl, power_style, true)
+            .on_hover_text(if matches!(lang, Lang::Tr) {
+                "Tüm bağlı RGB cihazların aydınlatmasını tek tıkla açar veya kapatır."
+            } else {
+                "Toggle lighting ON or OFF across all connected RGB devices."
+            })
+            .clicked()
         {
-            self.setup_uninstall_focus = false;
-            self.setup_msg = None;
-            self.worker
-                .send(ApiCommand::ProbeSetup(self.setup_plan.target_dir.clone()));
-            self.show_setup_modal = true;
+            self.worker.send(ApiCommand::SetPower(!master_on));
         }
     }
 
@@ -2511,12 +2502,14 @@ impl RgbUiApp {
                         BtnStyle::Ghost
                     };
                     if styled_icon_button(ui, Some(VectorIcon::Power), p_lbl, p_style, true)
+                        .on_hover_text(if matches!(lang, Lang::Tr) {
+                            "Tüm RGB cihazları açar veya kapatır."
+                        } else {
+                            "Toggle RGB power ON or OFF across all devices."
+                        })
                         .clicked()
                     {
                         self.worker.send(ApiCommand::SetPower(!master_on));
-                    }
-                    if danger_button(ui, tr(lang, "blackout")).clicked() {
-                        self.worker.send(ApiCommand::SetPower(false));
                     }
                 });
 
@@ -2538,6 +2531,14 @@ impl RgbUiApp {
                 let tabs: [(NavTab, VectorIcon, &str, Option<&str>, Option<String>); 7] = [
                     (NavTab::Dashboard, VectorIcon::Dashboard, tr(lang, "nav_dashboard"), None, None),
                     (
+                        NavTab::Devices,
+                        VectorIcon::Devices,
+                        tr(lang, "nav_devices"),
+                        None,
+                        if dev_count > 0 { Some(format!("{dev_count}")) } else { None },
+                    ),
+                    (NavTab::Profiles, VectorIcon::Sliders, tr(lang, "nav_profiles"), None, None),
+                    (
                         NavTab::Battery,
                         VectorIcon::Battery,
                         tr(lang, "nav_battery"),
@@ -2551,14 +2552,6 @@ impl RgbUiApp {
                         if !fan_installed { Some(tr(lang, "plugin_needs_install")) } else { None },
                         None,
                     ),
-                    (
-                        NavTab::Devices,
-                        VectorIcon::Devices,
-                        tr(lang, "nav_devices"),
-                        None,
-                        if dev_count > 0 { Some(format!("{dev_count}")) } else { None },
-                    ),
-                    (NavTab::Profiles, VectorIcon::Sliders, tr(lang, "nav_profiles"), None, None),
                     (NavTab::Automation, VectorIcon::Bolt, tr(lang, "nav_automation"), None, None),
                     (
                         NavTab::System,
@@ -2720,10 +2713,10 @@ impl RgbUiApp {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
             for (tab, label) in [
                 (NavTab::Dashboard, tr(lang, "nav_dashboard").to_string()),
-                (NavTab::Battery, bat_lbl),
-                (NavTab::Fan, fan_lbl),
                 (NavTab::Devices, tr(lang, "nav_devices").to_string()),
                 (NavTab::Profiles, tr(lang, "nav_profiles").to_string()),
+                (NavTab::Battery, bat_lbl),
+                (NavTab::Fan, fan_lbl),
                 (NavTab::Automation, tr(lang, "nav_automation").to_string()),
                 (NavTab::System, tr(lang, "nav_system").to_string()),
             ] {
@@ -3708,13 +3701,15 @@ fn draw_auto_row(
         .show(ui, |ui| {
             ui.set_min_width(inner_w);
             ui.set_max_width(inner_w);
-            ui.horizontal(|ui| {
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.set_min_height(36.0);
+                ui.spacing_mut().item_spacing.x = 12.0;
                 ui.add_enabled_ui(enabled, |ui| {
                     if pill_toggle_switch(ui, val, enabled).changed() {
                         changed = true;
                     }
                 });
-                let text_max_w = (inner_w - 106.0).max(100.0);
+                let text_max_w = (inner_w - 114.0).max(100.0);
                 ui.allocate_ui_with_layout(
                     Vec2::new(text_max_w, 0.0),
                     Layout::top_down(Align::Min),
@@ -3752,7 +3747,11 @@ fn draw_auto_row(
             ui.scope_id().with(("auto_row", title)),
             Sense::click(),
         );
-        if row_click.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        if row_click
+            .on_hover_text(desc)
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
             *val = !*val;
             changed = true;
         }
@@ -3848,6 +3847,7 @@ fn brand_sort_key(b: DeviceBrand) -> u8 {
         DeviceBrand::Msi => 5,
         DeviceBrand::Razer => 6,
         DeviceBrand::SteelSeries => 7,
+        DeviceBrand::Sony => 8,
     }
 }
 
@@ -3861,6 +3861,7 @@ fn brand_from_sort_key(k: u8) -> Option<DeviceBrand> {
         5 => Some(DeviceBrand::Msi),
         6 => Some(DeviceBrand::Razer),
         7 => Some(DeviceBrand::SteelSeries),
+        8 => Some(DeviceBrand::Sony),
         _ => None,
     }
 }

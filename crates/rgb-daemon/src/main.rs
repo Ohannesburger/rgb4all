@@ -467,6 +467,10 @@ async fn run_async_server(
     tokio::spawn(async move {
         loop_engine.run_loop().await;
     });
+    let tel_engine = Arc::clone(&engine);
+    tokio::spawn(async move {
+        tel_engine.run_telemetry_loop().await;
+    });
     plugins.start_installed_workers();
 
     let app = server::build_router(server::AppState {

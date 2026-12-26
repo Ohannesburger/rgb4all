@@ -168,6 +168,7 @@ pub enum DeviceBrand {
     Msi,
     Razer,
     SteelSeries,
+    Sony,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -175,6 +176,7 @@ pub enum DeviceKind {
     Keyboard,
     Mouse,
     Headset,
+    Gamepad,
     Cooler,
     Motherboard,
     Gpu,

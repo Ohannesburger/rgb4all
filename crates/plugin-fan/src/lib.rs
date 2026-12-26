@@ -158,6 +158,95 @@ fn default_step_down() -> f32 {
     5.0
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum FanControlUnit {
+    #[default]
+    Percent,
+    Rpm,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FanTestStatus {
+    pub mode: String, // "global" | "single" | "identify"
+    pub target_control_id: Option<String>,
+    pub target_pct: f32,
+    pub remaining_sec: u32,
+    pub include_pumps: bool,
+    #[serde(default)]
+    pub rpm_deltas: HashMap<String, f32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FanDiagnosticReport {
+    pub conflicting_processes: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+pub fn is_pump_control(id: &str, nickname: &str) -> bool {
+    let id_l = id.to_ascii_lowercase();
+    let nick_l = nickname.to_ascii_lowercase();
+    (id_l.starts_with("/usbhid/1e71/") && id_l.ends_with("/control/0"))
+        || nick_l.contains("pump")
+        || nick_l.contains("pompa")
+}
+
+/// Converts PWM percentage (0..=100) to estimated RPM using calibration table or linear fallback.
+pub fn pct_to_rpm(pct: f32, calibration: &[(f32, f32)], fallback_max_rpm: f32) -> f32 {
+    let p = pct.clamp(0.0, 100.0);
+    if calibration.len() >= 2 {
+        let mut pts = calibration.to_vec();
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if p <= pts[0].0 {
+            return if p <= 0.5 { 0.0 } else { pts[0].1 };
+        }
+        if let Some(last) = pts.last() {
+            if p >= last.0 {
+                return last.1;
+            }
+        }
+        for w in pts.windows(2) {
+            let (p0, r0) = w[0];
+            let (p1, r1) = w[1];
+            if p >= p0 && p <= p1 {
+                let dp = (p1 - p0).max(0.001);
+                let t = (p - p0) / dp;
+                return (r0 + (r1 - r0) * t).max(0.0);
+            }
+        }
+    }
+    (p / 100.0) * fallback_max_rpm.max(500.0)
+}
+
+/// Converts target RPM to PWM percentage (0..=100) using calibration table or linear fallback.
+pub fn rpm_to_pct(rpm: f32, calibration: &[(f32, f32)], fallback_max_rpm: f32) -> f32 {
+    let r = rpm.max(0.0);
+    if r <= 0.5 {
+        return 0.0;
+    }
+    if calibration.len() >= 2 {
+        let mut pts = calibration.to_vec();
+        pts.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if r <= pts[0].1 {
+            return pts[0].0.clamp(0.0, 100.0);
+        }
+        if let Some(last) = pts.last() {
+            if r >= last.1 {
+                return last.0.clamp(0.0, 100.0);
+            }
+        }
+        for w in pts.windows(2) {
+            let (p0, r0) = w[0];
+            let (p1, r1) = w[1];
+            if r >= r0 && r <= r1 {
+                let dr = (r1 - r0).max(0.001);
+                let t = (r - r0) / dr;
+                return (p0 + (p1 - p0) * t).clamp(0.0, 100.0);
+            }
+        }
+    }
+    ((r / fallback_max_rpm.max(500.0)) * 100.0).clamp(0.0, 100.0)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FanPluginConfig {
     #[serde(default)]
@@ -186,6 +275,8 @@ pub struct FanPluginConfig {
     pub enable_pawnio: bool,
     #[serde(default)]
     pub show_hidden: bool,
+    #[serde(default)]
+    pub control_unit: FanControlUnit,
     #[serde(default)]
     pub active_preset: Option<FanPreset>,
     #[serde(default)]
@@ -223,6 +314,7 @@ impl Default for FanPluginConfig {
             enable_nzxt: true,
             enable_pawnio: true,
             show_hidden: false,
+            control_unit: FanControlUnit::Percent,
             active_preset: None,
             controls: Vec::new(),
             custom_sensors: Vec::new(),
@@ -246,6 +338,7 @@ pub struct FanPluginConfigPatch {
     pub enable_nzxt: Option<bool>,
     pub enable_pawnio: Option<bool>,
     pub show_hidden: Option<bool>,
+    pub control_unit: Option<FanControlUnit>,
     pub active_preset: Option<Option<FanPreset>>,
     pub controls: Option<Vec<FanControlCardConfig>>,
     pub custom_sensors: Option<Vec<CustomSensorConfig>>,
@@ -289,6 +382,9 @@ impl FanPluginConfigPatch {
         }
         if let Some(v) = self.show_hidden {
             cfg.show_hidden = v;
+        }
+        if let Some(v) = self.control_unit {
+            cfg.control_unit = v;
         }
         if let Some(v) = self.active_preset {
             cfg.active_preset = v;
@@ -369,6 +465,10 @@ pub struct FanDashboardSnapshot {
     pub control_cards: Vec<ControlCardSnap>,
     pub curve_snaps: Vec<CurveSnap>,
     pub suspended: bool,
+    #[serde(default)]
+    pub test_status: Option<FanTestStatus>,
+    #[serde(default)]
+    pub diagnostics: FanDiagnosticReport,
 }
 
 impl FanPluginConfig {

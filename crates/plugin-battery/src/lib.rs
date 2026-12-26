@@ -379,46 +379,92 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
         });
     }
 
-    // Standalone scan for non-RGB wireless Logitech devices (e.g. G Pro X Superlight, MX Master, Bolt/Unifying)
+    // Standalone scan for non-RGB wireless Logitech devices (e.g. G Pro X Superlight, PRO X Headset, MX Master, Bolt/Unifying)
     let hid_devices = rgb_hid::enumerate_hid_devices();
-    let mut seen_logi_pids = HashSet::new();
+    let mut skip_logi_pids = HashSet::new();
     // Skip PIDs already owned by RGB Logitech devices to never contend on the same HID handle
     let engine_devs = engine.snapshots();
     for d in &engine_devs {
         if d.info.brand == DeviceBrand::Logitech {
             if d.info.id.contains("g915") {
-                seen_logi_pids.insert(0xC545u16);
-                seen_logi_pids.insert(0xC343u16);
+                skip_logi_pids.insert(0xC545u16);
+                skip_logi_pids.insert(0xC343u16);
             }
             if d.info.id.contains("g903") {
-                seen_logi_pids.insert(0xC539u16);
-                seen_logi_pids.insert(0xC086u16);
+                skip_logi_pids.insert(0xC539u16);
+                skip_logi_pids.insert(0xC086u16);
             }
         }
     }
 
+    let mut probed_ok_pids = HashSet::new();
     for info in &hid_devices {
+        let usage_ok = info.usage_page == 0xFF00 || info.usage_page == 0xFF43;
+        let len_ok = info.output_report_len == 20 || info.output_report_len == 64;
         if info.vid != 0x046D
-            || info.usage_page != 0xFF00
-            || info.output_report_len != 20
-            || !seen_logi_pids.insert(info.pid)
+            || !usage_ok
+            || !len_ok
+            || skip_logi_pids.contains(&info.pid)
+            || probed_ok_pids.contains(&info.pid)
         {
             continue;
         }
-        // Probe wireless slot 1 (0x01) and slot 2 (0x02) on receivers
-        for dev_idx in [0x01u8, 0x02u8] {
+        // Probe wireless slot 1 (0x01), slot 2 (0x02), and direct/dongle (0xFF)
+        let mut found_for_info = false;
+        for dev_idx in [0x01u8, 0x02u8, 0xFFu8] {
             if let Some((name, kind, raw)) = driver_logitech::probe_hidpp_battery_standalone(info, dev_idx) {
                 let id = format!("logitech-bat-{:04x}-{:02x}", info.pid, dev_idx);
                 if claimed_ids.contains(&id) {
                     continue;
                 }
                 claimed_ids.insert(id.clone());
+                found_for_info = true;
+                let connection = if raw.wired {
+                    "USB Wired".to_string()
+                } else {
+                    "HID++ Wireless".to_string()
+                };
                 samples.push(BatterySample {
                     id,
                     name,
                     brand: DeviceBrand::Logitech,
                     kind,
-                    connection: "HID++ Wireless".to_string(),
+                    connection,
+                    raw,
+                });
+            }
+        }
+        if found_for_info {
+            probed_ok_pids.insert(info.pid);
+        }
+    }
+
+    // Sony DualSense (054C:0CE6) & DualSense Edge (054C:0DF2) pure-HID battery reader
+    let mut seen_sony_pids = HashSet::new();
+    for info in &hid_devices {
+        if info.vid != 0x054C
+            || !matches!(info.pid, 0x0CE6 | 0x0DF2)
+            || seen_sony_pids.contains(&info.pid)
+        {
+            continue;
+        }
+        if let Some((connection, raw)) = probe_sony_dualsense_battery(info) {
+            seen_sony_pids.insert(info.pid);
+            let id = format!("sony-dualsense-{:04x}", info.pid);
+            if claimed_ids.insert(id.clone()) {
+                let name = if info.pid == 0x0DF2 {
+                    "DualSense Edge Controller".to_string()
+                } else {
+                    info.product_string
+                        .clone()
+                        .unwrap_or_else(|| "DualSense Wireless Controller".to_string())
+                };
+                samples.push(BatterySample {
+                    id,
+                    name,
+                    brand: DeviceBrand::Sony,
+                    kind: DeviceKind::Gamepad,
+                    connection,
                     raw,
                 });
             }
@@ -426,6 +472,49 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
     }
 
     samples
+}
+
+/// Decodes Sony DualSense USB (`0x01`, byte 53) or Bluetooth (`0x31`, byte 54) battery byte.
+pub fn decode_dualsense_battery(buf: &[u8]) -> Option<(String, RawBatteryInfo)> {
+    let (bat_byte, is_bt) = match buf.first().copied()? {
+        0x01 if buf.len() >= 54 => (buf[53], false),
+        0x31 if buf.len() >= 55 => (buf[54], true),
+        _ => return None,
+    };
+    let raw_level = bat_byte & 0x0F;
+    let status = (bat_byte >> 4) & 0x0F;
+    let charging = status == 0x01;
+    let full = status == 0x02 || raw_level >= 10;
+    let percent = if raw_level >= 10 {
+        100
+    } else {
+        (raw_level.saturating_mul(10) + 5).min(100)
+    };
+    let connection = if is_bt {
+        "Bluetooth".to_string()
+    } else if charging {
+        "USB (Charging)".to_string()
+    } else {
+        "USB Wired".to_string()
+    };
+    Some((
+        connection,
+        RawBatteryInfo {
+            percent: Some(percent),
+            voltage_mv: None,
+            charging,
+            full,
+            wired: !is_bt,
+            sleeping: false,
+        },
+    ))
+}
+
+fn probe_sony_dualsense_battery(info: &rgb_hid::HidDeviceInfo) -> Option<(String, RawBatteryInfo)> {
+    let dev = rgb_hid::HidDevice::open(info.clone()).ok()?;
+    let mut buf = [0u8; 78];
+    let n = dev.read_report_timeout(&mut buf, 180).ok()?;
+    decode_dualsense_battery(&buf[..n])
 }
 
 #[cfg(test)]
@@ -513,5 +602,26 @@ mod tests {
         assert_eq!(st.devices[0].history.len(), MAX_BATTERY_HISTORY_SAMPLES);
         assert!(st.devices[0].drain_pct_per_hr.is_some());
         assert!(st.devices[0].est_hours_left.is_some());
+    }
+
+    #[test]
+    fn dualsense_usb_and_bt_battery_decoding() {
+        let mut usb = [0u8; 64];
+        usb[0] = 0x01;
+        usb[53] = 0x16; // charging (1), raw level 6 -> 65%
+        let (conn, info) = decode_dualsense_battery(&usb).unwrap();
+        assert_eq!(conn, "USB (Charging)");
+        assert_eq!(info.percent, Some(65));
+        assert!(info.charging);
+        assert!(info.wired);
+
+        let mut bt = [0u8; 78];
+        bt[0] = 0x31;
+        bt[54] = 0x08; // discharging (0), raw level 8 -> 85%
+        let (conn_bt, info_bt) = decode_dualsense_battery(&bt).unwrap();
+        assert_eq!(conn_bt, "Bluetooth");
+        assert_eq!(info_bt.percent, Some(85));
+        assert!(!info_bt.charging);
+        assert!(!info_bt.wired);
     }
 }

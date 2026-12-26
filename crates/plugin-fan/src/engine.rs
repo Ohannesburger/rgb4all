@@ -239,7 +239,10 @@ impl FanEvaluator {
                     Some(raw_v) => {
                         st.missing_sensor_sec = 0.0;
                         let mut desired = (raw_v + offset_pct).clamp(0.0, 100.0);
-                        if min_pct > 0.0 && desired > 0.0 {
+                        // Pump Safety Floor: never allow an AIO pump to drop below 40% (Zero-RPM guard)
+                        if crate::is_pump_control(disc_id, &nickname) {
+                            desired = desired.max(min_pct.max(40.0));
+                        } else if min_pct > 0.0 && desired > 0.0 {
                             desired = desired.max(min_pct);
                         }
                         desired = desired.min(max_pct.clamp(0.0, 100.0));
@@ -321,6 +324,8 @@ impl FanEvaluator {
             control_cards,
             curve_snaps,
             suspended,
+            test_status: None,
+            diagnostics: crate::FanDiagnosticReport::default(),
         };
         (actions, snap)
     }

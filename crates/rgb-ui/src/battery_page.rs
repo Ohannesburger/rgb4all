@@ -133,6 +133,17 @@ impl RgbUiApp {
                     self.worker.send(ApiCommand::UninstallBattery);
                 }
             });
+            ui.add_space(4.0);
+            let poll_sec = snap.config.poll_interval_sec;
+            ui.label(
+                RichText::new(if is_tr {
+                    format!("Not: Cihaz pil durumları yaklaşık {poll_sec} saniyede bir otomatik güncellenir. (Logitech HID++, PRO X Kulaklık, MX Master, Sony DualSense)")
+                } else {
+                    format!("Note: Device battery states update automatically approximately every {poll_sec} seconds. (Logitech HID++, PRO X Headset, MX Master, Sony DualSense)")
+                })
+                .size(11.0)
+                .color(TEXT_MUTED),
+            );
         });
 
         if snap.devices.is_empty() {
@@ -268,7 +279,15 @@ impl RgbUiApp {
                     },
                 ),
             ] {
-                if ui.checkbox(val, label).changed() {
+                if ui
+                    .checkbox(val, label)
+                    .on_hover_text(if is_tr {
+                        "Pil izleme davranışını ve tepsi bildirim tercihini ayarlar."
+                    } else {
+                        "Controls battery polling behavior and system tray visibility."
+                    })
+                    .changed()
+                {
                     changed = true;
                 }
             }

@@ -170,6 +170,8 @@ pub fn kind_label(kind: DeviceKind, lang: Lang) -> &'static str {
         (DeviceKind::Gpu, _) => "GPU",
         (DeviceKind::Headset, Lang::Tr) => "Kulaklık",
         (DeviceKind::Headset, Lang::En) => "Headset",
+        (DeviceKind::Gamepad, Lang::Tr) => "Oyun Kolu",
+        (DeviceKind::Gamepad, Lang::En) => "Gamepad",
         (DeviceKind::Keyboard, Lang::Tr) => "Klavye",
         (DeviceKind::Keyboard, Lang::En) => "Keyboard",
         (DeviceKind::Mouse, Lang::Tr) => "Fare",

@@ -226,6 +226,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/fan/preset", post(post_fan_preset))
         .route("/api/plugins/fan/export", get(get_fan_export))
         .route("/api/plugins/fan/reset-auto", post(post_fan_reset_auto))
+        .route("/api/plugins/fan/test", post(post_fan_test))
         .route("/ws", get(ws_handler))
         .merge(profile_mut)
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
@@ -680,6 +681,29 @@ async fn post_fan_preset(
     Json(req): Json<FanPresetReq>,
 ) -> Json<FanDashboardSnapshot> {
     Json(st.plugins.apply_fan_preset(req.preset))
+}
+
+#[derive(Deserialize)]
+struct FanTestReq {
+    mode: String,
+    control_id: Option<String>,
+    pct: Option<f32>,
+    duration_sec: Option<u64>,
+    #[serde(default)]
+    include_pumps: bool,
+}
+
+async fn post_fan_test(
+    State(st): State<AppState>,
+    Json(req): Json<FanTestReq>,
+) -> Json<FanDashboardSnapshot> {
+    Json(st.plugins.set_fan_test(
+        &req.mode,
+        req.control_id,
+        req.pct,
+        req.duration_sec,
+        req.include_pumps,
+    ))
 }
 
 async fn post_fan_reset_auto(State(st): State<AppState>) -> Json<FanDashboardSnapshot> {

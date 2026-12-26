@@ -19,6 +19,7 @@ const HIDPP_TIMEOUT_MS: u32 = 450;
 const FEAT_DEVICE_NAME: u16 = 0x0005;
 const FEAT_BATTERY_STATUS: u16 = 0x1000;
 const FEAT_BATTERY_VOLTAGE: u16 = 0x1001;
+const FEAT_ADC_MEASUREMENT: u16 = 0x1F20;
 const FEAT_UNIFIED_BATTERY: u16 = 0x1004;
 const FEAT_WIRELESS_STATUS: u16 = 0x1D4B;
 const FEAT_G915_4522: u16 = 0x4522;
@@ -577,8 +578,10 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn poll_battery(&mut self) -> Option<RawBatteryInfo> {
-        let wired = self.dev_idx == 0xFF;
-        if !wired && !self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(25)) {
+        let wired_bus = self.dev_idx == 0xFF;
+        let wireless_dongle = is_wireless_headset_pid(self.hid.info.pid);
+        let wired = wired_bus && !wireless_dongle;
+        if !wired_bus && !self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(25)) {
             if self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err() {
                 return Some(RawBatteryInfo {
                     sleeping: true,
@@ -589,7 +592,12 @@ impl RgbDevice for LogitechDevice {
         }
         if !self.battery_probed {
             self.battery_probed = true;
-            for feat in [FEAT_UNIFIED_BATTERY, FEAT_BATTERY_STATUS, FEAT_BATTERY_VOLTAGE] {
+            for feat in [
+                FEAT_UNIFIED_BATTERY,
+                FEAT_BATTERY_STATUS,
+                FEAT_BATTERY_VOLTAGE,
+                FEAT_ADC_MEASUREMENT,
+            ] {
                 if let Ok(Some(idx)) = self.query_feature_index(feat, 200) {
                     self.battery_feat = Some((feat, idx));
                     break;
@@ -688,24 +696,44 @@ pub fn decode_battery_response(feat_id: u16, resp: &[u8; HIDPP_LONG_LEN], wired:
                 sleeping: false,
             }
         }
+        FEAT_ADC_MEASUREMENT => {
+            let mv = u16::from_be_bytes([resp[4], resp[5]]);
+            let status = resp[6];
+            if mv == 0 || status == 0 {
+                return RawBatteryInfo {
+                    sleeping: true,
+                    wired: false,
+                    ..Default::default()
+                };
+            }
+            let charging = status == 0x03;
+            let full = status == 0x07;
+            RawBatteryInfo {
+                percent: Some(lipo_mv_to_percent(mv)),
+                voltage_mv: Some(mv),
+                charging,
+                full,
+                wired: false,
+                sleeping: false,
+            }
+        }
         _ => RawBatteryInfo::default(),
     }
 }
 
 /// Non-intrusive standalone HID++ battery probe for non-RGB wireless Logitech devices
-/// (e.g. G Pro X Superlight, MX Master, Bolt/Unifying receivers).
+/// (e.g. G Pro X Superlight, PRO X Wireless Headset, MX Master, Bolt/Unifying receivers).
 pub fn probe_hidpp_battery_standalone(
     info: &HidDeviceInfo,
     dev_idx: u8,
 ) -> Option<(String, DeviceKind, RawBatteryInfo)> {
-    if info.vid != LOGITECH_VID
-        || info.usage_page != HIDPP_USAGE_PAGE
-        || info.output_report_len != HIDPP_LONG_LEN as u16
-    {
+    let usage_ok = info.usage_page == HIDPP_USAGE_PAGE || info.usage_page == 0xFF43;
+    let out_len_ok = info.output_report_len == HIDPP_LONG_LEN as u16
+        || info.output_report_len == 64;
+    if info.vid != LOGITECH_VID || !usage_ok || !out_len_ok {
         return None;
     }
     let hid = HidDevice::open(info.clone()).ok()?;
-    let wired = dev_idx == 0xFF;
     let mut probe = LogitechDevice {
         id: format!("logitech-bat-{:04x}-{:02x}", info.pid, dev_idx),
         info: DeviceInfo {
@@ -738,10 +766,15 @@ pub fn probe_hidpp_battery_standalone(
         tx_err_count: 0,
         last_offloaded: None,
     };
-    if !wired && probe.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err() {
+    let wired_bus = dev_idx == 0xFF;
+    let wireless_dongle = is_wireless_headset_pid(info.pid);
+    if !wired_bus && probe.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err() {
         return None;
     }
-    let bat = probe.poll_battery()?;
+    let mut bat = probe.poll_battery()?;
+    if wireless_dongle {
+        bat.wired = false;
+    }
     if bat.sleeping && bat.percent.is_none() {
         return None;
     }
@@ -753,8 +786,15 @@ pub fn probe_hidpp_battery_standalone(
     Some((name, kind, bat))
 }
 
+fn is_wireless_headset_pid(pid: u16) -> bool {
+    matches!(
+        pid,
+        0x0A5B | 0x0A87 | 0x0A8F | 0x0A9C | 0x0AB5 | 0x0ABA | 0x0AFE | 0x0AF7 | 0x0B19
+    )
+}
+
 fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
-    if matches!(pid, 0x0A5B | 0x0A87 | 0x0AB5 | 0x0AFE | 0x0AF7) {
+    if is_wireless_headset_pid(pid) {
         return DeviceKind::Headset;
     }
     let p = product.unwrap_or("").to_ascii_lowercase();
@@ -1075,5 +1115,15 @@ mod tests {
         let ub = decode_battery_response(FEAT_UNIFIED_BATTERY, &u, false);
         assert_eq!(ub.percent, Some(88));
         assert!(!ub.charging);
+
+        let mut adc = [0u8; HIDPP_LONG_LEN];
+        adc[4] = 0x0F;
+        adc[5] = 0x22; // 3874 mV (~61%)
+        adc[6] = 0x01; // discharging
+        let ab = decode_battery_response(FEAT_ADC_MEASUREMENT, &adc, false);
+        assert_eq!(ab.voltage_mv, Some(3874));
+        assert_eq!(ab.percent, Some(61));
+        assert!(!ab.charging);
+        assert!(!ab.wired);
     }
 }

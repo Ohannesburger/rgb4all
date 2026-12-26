@@ -306,14 +306,17 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "rgb4all'u temiz kaldırmak için kurulum klasöründeki uninstall.exe dosyasını çalıştırın veya Windows Ayarlar > Uygulamalar'dan kaldırın."
         }
 
-        (Lang::En, "nav_dashboard") => "RGB Dashboard",
-        (Lang::Tr, "nav_dashboard") => "RGB Dashboard",
+        (Lang::En, "nav_dashboard") => "RGB Studio",
+        (Lang::Tr, "nav_dashboard") => "RGB Stüdyo",
 
-        (Lang::En, "nav_battery") => "Battery Dashboard",
-        (Lang::Tr, "nav_battery") => "Battery Dashboard",
+        (Lang::En, "nav_battery") => "Power & Battery",
+        (Lang::Tr, "nav_battery") => "Pil Durumu",
 
-        (Lang::En, "nav_fan") => "Fan Control",
-        (Lang::Tr, "nav_fan") => "Fan Control",
+        (Lang::En, "nav_fan") => "Fans & Cooling",
+        (Lang::Tr, "nav_fan") => "Fan & Soğutma",
+
+        (Lang::En, "refresh") => "Refresh",
+        (Lang::Tr, "refresh") => "Yenile",
 
         (Lang::En, "plugin_needs_install") => "(Needs to be installed)",
         (Lang::Tr, "plugin_needs_install") => "(Kurulum gerekli)",
@@ -366,8 +369,8 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "fan_import_btn") => "Import FanControl (.json)",
         (Lang::Tr, "fan_import_btn") => "FanControl (.json) İçe Aktar",
 
-        (Lang::En, "nav_devices") => "My Devices",
-        (Lang::Tr, "nav_devices") => "Cihazlarım",
+        (Lang::En, "nav_devices") => "Hardware",
+        (Lang::Tr, "nav_devices") => "Donanım",
 
         (Lang::En, "nav_profiles") => "Profiles",
         (Lang::Tr, "nav_profiles") => "Profiller",
@@ -375,8 +378,8 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "nav_automation") => "Automation",
         (Lang::Tr, "nav_automation") => "Otomasyon",
 
-        (Lang::En, "nav_system") => "System & Updates",
-        (Lang::Tr, "nav_system") => "Sistem & Güncelleme",
+        (Lang::En, "nav_system") => "Settings",
+        (Lang::Tr, "nav_system") => "Ayarlar",
 
         (Lang::En, "btn_browse") => "Browse...",
         (Lang::Tr, "btn_browse") => "Gözat...",

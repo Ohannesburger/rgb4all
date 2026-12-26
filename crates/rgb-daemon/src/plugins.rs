@@ -10,15 +10,35 @@ use plugin_fan::nzxt::NzxtFanBackend;
 use plugin_fan::pawnio::{ensure_pawnio_modules, is_pawnio_driver_installed, PawnIoFanBackend};
 use plugin_fan::presets::apply_preset;
 use plugin_fan::{
-    FanDashboardSnapshot, FanPluginConfig, FanPluginConfigPatch, FanPreset, HardwareBackendStatus,
-    TempSensorSnap,
+    FanDashboardSnapshot, FanDiagnosticReport, FanPluginConfig, FanPluginConfigPatch, FanPreset,
+    FanTestStatus, HardwareBackendStatus, TempSensorSnap,
 };
 use rgb_core::RgbEngine;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
+
+#[derive(Debug, Clone)]
+enum FanTestOverride {
+    Global {
+        pct: f32,
+        include_pumps: bool,
+        expires_at: u64,
+    },
+    Single {
+        control_id: String,
+        pct: f32,
+        expires_at: u64,
+    },
+    Identify {
+        control_id: String,
+        baseline_rpm: HashMap<String, f32>,
+        expires_at: u64,
+    },
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PluginsSummary {
@@ -38,6 +58,7 @@ pub struct PluginManager {
     fan_snap: Arc<RwLock<FanDashboardSnapshot>>,
     fan_task: Mutex<Option<tokio::task::AbortHandle>>,
     fan_suspended: Arc<AtomicBool>,
+    fan_test: Arc<Mutex<Option<FanTestOverride>>>,
     fan_nvapi: Arc<Mutex<Option<NvApiFanBackend>>>,
     fan_nzxt: Arc<Mutex<Option<NzxtFanBackend>>>,
     fan_pawnio: Arc<Mutex<Option<PawnIoFanBackend>>>,
@@ -76,6 +97,7 @@ impl PluginManager {
             fan_snap: Arc::new(RwLock::new(init_snap)),
             fan_task: Mutex::new(None),
             fan_suspended: Arc::new(AtomicBool::new(false)),
+            fan_test: Arc::new(Mutex::new(None)),
             fan_nvapi: Arc::new(Mutex::new(None)),
             fan_nzxt: Arc::new(Mutex::new(None)),
             fan_pawnio: Arc::new(Mutex::new(None)),
@@ -316,6 +338,7 @@ impl PluginManager {
     }
 
     pub fn reset_fan_auto(&self) -> FanDashboardSnapshot {
+        self.clear_fan_test();
         {
             let mut cfg = self.fan_cfg.write().unwrap_or_else(|e| e.into_inner());
             cfg.active_control = false;
@@ -325,7 +348,108 @@ impl PluginManager {
         let cfg = self.fan_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
         let mut snap = self.fan_snap.write().unwrap_or_else(|e| e.into_inner());
         snap.config = cfg;
+        snap.test_status = None;
         snap.clone()
+    }
+
+    pub fn set_fan_test(
+        &self,
+        mode: &str,
+        control_id: Option<String>,
+        pct: Option<f32>,
+        duration_sec: Option<u64>,
+        include_pumps: bool,
+    ) -> FanDashboardSnapshot {
+        let now = now_epoch_sec();
+        match mode {
+            "global" => {
+                let target_pct = pct.unwrap_or(60.0).clamp(0.0, 100.0);
+                let dur = duration_sec.unwrap_or(30).clamp(5, 120);
+                *self.fan_test.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(FanTestOverride::Global {
+                        pct: target_pct,
+                        include_pumps,
+                        expires_at: now + dur,
+                    });
+                let mut snap = self.fan_snap.write().unwrap_or_else(|e| e.into_inner());
+                snap.test_status = Some(FanTestStatus {
+                    mode: "global".into(),
+                    target_control_id: None,
+                    target_pct,
+                    remaining_sec: dur as u32,
+                    include_pumps,
+                    rpm_deltas: HashMap::new(),
+                });
+                snap.clone()
+            }
+            "single" => {
+                if let Some(cid) = control_id {
+                    let target_pct = pct.unwrap_or(70.0).clamp(0.0, 100.0);
+                    let dur = duration_sec.unwrap_or(20).clamp(5, 120);
+                    *self.fan_test.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(FanTestOverride::Single {
+                            control_id: cid.clone(),
+                            pct: target_pct,
+                            expires_at: now + dur,
+                        });
+                    let mut snap = self.fan_snap.write().unwrap_or_else(|e| e.into_inner());
+                    snap.test_status = Some(FanTestStatus {
+                        mode: "single".into(),
+                        target_control_id: Some(cid),
+                        target_pct,
+                        remaining_sec: dur as u32,
+                        include_pumps: false,
+                        rpm_deltas: HashMap::new(),
+                    });
+                    return snap.clone();
+                }
+                self.fan_snapshot()
+            }
+            "identify" => {
+                if let Some(cid) = control_id {
+                    let dur = duration_sec.unwrap_or(8).clamp(4, 30);
+                    let baseline_rpm: HashMap<String, f32> = self
+                        .fan_snap
+                        .read()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .fan_sensors
+                        .iter()
+                        .filter_map(|f| f.rpm.map(|r| (f.id.clone(), r)))
+                        .collect();
+                    *self.fan_test.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(FanTestOverride::Identify {
+                            control_id: cid.clone(),
+                            baseline_rpm,
+                            expires_at: now + dur,
+                        });
+                    let mut snap = self.fan_snap.write().unwrap_or_else(|e| e.into_inner());
+                    snap.test_status = Some(FanTestStatus {
+                        mode: "identify".into(),
+                        target_control_id: Some(cid),
+                        target_pct: 85.0,
+                        remaining_sec: dur as u32,
+                        include_pumps: false,
+                        rpm_deltas: HashMap::new(),
+                    });
+                    return snap.clone();
+                }
+                self.fan_snapshot()
+            }
+            _ => {
+                self.clear_fan_test();
+                let active_ctrl = self.fan_cfg.read().unwrap_or_else(|e| e.into_inner()).active_control;
+                if !active_ctrl {
+                    self.restore_all_hardware_auto();
+                }
+                let mut snap = self.fan_snap.write().unwrap_or_else(|e| e.into_inner());
+                snap.test_status = None;
+                snap.clone()
+            }
+        }
+    }
+
+    pub fn clear_fan_test(&self) {
+        *self.fan_test.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     pub fn restore_all_hardware_auto(&self) {
@@ -497,8 +621,148 @@ impl PluginManager {
                 .await
                 .unwrap_or_default();
 
-                let (actions, snap) =
+                let (mut actions, mut snap) =
                     evaluator.step(dt, &cfg, &temps, &fans, &controls, backends, suspended);
+
+                // Feed native NVAPI GPU & PawnIO CPU temps as fallback into topbar telemetry
+                let native_cpu = temps
+                    .iter()
+                    .find(|t| t.source.contains("PawnIO") && t.name.to_ascii_lowercase().contains("cpu"))
+                    .and_then(|t| t.temp_c);
+                let native_gpu = temps
+                    .iter()
+                    .find(|t| t.source == "NVAPI" && t.name.to_ascii_lowercase().contains("core"))
+                    .and_then(|t| t.temp_c);
+                mgr.engine.update_lhm_fallback(native_cpu, native_gpu);
+
+                // Populate diagnostics (conflicting fan tools & notes)
+                let mut diag = FanDiagnosticReport::default();
+                let conflicts = mgr.engine.conflicts();
+                for c in &conflicts {
+                    let low = c.to_ascii_lowercase();
+                    if low.contains("fancontrol") || low.contains("cam") || low.contains("icue") || low.contains("armoury") {
+                        diag.conflicting_processes.push(c.clone());
+                    }
+                }
+                if !snap.backends.pawnio_superio_ready && !snap.backends.nvapi_ready && !snap.backends.nzxt_ready {
+                    diag.notes.push("No native fan hardware backend ready".into());
+                }
+                if snap.config.active_control && !diag.conflicting_processes.is_empty() {
+                    diag.notes.push("Close conflicting fan tools before Active Control".into());
+                }
+                snap.diagnostics = diag;
+
+                // Evaluate active Fan Tester / Identifier override (auto-expires for safety)
+                let now = now_epoch_sec();
+                let mut restore_after_test = false;
+                let active_override = {
+                    let mut tg = mgr.fan_test.lock().unwrap_or_else(|e| e.into_inner());
+                    match tg.clone() {
+                        Some(ov) => {
+                            let exp = match &ov {
+                                FanTestOverride::Global { expires_at, .. } => *expires_at,
+                                FanTestOverride::Single { expires_at, .. } => *expires_at,
+                                FanTestOverride::Identify { expires_at, .. } => *expires_at,
+                            };
+                            if now >= exp || suspended {
+                                *tg = None;
+                                restore_after_test = !cfg.active_control;
+                                None
+                            } else {
+                                Some(ov)
+                            }
+                        }
+                        None => None,
+                    }
+                };
+                if let Some(ov) = active_override {
+                    match ov {
+                        FanTestOverride::Global {
+                            pct,
+                            include_pumps,
+                            expires_at,
+                        } => {
+                            actions.clear();
+                            for card in &snap.control_cards {
+                                let is_pump = plugin_fan::is_pump_control(&card.id, &card.nickname);
+                                if is_pump && !include_pumps {
+                                    continue;
+                                }
+                                let eff_pct = if is_pump { pct.max(40.0) } else { pct };
+                                actions.push(HardwareAction::SetPwm {
+                                    control_id: card.id.clone(),
+                                    pct: eff_pct,
+                                });
+                            }
+                            snap.test_status = Some(FanTestStatus {
+                                mode: "global".into(),
+                                target_control_id: None,
+                                target_pct: pct,
+                                remaining_sec: expires_at.saturating_sub(now) as u32,
+                                include_pumps,
+                                rpm_deltas: HashMap::new(),
+                            });
+                        }
+                        FanTestOverride::Single {
+                            control_id,
+                            pct,
+                            expires_at,
+                        } => {
+                            let nick = snap
+                                .control_cards
+                                .iter()
+                                .find(|c| c.id == control_id)
+                                .map(|c| c.nickname.as_str())
+                                .unwrap_or("");
+                            let eff_pct = if plugin_fan::is_pump_control(&control_id, nick) {
+                                pct.max(40.0)
+                            } else {
+                                pct
+                            };
+                            actions.retain(|a| !matches!(a, HardwareAction::SetPwm { control_id: cid, .. } if cid == &control_id));
+                            actions.push(HardwareAction::SetPwm {
+                                control_id: control_id.clone(),
+                                pct: eff_pct,
+                            });
+                            snap.test_status = Some(FanTestStatus {
+                                mode: "single".into(),
+                                target_control_id: Some(control_id),
+                                target_pct: eff_pct,
+                                remaining_sec: expires_at.saturating_sub(now) as u32,
+                                include_pumps: false,
+                                rpm_deltas: HashMap::new(),
+                            });
+                        }
+                        FanTestOverride::Identify {
+                            control_id,
+                            baseline_rpm,
+                            expires_at,
+                        } => {
+                            let mut deltas = HashMap::new();
+                            for f in &fans {
+                                if let (Some(base), Some(cur)) = (baseline_rpm.get(&f.id), f.rpm) {
+                                    deltas.insert(f.id.clone(), cur - base);
+                                }
+                            }
+                            actions.retain(|a| !matches!(a, HardwareAction::SetPwm { control_id: cid, .. } if cid == &control_id));
+                            actions.push(HardwareAction::SetPwm {
+                                control_id: control_id.clone(),
+                                pct: 85.0,
+                            });
+                            snap.test_status = Some(FanTestStatus {
+                                mode: "identify".into(),
+                                target_control_id: Some(control_id),
+                                target_pct: 85.0,
+                                remaining_sec: expires_at.saturating_sub(now) as u32,
+                                include_pumps: false,
+                                rpm_deltas: deltas,
+                            });
+                        }
+                    }
+                } else if restore_after_test {
+                    mgr.restore_all_hardware_auto();
+                }
+
                 *mgr.fan_snap.write().unwrap_or_else(|e| e.into_inner()) = snap;
 
                 if !actions.is_empty() {

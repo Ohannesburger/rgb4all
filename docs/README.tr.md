@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.6.3-00b4ff" alt="Sürüm v0.6.3">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.7.2-00b4ff" alt="Sürüm v0.7.2">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -50,7 +50,13 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Neler Yapabilirsiniz? (`v0.6.3`)
+## Neler Yapabilirsiniz? (`v0.7.2`)
+
+- **Modüler Ek Modüller (Kurulana kadar %0 CPU/RAM yükü):**
+  - **Pil Durumu (`plugin-battery`):** **Logitech HID++** (G915 TKL, G903, MX Master 3S, **PRO X Kablosuz Kulaklık**), **Razer** ve **Sony DualSense / DualSense Edge** (USB & Bluetooth) için canlı %, mV voltaj, akıllı uyku algılama, 24s tüketim grafiği ve tepsi özeti.
+  - **Fan & Soğutma (`plugin-fan`):** **NVIDIA NVAPI**, **NZXT Kraken USB HID** ve **PawnIO Super I/O & Intel MSR** destekli 2D eğri editörü, 3 yöntemli **FanControl `.json` içe aktarma**, 4 **Zero-RPM hazır profil**, **Pompa Güvenlik Kilidi (`≥%40`)**, **`% PWM` / `RPM` kontrol geçişi**, **Global & Bireysel Fan Tester**, **Fan Bul / Identifier (Δ RPM)** ve BIOS/Auto koruması.
+- **Kesintisiz Sıcaklık Telemetrisi (`GPU °C · CPU °C`):** LHM arka plan okuması + yerel NVAPI/PawnIO fallback (LHM kapalıyken bile çalışır).
+- **Donanım Odaklı Sekmeler & Sadeleştirilmiş Arayüz:** **RGB Stüdyo · Donanım · Profiller · Pil Durumu · Fan & Soğutma · Otomasyon · Ayarlar**, tek `Power: ON/OFF` tuşu, 60Hz yumuşak geçişler, hız ayarı ve ayar hover açıklamaları.
 
 - **Tekil `rgb4all.exe` + Özel `uninstall.exe` + Web UI (`:7878`)** — `rgb4all.exe` çalıştırıldığında çerçevesiz native Windows UI açılır ve arka plan servisini otomatik başlatır; ~5 MB RAM isteyenler Ayarlar'dan Web UI'a geçebilir (`Windows UI Kullan` / `Web UI Kullan`). Markalı WiX `.msi` kurulumu (`rgb4all-v0.6.3-installer-x64.msi`) ve donmayan `uninstall.exe` dahildir.
 
@@ -121,7 +127,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ## Hızlı Başlangıç
 
-1. [**Releases**](../../releases) sayfasından en güncel **`rgb4all-v0.6.3-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.6.3-portable-windows-x86_64.zip`** paketini indirin.
+1. [**Releases**](../../releases) sayfasından en güncel **`rgb4all-v0.7.2-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.7.2-portable-windows-x86_64.zip`** paketini indirin.
 2. *(İsteğe Bağlı — Intel Corsair & AMD AM4/AM5 SMBus DRAM için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, **Intel** için `SmbusI801.bin` ve/veya **AMD** için `SmbusPIIX4.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde ilgili `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın. Her iki platform birlikte aktiftir.
 3. `rgb4all.exe` dosyasını çalıştırdığınızda çerçevesiz Windows arayüzü açılır ve arka plan servisi otomatik başlar. **Sistem & Güncelleme** sekmesinden **"Windows açılışında rgb4all'u otomatik başlat"** seçeneğini açabilir, güncellemeler için tray veya UI üzerinden **Güncelleme Kontrol** kullanabilirsiniz.
 

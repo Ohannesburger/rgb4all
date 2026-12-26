@@ -9,9 +9,10 @@ pub use plugin_battery::{
     BatteryPluginConfigPatch,
 };
 pub use plugin_fan::{
-    ControlCardSnap, CurveSnap, CustomSensorConfig, FanControlCardConfig, FanCurveConfig,
-    FanDashboardSnapshot, FanPluginConfig, FanPluginConfigPatch, FanPreset, FanSensorSnap,
-    HardwareBackendStatus, HysteresisConfig, MixFunction, TempSensorSnap,
+    is_pump_control, pct_to_rpm, rpm_to_pct, ControlCardSnap, CurveSnap, CustomSensorConfig,
+    FanControlCardConfig, FanControlUnit, FanCurveConfig, FanDashboardSnapshot,
+    FanDiagnosticReport, FanPluginConfig, FanPluginConfigPatch, FanPreset, FanSensorSnap,
+    FanTestStatus, HardwareBackendStatus, HysteresisConfig, MixFunction, TempSensorSnap,
 };
 use rgb_core::{
     DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule, Profile, RgbColor,
@@ -332,6 +333,13 @@ pub enum ApiCommand {
     ApplyFanPreset(FanPreset),
     BrowseFanJsonFile(String),
     ResetFanAuto,
+    FanTest {
+        mode: String,
+        control_id: Option<String>,
+        pct: Option<f32>,
+        duration_sec: Option<u64>,
+        include_pumps: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -608,6 +616,29 @@ impl ApiWorker {
                         }
                         ApiCommand::ResetFanAuto => {
                             match client.post_plugin_empty::<FanDashboardSnapshot>("/api/plugins/fan/reset-auto") {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::FanTest {
+                            mode,
+                            control_id,
+                            pct,
+                            duration_sec,
+                            include_pumps,
+                        } => {
+                            let body = serde_json::json!({
+                                "mode": mode,
+                                "control_id": control_id,
+                                "pct": pct,
+                                "duration_sec": duration_sec,
+                                "include_pumps": include_pumps,
+                            });
+                            match client.post_plugin_json::<_, FanDashboardSnapshot>("/api/plugins/fan/test", &body) {
                                 Ok(snap) => {
                                     let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
                                 }

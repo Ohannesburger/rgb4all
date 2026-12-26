@@ -1,6 +1,7 @@
 use crate::api::{
-    ApiCommand, ControlCardSnap, CurveSnap, FanControlCardConfig, FanCurveConfig, FanPluginConfig,
-    FanPluginConfigPatch, FanPreset, HysteresisConfig, MixFunction,
+    is_pump_control, pct_to_rpm, rpm_to_pct, ApiCommand, ControlCardSnap, CurveSnap,
+    FanControlCardConfig, FanControlUnit, FanCurveConfig, FanPluginConfig, FanPluginConfigPatch,
+    FanPreset, FanTestStatus, HysteresisConfig, MixFunction,
 };
 use crate::app::RgbUiApp;
 use crate::i18n::tr;
@@ -240,9 +241,47 @@ impl RgbUiApp {
                     BtnStyle::Ghost,
                     self.daemon_online,
                 )
+                .on_hover_text(if is_tr {
+                    "Fan kontrol eklentisini kaldırır ve tüm kanalları BIOS/Auto moduna döndürür."
+                } else {
+                    "Uninstall the fan plugin and restore all headers to BIOS/Auto."
+                })
                 .clicked()
                 {
                     self.worker.send(ApiCommand::UninstallFan);
+                }
+
+                // Unit Toggle: % (PWM) vs RPM
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(if is_tr { "Birim:" } else { "Unit:" })
+                        .size(11.5)
+                        .color(TEXT_MUTED),
+                );
+                for (lbl, unit) in [("% PWM", FanControlUnit::Percent), ("RPM", FanControlUnit::Rpm)] {
+                    let active = cfg.control_unit == unit;
+                    let btn = egui::Button::new(
+                        RichText::new(lbl).size(11.0).strong().color(if active {
+                            Color32::from_rgb(5, 17, 29)
+                        } else {
+                            TEXT_MUTED
+                        }),
+                    )
+                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                    .corner_radius(CornerRadius::same(255));
+                    if ui
+                        .add(btn)
+                        .on_hover_text(if is_tr {
+                            "Fan ayarlarını % PWM veya yaklaşık RPM birimiyle görüntüler ve düzenler."
+                        } else {
+                            "Switch fan controls and test sliders between % PWM and estimated RPM."
+                        })
+                        .clicked()
+                        && !active
+                    {
+                        cfg.control_unit = unit;
+                        cfg_dirty = true;
+                    }
                 }
             });
 
@@ -270,6 +309,145 @@ impl RgbUiApp {
                     );
                 }
             });
+        });
+
+        // Global Fan Tester & Diagnoser Bar
+        let mut pending_fan_test: Option<(String, Option<String>, Option<f32>, Option<u64>, bool)> = None;
+        let active_test: Option<FanTestStatus> = snap.test_status.clone();
+        glass_frame().show(ui, |ui| {
+            let w = ui.available_width();
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                ui.label(
+                    RichText::new("Global Fan Tester:")
+                        .size(12.5)
+                        .strong()
+                        .color(CYAN_SOFT),
+                );
+                if cfg.control_unit == FanControlUnit::Rpm {
+                    let mut rpm_val = pct_to_rpm(self.fan_global_test_pct, &[], 2500.0);
+                    if ui
+                        .add(egui::Slider::new(&mut rpm_val, 0.0..=2500.0).suffix(" RPM"))
+                        .on_hover_text(if is_tr {
+                            "Tüm fanları test etmek için hedef RPM (kalibrasyonu olmayan fanlarda ~2500 RPM taban alınır)."
+                        } else {
+                            "Target RPM for testing all fans (uses ~2500 RPM linear scale when uncalibrated)."
+                        })
+                        .changed()
+                    {
+                        self.fan_global_test_pct = rpm_to_pct(rpm_val, &[], 2500.0);
+                    }
+                    ui.label(
+                        RichText::new(format!("({:.0}%)", self.fan_global_test_pct))
+                            .size(11.0)
+                            .color(TEXT_MUTED),
+                    );
+                } else {
+                    ui.add(
+                        egui::Slider::new(&mut self.fan_global_test_pct, 0.0..=100.0)
+                            .suffix("%"),
+                    )
+                    .on_hover_text(if is_tr {
+                        "Tüm fanlara geçici olarak uygulanacak PWM yüzdesi."
+                    } else {
+                        "Temporary PWM percentage applied to all fans during the test."
+                    });
+                }
+                ui.checkbox(
+                    &mut self.fan_test_include_pumps,
+                    if is_tr { "Pompalar dahil (min %40)" } else { "Include pumps (min 40%)" },
+                )
+                .on_hover_text(if is_tr {
+                    "Güvenlik: Pompalar varsayılan olarak hariç tutulur; dahil edilse bile %40 altına düşürülmez."
+                } else {
+                    "Safety: Pumps are excluded by default and clamped to at least 40% when included."
+                });
+                if styled_icon_button(
+                    ui,
+                    Some(VectorIcon::Fan),
+                    if is_tr { "Tümünü Test Et" } else { "Test All" },
+                    BtnStyle::SubtleCyan,
+                    self.daemon_online,
+                )
+                .on_hover_text(if is_tr {
+                    "Tüm fanları 30 saniye boyunca seçilen hıza ayarlar, süre bitince otomatik normale döner."
+                } else {
+                    "Temporarily drives all fans to the selected speed for 30s, then restores automatically."
+                })
+                .clicked()
+                {
+                    pending_fan_test = Some((
+                        "global".into(),
+                        None,
+                        Some(self.fan_global_test_pct),
+                        Some(30),
+                        self.fan_test_include_pumps,
+                    ));
+                }
+                if let Some(ref ts) = active_test {
+                    let lbl = format!(
+                        "{}: {} ({:.0}% · {}s)",
+                        if is_tr { "Aktif" } else { "Active" },
+                        ts.mode,
+                        ts.target_pct,
+                        ts.remaining_sec
+                    );
+                    pill_badge(ui, &lbl, WARN_SOFT, SURFACE_ELEVATED, BORDER_SUBTLE);
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        if is_tr { "Testi Durdur" } else { "Stop Test" },
+                        BtnStyle::Danger,
+                        self.daemon_online,
+                    )
+                    .clicked()
+                    {
+                        pending_fan_test = Some(("stop".into(), None, None, None, false));
+                    }
+                }
+            });
+
+            if !snap.diagnostics.conflicting_processes.is_empty() || !snap.diagnostics.notes.is_empty() {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    for p in &snap.diagnostics.conflicting_processes {
+                        pill_badge(
+                            ui,
+                            &format!("Conflict: {p}"),
+                            WARN_SOFT,
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 28),
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 100),
+                        );
+                    }
+                    for n in &snap.diagnostics.notes {
+                        ui.label(RichText::new(n).size(11.0).color(TEXT_MUTED));
+                    }
+                });
+            }
+            if let Some(ref ts) = active_test {
+                if ts.mode == "identify" && !ts.rpm_deltas.is_empty() {
+                    let mut sorted: Vec<(&String, &f32)> = ts.rpm_deltas.iter().collect();
+                    sorted.sort_by(|a, b| b.1.total_cmp(a.1));
+                    if let Some((fid, delta)) = sorted.first() {
+                        if **delta > 80.0 {
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(if is_tr {
+                                    format!("Tanımlanan Sensör: {fid} (+{delta:.0} RPM artış!)")
+                                } else {
+                                    format!("Detected Response: {fid} (+{delta:.0} RPM spike!)")
+                                })
+                                .size(11.5)
+                                .strong()
+                                .color(EMERALD_SOFT),
+                            );
+                        }
+                    }
+                }
+            }
         });
 
         // Quick Pre-Configured 0-RPM Fan Profiles Bar
@@ -374,6 +552,11 @@ impl RgbUiApp {
                             Layout::top_down(egui::Align::Min),
                             |ui| {
                                 ui.set_width(card_w);
+                                let unit = cfg.control_unit;
+                                let test_pct = self
+                                    .fan_per_test_pct
+                                    .entry(card.id.clone())
+                                    .or_insert(70.0);
                                 if draw_fan_control_card(
                                     ui,
                                     card,
@@ -381,6 +564,10 @@ impl RgbUiApp {
                                     &curve_names,
                                     card_w,
                                     is_tr,
+                                    unit,
+                                    test_pct,
+                                    active_test.as_ref(),
+                                    &mut pending_fan_test,
                                 ) {
                                     cfg_dirty = true;
                                 }
@@ -389,6 +576,16 @@ impl RgbUiApp {
                     }
                 });
             }
+        }
+
+        if let Some((mode, control_id, pct, duration_sec, include_pumps)) = pending_fan_test {
+            self.worker.send(ApiCommand::FanTest {
+                mode,
+                control_id,
+                pct,
+                duration_sec,
+                include_pumps,
+            });
         }
 
         // 2. Curves Section (max 2 columns so 2D graph has wide interactive space)
@@ -501,6 +698,39 @@ impl RgbUiApp {
             );
             ui.add_space(6.0);
 
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(if is_tr { "Kontrol Birimi:" } else { "Control Unit:" })
+                        .size(12.0),
+                );
+                for (lbl, unit) in [("% PWM", FanControlUnit::Percent), ("RPM", FanControlUnit::Rpm)] {
+                    let active = cfg.control_unit == unit;
+                    let btn = egui::Button::new(
+                        RichText::new(lbl).size(11.0).color(if active {
+                            Color32::from_rgb(5, 17, 29)
+                        } else {
+                            TEXT_MUTED
+                        }),
+                    )
+                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                    .corner_radius(CornerRadius::same(255));
+                    if ui
+                        .add(btn)
+                        .on_hover_text(if is_tr {
+                            "Fan hızlarını % PWM veya RPM olarak göster/düzenle."
+                        } else {
+                            "Display and adjust fan speeds in % PWM or estimated RPM."
+                        })
+                        .clicked()
+                        && !active
+                    {
+                        cfg.control_unit = unit;
+                        changed = true;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(if is_tr {
@@ -558,6 +788,7 @@ impl RgbUiApp {
                 enable_nvapi: Some(cfg.enable_nvapi),
                 enable_nzxt: Some(cfg.enable_nzxt),
                 enable_pawnio: Some(cfg.enable_pawnio),
+                control_unit: Some(cfg.control_unit),
                 ..Default::default()
             }));
         }
@@ -758,6 +989,7 @@ fn ensure_control_entry<'a>(
     cfg.controls.last_mut().unwrap()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_fan_control_card(
     ui: &mut egui::Ui,
     card: &ControlCardSnap,
@@ -765,6 +997,10 @@ fn draw_fan_control_card(
     curve_names: &[String],
     width: f32,
     is_tr: bool,
+    unit: FanControlUnit,
+    test_pct: &mut f32,
+    active_test: Option<&FanTestStatus>,
+    pending_test: &mut Option<(String, Option<String>, Option<f32>, Option<u64>, bool)>,
 ) -> bool {
     let mut dirty = false;
     let border_col = if card.failsafe_active || card.overridden_external {
@@ -937,6 +1173,85 @@ fn draw_fan_control_card(
                         }
                     },
                 );
+
+                // Row 5: Per-Fan Tester & Identifier (supports % PWM or RPM)
+                let is_testing_this = active_test
+                    .is_some_and(|t| t.target_control_id.as_deref() == Some(card.id.as_str()));
+                let is_pump = is_pump_control(&card.id, &entry.nickname);
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    let cal = entry.calibration.clone();
+                    let max_rpm = cal.iter().map(|p| p.1).fold(2500.0_f32, f32::max).max(800.0);
+                    if unit == FanControlUnit::Rpm {
+                        let mut rpm_t = pct_to_rpm(*test_pct, &cal, max_rpm);
+                        if ui
+                            .add(egui::Slider::new(&mut rpm_t, 0.0..=max_rpm).suffix(" RPM"))
+                            .on_hover_text(if is_tr {
+                                "Bu fan kanalını tek başına test etmek için hedef RPM."
+                            } else {
+                                "Target RPM to test this fan channel individually."
+                            })
+                            .changed()
+                        {
+                            *test_pct = rpm_to_pct(rpm_t, &cal, max_rpm);
+                        }
+                    } else {
+                        ui.add(egui::Slider::new(test_pct, 0.0..=100.0).suffix("%"))
+                            .on_hover_text(if is_tr {
+                                "Bu fan kanalını tek başına test etmek için PWM %."
+                            } else {
+                                "Target PWM % to test this fan channel individually."
+                            });
+                    }
+                    if is_pump {
+                        pill_badge(ui, "Pump ≥40%", EMERALD_SOFT, SURFACE_ELEVATED, BORDER_SUBTLE);
+                    }
+                    let btn_lbl = if is_testing_this {
+                        if is_tr { "Durdur" } else { "Stop" }
+                    } else {
+                        "Test"
+                    };
+                    if ui
+                        .small_button(btn_lbl)
+                        .on_hover_text(if is_tr {
+                            "Bu fanı 20 saniye boyunca seçilen hızda test eder."
+                        } else {
+                            "Tests this fan at the selected speed for 20s."
+                        })
+                        .clicked()
+                    {
+                        if is_testing_this {
+                            *pending_test = Some(("stop".into(), None, None, None, false));
+                        } else {
+                            let safe_pct = if is_pump { test_pct.max(40.0) } else { *test_pct };
+                            *pending_test = Some((
+                                "single".into(),
+                                Some(card.id.clone()),
+                                Some(safe_pct),
+                                Some(20),
+                                false,
+                            ));
+                        }
+                    }
+                    if ui
+                        .small_button(if is_tr { "Bul" } else { "Identify" })
+                        .on_hover_text(if is_tr {
+                            "Bu kanalı 8 saniye %85 hızına çıkarıp hangi fiziksel fanın RPM'i arttığını tespit eder."
+                        } else {
+                            "Spins this header to 85% for 8s and measures Δ RPM to identify the physical fan."
+                        })
+                        .clicked()
+                    {
+                        *pending_test = Some((
+                            "identify".into(),
+                            Some(card.id.clone()),
+                            Some(85.0),
+                            Some(8),
+                            false,
+                        ));
+                    }
+                });
 
                 if card.failsafe_active {
                     ui.label(

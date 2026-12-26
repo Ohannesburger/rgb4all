@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.6.2-00b4ff" alt="Release v0.6.2">
+  <img src="https://img.shields.io/badge/release-v0.7.2-00b4ff" alt="Release v0.7.2">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-4.85%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="4.85 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -50,7 +50,13 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 ---
 
-## What you can do (`v0.6.3`)
+## What you can do (`v0.7.2`)
+
+- **Modular Add-on Plugins (0% overhead until installed):**
+  - **Power & Battery (`plugin-battery`):** Wireless battery monitoring for **Logitech HID++** (G915 TKL, G903, MX Master 3S, **PRO X Wireless Headset**), **Razer**, and **Sony DualSense / DualSense Edge** (USB & Bluetooth) with Smart Sleep retention, 24h drain sparkline, `%/hr` rate, and tray tooltip summary.
+  - **Fans & Cooling (`plugin-fan`):** Thermal curve & mix engine across **NVIDIA NVAPI**, **NZXT Kraken USB HID**, and **PawnIO Super I/O & Intel MSR**, featuring a 2D interactive curve editor, 3-way **FanControl `.json` import**, 4 **Zero-RPM presets**, **Pump Safety Floor (`≥40%`)**, **`% PWM` / `RPM` unit toggle**, **Global & Per-Fan Tester**, **Fan Identifier (Δ RPM spike)**, and BIOS/Auto fail-safe.
+- **Always-Live Telemetry (`GPU °C · CPU °C`):** Polls LibreHardwareMonitor in the background with native NVAPI/PawnIO fallback — works even with LHM closed (~52 MB RAM saved).
+- **Hardware-Focused Navigation & Unified Experience:** Clean single-exe `rgb4all.exe` with **RGB Studio · Hardware · Profiles · Power & Battery · Fans & Cooling · Automation · Settings**, 60Hz transitions, speed slider, branded `.msi` installer, and self-evacuating `uninstall.exe`.
 
 - **Unified Single-Exe (`rgb4all.exe`) + Dedicated `uninstall.exe` + Web UI (`:7878`)** — Launching `rgb4all.exe` opens the frameless native Rust Windows UI and auto-starts the background daemon; switch to Web UI in Settings for ultra-low `~5 MB` RAM usage (`Use Windows UI` / `Use Web UI` synced between both UIs). Includes a branded WiX `.msi` installer (`rgb4all-v0.6.3-installer-x64.msi`) and non-freezing self-evacuating `uninstall.exe`.
 
@@ -194,7 +200,7 @@ flowchart TD
 ## Quick Start
 
 ### 1. Install via `.msi` Wizard or Run Portable
-1. Download **`rgb4all-v0.6.3-installer-x64.msi`** (recommended) or **`rgb4all-v0.6.3-portable-windows-x86_64.zip`** from [**Releases**](../../releases).
+1. Download **`rgb4all-v0.7.2-installer-x64.msi`** (recommended) or **`rgb4all-v0.7.2-portable-windows-x86_64.zip`** from [**Releases**](../../releases).
 2. *(Optional — Intel Corsair & AMD AM4/AM5 SMBus DRAM only)* Install the signed [**PawnIO**](https://pawnio.eu) driver, place `SmbusI801.bin` (**Intel**) and/or `SmbusPIIX4.bin` (**AMD**) next to `rgb4all.exe` (or in `C:\Program Files\PawnIO\`), set `safe_mode = false` under `[drivers.corsair]` / `[drivers.amd]`, and run `rgb4all.exe` as Administrator. Both Intel and AMD SMBus drivers work side-by-side.
 3. Launch `rgb4all.exe` — it opens the frameless Windows UI and auto-starts the background daemon (`serve`) in the Windows System Tray. You can enable **"Start rgb4all with Windows"** under **System & Updates**, or use `Check for updates...` in the tray/UI for one-click SHA-256 verified updates.
 

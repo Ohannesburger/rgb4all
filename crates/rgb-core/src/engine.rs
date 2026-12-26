@@ -466,6 +466,53 @@ impl RgbEngine {
         lock_unpoisoned(&self.lhm_snapshot).clone()
     }
 
+    pub fn update_lhm_snapshot(&self, snap: LhmSnapshot) {
+        let mut cur = lock_unpoisoned(&self.lhm_snapshot);
+        if snap.cpu_temp_c.is_some() {
+            cur.cpu_temp_c = snap.cpu_temp_c;
+        }
+        if snap.gpu_temp_c.is_some() {
+            cur.gpu_temp_c = snap.gpu_temp_c;
+        }
+    }
+
+    pub fn update_lhm_fallback(&self, cpu_c: Option<f32>, gpu_c: Option<f32>) {
+        let mut cur = lock_unpoisoned(&self.lhm_snapshot);
+        if cur.cpu_temp_c.is_none() && cpu_c.is_some() {
+            cur.cpu_temp_c = cpu_c;
+        }
+        if cur.gpu_temp_c.is_none() && gpu_c.is_some() {
+            cur.gpu_temp_c = gpu_c;
+        }
+    }
+
+    pub fn lhm_url(&self) -> String {
+        lock_unpoisoned(&self.config).server.lhm_url.clone()
+    }
+
+    pub async fn run_telemetry_loop(self: Arc<Self>) {
+        let lhm_url = self.lhm_url();
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_millis(800))
+            .build()
+            .unwrap_or_default();
+        let mut fail_streak = 0u32;
+        loop {
+            match poll_lhm(&client, &lhm_url).await {
+                Some(snap) if snap.cpu_temp_c.is_some() || snap.gpu_temp_c.is_some() => {
+                    fail_streak = 0;
+                    self.update_lhm_snapshot(snap);
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
+                _ => {
+                    fail_streak = fail_streak.saturating_add(1);
+                    let backoff = if fail_streak >= 3 { 15 } else { 5 };
+                    tokio::time::sleep(Duration::from_secs(backoff)).await;
+                }
+            }
+        }
+    }
+
     pub fn set_master_power(&self, on: bool) {
         self.set_master_power_with_note(on, None, None);
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.7.2] - 2026-12-26
+
+### Hardware-Focused Navigation, PRO X & DualSense Battery, Always-Live Temps, RPM/% Fan Mode, Global/Per-Fan Tester & Identifier
+- **Hardware-Focused Tab Navigation (`rgb-ui`):** Renamed tabs to **RGB Studio · Hardware · Profiles · Power & Battery · Fans & Cooling · Automation · Settings** (`RGB Stüdyo · Donanım · Profiller · Pil Durumu · Fan & Soğutma · Otomasyon · Ayarlar`) for cleaner hierarchy and compact layout.
+- **UI Cleanup & Polish (`rgb-ui`, `web/`):** Removed redundant **Blackout** button (kept single **Power: ON/OFF** toggle), removed duplicate topbar **Settings** button, fixed vertical centering of toggle switches in Settings (`draw_auto_row`), fixed `?` glyph on Battery **Refresh** button, added **60s auto-refresh note**, and added EN/TR hover tooltips across options.
+- **Battery Plugin Expansion (`plugin-battery`, `driver-logitech`):** Added **Logitech PRO X Wireless Gaming Headset (`046D:0ABA`)** multi-collection HID++ support (`0xFF00`/`0xFF43`, 20B/64B, `dev_idx=0x01/0x02/0xFF`) and zero-dependency **Sony DualSense (`054C:0CE6`) / DualSense Edge (`054C:0DF2`)** USB & Bluetooth battery reading.
+- **Always-Live CPU/GPU Telemetry (`rgb-core`, `rgb-daemon`):** Decoupled LHM `:8085` polling from `TempReactive` RGB effects (runs in a lightweight background task with backoff), excluded `Distance to TjMax` nodes in `lhm.rs`, and added native **NVAPI GPU & PawnIO CPU** fallback so `GPU °C · CPU °C` stays live even when LibreHardwareMonitor is closed.
+- **Fans & Cooling Safety + Testers (`plugin-fan`, `rgb-daemon`, `rgb-ui`):** Added **Pump Safety Floor (`≥40%`)**, **`% PWM` / `RPM` control unit toggle** (piecewise calibration curve conversion), **Global Fan Tester** (`POST /api/plugins/fan/test`, 30s auto-restore, pumps excluded by default), **Per-Fan Tester**, **Fan Identifier** (8s 85% spin + live Δ RPM spike detection), and **Diagnostics** (conflicting process warnings).
+
 ## [v0.7.1] - 2026-12-26
 
 ### Battery & Fan UI Layout Fix, Interactive 2D Curve Graph, 3-Way JSON Import & 4 Zero-RPM Fan Presets

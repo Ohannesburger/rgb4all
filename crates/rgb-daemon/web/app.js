@@ -246,7 +246,8 @@ function setLang(lang, persistRemote = false) {
 
   $('subtitle').textContent = t('subtitle');
   $('perf-pill').textContent = t('perfPill');
-  $('btn-blackout').textContent = t('blackout');
+  const bo = $('btn-blackout');
+  if (bo) bo.textContent = t('blackout');
   $('hdr-preview').textContent = t('hdrPreview');
   $('rig-hint').textContent = t('rigHint');
   $('hdr-profiles').textContent = t('hdrProfiles');
@@ -1071,7 +1072,8 @@ $('btn-apply-all').onclick = (e) => {
     brightness,
   }).then(render).catch(() => {});
 };
-$('btn-blackout').onclick = (e) => {
+const _btnBo = $('btn-blackout');
+if (_btnBo) _btnBo.onclick = (e) => {
   motionAnim(e.currentTarget, { scale: [1, 0.94, 1] }, { duration: 0.2 });
   api('/api/power', 'POST', { on: false }).then(render).catch(() => {});
 };
