@@ -1,0 +1,39 @@
+name: Device Support Request / Cihaz Desteği Talebi
+description: Request support for a new RGB device or brand
+title: "[Device]: "
+labels: ["enhancement", "device-support"]
+body:
+  - type: input
+    id: brand_model
+    attributes:
+      label: Brand & Model / Marka ve Model
+      placeholder: "e.g. ASUS ROG Azoth / Kingston Fury Beast"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection Type / Bağlantı Türü
+      options:
+        - USB HID (Keyboard / Mouse / Headset / Hub)
+        - SMBus / I2C (RAM / Motherboard)
+        - GPU (NVIDIA / AMD)
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: vid_pid
+    attributes:
+      label: USB VID:PID (if USB HID)
+      description: Found in Device Manager > Details > Hardware Ids (e.g. VID_046D&PID_C343)
+      placeholder: "VID_XXXX&PID_XXXX"
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional Notes / Ek Notlar
+      description: Official software used, number of LEDs/zones, or protocol links if known.

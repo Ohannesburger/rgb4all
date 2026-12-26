@@ -1,0 +1,49 @@
+name: Bug Report / Hata Bildirimi
+description: Report a bug or compatibility issue in rgb4all
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: rgb4all Version
+      description: e.g. v0.6.4
+      placeholder: "v0.6.4"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows Version
+      description: e.g. Windows 11 24H2 (26100)
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: textarea
+    id: devices
+    attributes:
+      label: Hardware / RGB Devices
+      description: List your motherboard, RAM, GPU, keyboard, mouse, cooler, etc.
+      placeholder: |
+        - Motherboard:
+        - RAM:
+        - Keyboard / Mouse:
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / Ne oldu?
+      description: Clear description of the issue and steps to reproduce.
+    validations:
+      required: true
+
+  - type: textarea
+    id: diag
+    attributes:
+      label: Diagnostic Output (Optional)
+      description: Paste output from `rgb4all diag` or `install.log` (no personal info is included).
+      render: text
