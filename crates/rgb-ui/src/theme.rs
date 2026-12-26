@@ -49,6 +49,7 @@ pub enum VectorIcon {
     Battery,
     Fan,
     Home,
+    Heart { filled: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -426,7 +427,67 @@ pub fn paint_vector_icon(painter: &egui::Painter, center: Pos2, r: f32, icon: Ve
             );
             painter.rect_stroke(body, CornerRadius::same(1), Stroke::new(1.4, col), StrokeKind::Inside);
         }
+        VectorIcon::Heart { filled } => {
+            if filled {
+                let lobe_r = r * 0.44;
+                painter.circle_filled(Pos2::new(center.x - r * 0.36, center.y - r * 0.22), lobe_r, col);
+                painter.circle_filled(Pos2::new(center.x + r * 0.36, center.y - r * 0.22), lobe_r, col);
+                let body = vec![
+                    Pos2::new(center.x - r * 0.77, center.y - r * 0.04),
+                    Pos2::new(center.x, center.y - r * 0.38),
+                    Pos2::new(center.x + r * 0.77, center.y - r * 0.04),
+                    Pos2::new(center.x, center.y + r * 0.84),
+                ];
+                painter.add(egui::Shape::convex_polygon(body, col, Stroke::NONE));
+            } else {
+                let n = 24;
+                let scale = r / 16.5;
+                let cy = center.y - r * 0.08;
+                let pts: Vec<Pos2> = (0..n)
+                    .map(|i| {
+                        let t = (i as f32 / n as f32) * std::f32::consts::TAU;
+                        let hx = 16.0 * t.sin().powi(3);
+                        let hy = -(13.0 * t.cos()
+                            - 5.0 * (2.0 * t).cos()
+                            - 2.0 * (3.0 * t).cos()
+                            - (4.0 * t).cos());
+                        Pos2::new(center.x + hx * scale, cy + hy * scale)
+                    })
+                    .collect();
+                painter.add(egui::Shape::closed_line(pts, Stroke::new(1.5, col)));
+            }
+        }
     }
+}
+
+/// Compact clickable vector heart toggle button for favorites.
+pub fn heart_icon_button(ui: &mut Ui, filled: bool, tooltip: &str) -> Response {
+    let desired = Vec2::new(22.0, 22.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    if ui.is_rect_visible(rect) {
+        if resp.hovered() {
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(255),
+                Color32::from_rgba_unmultiplied(239, 68, 68, 32),
+            );
+        }
+        let col = if filled {
+            Color32::from_rgb(239, 68, 68)
+        } else if resp.hovered() {
+            Color32::from_rgb(248, 113, 113)
+        } else {
+            TEXT_MUTED
+        };
+        paint_vector_icon(
+            ui.painter(),
+            rect.center(),
+            6.5,
+            VectorIcon::Heart { filled },
+            col,
+        );
+    }
+    resp.on_hover_text(tooltip)
 }
 
 /// BatteryHub / Windows 11-style rounded pill toggle switch.

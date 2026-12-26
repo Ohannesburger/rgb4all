@@ -2,9 +2,9 @@ use crate::api::{ApiCommand, HaEntityCard, HaPluginConfigPatch, HaProfileRule};
 use crate::app::RgbUiApp;
 use crate::i18n::tr;
 use crate::theme::{
-    glass_frame, icon_pill_badge, pill_badge, styled_icon_button, BtnStyle, VectorIcon,
-    BORDER_SUBTLE, CYAN, CYAN_SOFT, EMERALD_SOFT, SURFACE_DEEP, SURFACE_ELEVATED, TEXT_MUTED,
-    TEXT_PRIMARY, WARN_SOFT,
+    glass_frame, heart_icon_button, icon_pill_badge, pill_badge, styled_icon_button, BtnStyle,
+    VectorIcon, BORDER_SUBTLE, CYAN, CYAN_SOFT, EMERALD_SOFT, SURFACE_DEEP, SURFACE_ELEVATED,
+    TEXT_MUTED, WARN_SOFT,
 };
 use eframe::egui::{self, Color32, ComboBox, CornerRadius, Layout, RichText, Stroke, Vec2};
 
@@ -256,23 +256,39 @@ impl RgbUiApp {
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
                 for (code, lbl) in [
-                    (0u8, format!("★ Favorites ({})", next_favs.len())),
+                    (0u8, format!("Favorites ({})", next_favs.len())),
                     (1u8, format!("RGB Lights ({})", if next_rgb.is_empty() { snap.entities.iter().filter(|e| e.domain == "light" && e.supports_rgb).count() } else { next_rgb.len() })),
                     (2u8, format!("Switches & Fans ({})", next_sw.len())),
                     (3u8, "Scenes".to_string()),
                     (4u8, format!("Browse All ({})", snap.entities.len())),
                 ] {
                     let active = self.ha_entity_filter == code;
-                    let btn = egui::Button::new(
-                        RichText::new(lbl).size(11.0).color(if active {
-                            Color32::from_rgb(5, 17, 29)
-                        } else {
-                            TEXT_MUTED
-                        }),
-                    )
-                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
-                    .corner_radius(CornerRadius::same(255));
-                    if ui.add(btn).clicked() {
+                    let clicked = if code == 0 {
+                        styled_icon_button(
+                            ui,
+                            Some(VectorIcon::Heart { filled: true }),
+                            &lbl,
+                            if active {
+                                BtnStyle::PrimaryGradient
+                            } else {
+                                BtnStyle::Ghost
+                            },
+                            true,
+                        )
+                        .clicked()
+                    } else {
+                        let btn = egui::Button::new(
+                            RichText::new(lbl).size(11.0).color(if active {
+                                Color32::from_rgb(5, 17, 29)
+                            } else {
+                                TEXT_MUTED
+                            }),
+                        )
+                        .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                        .corner_radius(CornerRadius::same(255));
+                        ui.add(btn).clicked()
+                    };
+                    if clicked {
                         self.ha_entity_filter = code;
                         self.ha_add_picker_target = None;
                     }
@@ -346,7 +362,7 @@ impl RgbUiApp {
                                 "{} → {}",
                                 if is_tr { "Cihaz Seç" } else { "Add Entity" },
                                 match target.as_str() {
-                                    "fav" => "★ Favorites",
+                                    "fav" => "Favorites",
                                     "rgb" => "RGB Lights",
                                     _ => "Switches & Fans",
                                 }
@@ -473,10 +489,16 @@ impl RgbUiApp {
                                                     )
                                                     .truncate(),
                                                 );
-                                                if ui
-                                                    .small_button(if is_fav { "★" } else { "☆" })
-                                                    .on_hover_text("Toggle Favorite")
-                                                    .clicked()
+                                                if heart_icon_button(
+                                                    ui,
+                                                    is_fav,
+                                                    if is_tr {
+                                                        "Favorilere Ekle / Çıkar"
+                                                    } else {
+                                                        "Toggle Favorite"
+                                                    },
+                                                )
+                                                .clicked()
                                                 {
                                                     if is_fav {
                                                         next_favs.retain(|x| x != &ent.entity_id);
