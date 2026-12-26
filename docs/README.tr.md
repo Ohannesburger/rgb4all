@@ -26,11 +26,11 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
-<p align="center"><img src="rgb4all-v0.5.2-promo.gif" width="854" alt="rgb4all döngülü tanıtım: maskot giriş, native Windows UI, GIT it on GitHub"><br>
-<sub><code>rgb4all</code> — 5.2 saniyelik döngülü tanıtım: native Rust Windows UI ile Logitech, NZXT, Colorful ve Corsair kontrolü.</sub></p>
+<p align="center"><img src="rgb4all-v0.8.0-promo.gif" width="854" alt="rgb4all döngülü tanıtım: maskot giriş, native Windows UI, GIT it on GitHub"><br>
+<sub><code>rgb4all v0.8.0</code> — 5.2 saniyelik döngülü tanıtım: native Rust Windows UI ile Logitech, NZXT, Colorful, Corsair &amp; Home Assistant kontrolü.</sub></p>
 
 <p align="center"><img src="promo-preview-strip.jpg" width="920" alt="rgb4all önizleme şeridi: Giriş, Native Windows UI, GIT it on GitHub"><br>
-<sub>Önizleme şeridi: <b>Giriş</b> · <b>Native Windows UI</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="hero-v0.7.3-tr.png">v0.7.3 Kontrol Paneli Ekran Görüntüsü (TR)</a></sub></p>
+<sub>Önizleme şeridi: <b>Giriş</b> · <b>Native Windows UI</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="hero-v0.8.0-tr.png">v0.8.0 Kontrol Paneli Ekran Görüntüsü (TR)</a></sub></p>
 
 ---
 

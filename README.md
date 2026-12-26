@@ -26,11 +26,11 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
   <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
 
-<p align="center"><img src="docs/rgb4all-v0.5.2-promo.gif" width="854" alt="rgb4all looping showcase: mascot intro, native Windows UI, GIT it on GitHub"><br>
-<sub><code>rgb4all</code> — 5.2s looping showcase featuring the native Rust Windows UI controlling Logitech, NZXT, Colorful, and Corsair hardware.</sub></p>
+<p align="center"><img src="docs/rgb4all-v0.8.0-promo.gif" width="854" alt="rgb4all looping showcase: mascot intro, native Windows UI, GIT it on GitHub"><br>
+<sub><code>rgb4all v0.8.0</code> — 5.2s looping showcase featuring the native Rust Windows UI controlling Logitech, NZXT, Colorful, Corsair &amp; Home Assistant.</sub></p>
 
 <p align="center"><img src="docs/promo-preview-strip.jpg" width="920" alt="rgb4all preview strip: Intro, Native Windows UI, GIT it on GitHub"><br>
-<sub>Snapshot strip: <b>Intro</b> · <b>Native Windows UI</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="docs/hero-v0.7.3-en.png">View v0.7.3 Control Panel Screenshot (EN)</a></sub></p>
+<sub>Snapshot strip: <b>Intro</b> · <b>Native Windows UI</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="docs/hero-v0.8.0-en.png">View v0.8.0 Control Panel Screenshot (EN)</a></sub></p>
 
 ---
 

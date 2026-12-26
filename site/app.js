@@ -214,10 +214,10 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  const shotSrc = lang === 'tr' ? 'assets/hero-v0.6.3-tr.png?v=0.8.0' : 'assets/hero-v0.6.3-en.png?v=0.8.0';
+  const shotSrc = lang === 'tr' ? 'assets/hero-v0.8.0-tr.png?v=0.8.0.1' : 'assets/hero-v0.8.0-en.png?v=0.8.0.1';
   document.getElementById('hero-shot').src = shotSrc;
   const webLink = document.getElementById('link-web-shot');
-  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.6.3-tr.png' : 'assets/hero-v0.6.3-en.png';
+  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.8.0-tr.png' : 'assets/hero-v0.8.0-en.png';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];
