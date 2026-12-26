@@ -63,9 +63,9 @@ pub fn apply_theme(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
 
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
-    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-    style.spacing.button_padding = Vec2::new(11.0, 6.0);
-    style.spacing.interact_size.y = 28.0;
+    style.spacing.item_spacing = Vec2::new(7.0, 7.0);
+    style.spacing.button_padding = Vec2::new(11.0, 4.5);
+    style.spacing.interact_size.y = 26.0;
     style.spacing.slider_width = 150.0;
     style.spacing.slider_rail_height = 6.0;
 
@@ -85,26 +85,26 @@ pub fn apply_theme(ctx: &egui::Context) {
     v.widgets.noninteractive.weak_bg_fill = SURFACE_ELEVATED;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER_SUBTLE);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_MUTED);
-    v.widgets.noninteractive.corner_radius = CornerRadius::same(8);
+    v.widgets.noninteractive.corner_radius = CornerRadius::same(255);
 
-    // Distinct dark bg_fill for slider rails/checkboxes/inputs; elevated weak_bg_fill for buttons
+    // Distinct dark bg_fill for slider rails/checkboxes/inputs; unified pill corners for buttons
     v.widgets.inactive.bg_fill = SURFACE_INPUT;
     v.widgets.inactive.weak_bg_fill = SURFACE_ELEVATED;
     v.widgets.inactive.bg_stroke = Stroke::new(1.0, rgba(148, 163, 184, 70));
     v.widgets.inactive.fg_stroke = Stroke::new(1.2, TEXT_PRIMARY);
-    v.widgets.inactive.corner_radius = CornerRadius::same(8);
+    v.widgets.inactive.corner_radius = CornerRadius::same(255);
 
     v.widgets.hovered.bg_fill = Color32::from_rgb(20, 32, 56);
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(31, 44, 71);
     v.widgets.hovered.bg_stroke = Stroke::new(1.2, BORDER_HI);
     v.widgets.hovered.fg_stroke = Stroke::new(1.3, Color32::WHITE);
-    v.widgets.hovered.corner_radius = CornerRadius::same(8);
+    v.widgets.hovered.corner_radius = CornerRadius::same(255);
 
     v.widgets.active.bg_fill = Color32::from_rgb(14, 65, 108);
     v.widgets.active.weak_bg_fill = Color32::from_rgb(14, 65, 108);
     v.widgets.active.bg_stroke = Stroke::new(1.4, CYAN);
     v.widgets.active.fg_stroke = Stroke::new(1.5, Color32::WHITE);
-    v.widgets.active.corner_radius = CornerRadius::same(8);
+    v.widgets.active.corner_radius = CornerRadius::same(255);
 
     v.selection.bg_fill = Color32::from_rgba_unmultiplied(0, 180, 255, 110);
     v.selection.stroke = Stroke::new(1.2, CYAN);
@@ -474,7 +474,7 @@ pub fn pill_badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32, border: Col
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), font_id, fg);
-    let desired = Vec2::new(galley.size().x + 18.0, (galley.size().y + 8.0).max(22.0));
+    let desired = Vec2::new(galley.size().x + 20.0, 26.0);
     let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
@@ -505,10 +505,7 @@ pub fn icon_pill_badge(
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), font_id, fg);
-    let desired = Vec2::new(
-        galley.size().x + 18.0 + 16.0,
-        (galley.size().y + 8.0).max(22.0),
-    );
+    let desired = Vec2::new(galley.size().x + 20.0 + 15.0, 26.0);
     let (rect, _) = ui.allocate_exact_size(desired, Sense::hover());
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
@@ -545,7 +542,7 @@ pub fn profile_chip_button(
         .painter()
         .layout_no_wrap(label.to_string(), font_id, fg);
     let del_w = if removable { 18.0 } else { 0.0 };
-    let desired = Vec2::new(galley.size().x + 22.0 + del_w, 28.0);
+    let desired = Vec2::new(galley.size().x + 22.0 + del_w, 26.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(desired, sense);
 
@@ -575,7 +572,7 @@ pub fn profile_chip_button(
         let p = ui.painter();
         p.rect(
             rect,
-            CornerRadius::same(10),
+            CornerRadius::same(255),
             bg,
             Stroke::new(1.0, border),
             StrokeKind::Inside,
@@ -626,12 +623,12 @@ pub fn styled_icon_button(
         }
     };
 
-    let font_id = egui::FontId::proportional(12.5);
+    let font_id = egui::FontId::proportional(11.5);
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_string(), font_id.clone(), fg);
-    let icon_space = if icon.is_some() { 18.0 } else { 0.0 };
-    let desired = Vec2::new((galley.size().x + 22.0 + icon_space).max(70.0), 30.0);
+    let icon_space = if icon.is_some() { 16.0 } else { 0.0 };
+    let desired = Vec2::new((galley.size().x + 22.0 + icon_space).max(58.0), 26.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(desired, sense);
 
@@ -640,40 +637,23 @@ pub fn styled_icon_button(
         let p = ui.painter();
         match style {
             BtnStyle::PrimaryGradient => {
-                let left_col = if !enabled {
+                let fill_col = if !enabled {
                     Color32::from_rgb(28, 48, 72)
                 } else if hovered {
-                    Color32::from_rgb(14, 165, 233)
+                    Color32::from_rgb(28, 152, 232)
                 } else {
-                    Color32::from_rgb(2, 132, 199)
+                    Color32::from_rgb(14, 130, 212)
                 };
-                let right_col = if !enabled {
-                    Color32::from_rgb(42, 44, 78)
-                } else if hovered {
-                    Color32::from_rgb(139, 92, 246)
-                } else {
-                    Color32::from_rgb(99, 102, 241)
-                };
-                let mut mesh = egui::Mesh::default();
-                let r = rect.shrink(1.0);
-                let idx = mesh.vertices.len() as u32;
-                mesh.colored_vertex(r.left_top(), left_col);
-                mesh.colored_vertex(r.right_top(), right_col);
-                mesh.colored_vertex(r.right_bottom(), right_col);
-                mesh.colored_vertex(r.left_bottom(), left_col);
-                mesh.add_triangle(idx, idx + 1, idx + 2);
-                mesh.add_triangle(idx, idx + 2, idx + 3);
-                p.rect_filled(rect, CornerRadius::same(9), left_col);
-                p.add(egui::Shape::mesh(mesh));
-                p.rect_stroke(
+                p.rect(
                     rect,
-                    CornerRadius::same(9),
+                    CornerRadius::same(255),
+                    fill_col,
                     Stroke::new(
                         1.0,
                         if hovered {
                             CYAN_SOFT
                         } else {
-                            Color32::from_rgba_unmultiplied(125, 211, 252, 95)
+                            Color32::from_rgba_unmultiplied(125, 211, 252, 110)
                         },
                     ),
                     StrokeKind::Inside,
@@ -687,7 +667,7 @@ pub fn styled_icon_button(
                 };
                 p.rect(
                     rect,
-                    CornerRadius::same(9),
+                    CornerRadius::same(255),
                     bg,
                     Stroke::new(1.0, Color32::from_rgba_unmultiplied(239, 68, 68, 145)),
                     StrokeKind::Inside,
@@ -701,7 +681,7 @@ pub fn styled_icon_button(
                 };
                 p.rect(
                     rect,
-                    CornerRadius::same(9),
+                    CornerRadius::same(255),
                     bg,
                     Stroke::new(1.0, if hovered { CYAN } else { BORDER_HI }),
                     StrokeKind::Inside,
@@ -715,7 +695,7 @@ pub fn styled_icon_button(
                 };
                 p.rect(
                     rect,
-                    CornerRadius::same(9),
+                    CornerRadius::same(255),
                     bg,
                     Stroke::new(1.0, if hovered { BORDER_HI } else { BORDER_SUBTLE }),
                     StrokeKind::Inside,

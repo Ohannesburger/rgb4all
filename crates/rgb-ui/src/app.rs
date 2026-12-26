@@ -174,6 +174,10 @@ pub struct RgbUiApp {
     pub(crate) fan_global_test_pct: f32,
     pub(crate) fan_test_include_pumps: bool,
     pub(crate) fan_per_test_pct: HashMap<String, f32>,
+    mouse_tuning: HashMap<String, rgb_core::MouseTuningInfo>,
+    mouse_dpi_draft: HashMap<String, u16>,
+    mouse_hz_draft: HashMap<String, u16>,
+    mouse_tuning_requested: std::collections::HashSet<String>,
 }
 
 impl RgbUiApp {
@@ -275,6 +279,10 @@ impl RgbUiApp {
             fan_global_test_pct: 60.0,
             fan_test_include_pumps: false,
             fan_per_test_pct: HashMap::new(),
+            mouse_tuning: HashMap::new(),
+            mouse_dpi_draft: HashMap::new(),
+            mouse_hz_draft: HashMap::new(),
+            mouse_tuning_requested: std::collections::HashSet::new(),
         }
     }
 
@@ -416,6 +424,15 @@ impl RgbUiApp {
                 ApiEvent::FanJsonFileLoaded { path, content } => {
                     self.fan_import_buf = content;
                     self.fan_import_status = Some((true, format!("Loaded: {}", path.display())));
+                }
+                ApiEvent::MouseTuning { device_id, info } => {
+                    if let Some(dpi) = info.dpi {
+                        self.mouse_dpi_draft.insert(device_id.clone(), dpi);
+                    }
+                    if let Some(hz) = info.polling_hz {
+                        self.mouse_hz_draft.insert(device_id.clone(), hz);
+                    }
+                    self.mouse_tuning.insert(device_id, info);
                 }
             }
         }
@@ -1620,13 +1637,123 @@ impl RgbUiApp {
             if push_needed && self.daemon_online {
                 let c = RgbColor::new(color_rgb[0], color_rgb[1], color_rgb[2]);
                 self.worker.send(ApiCommand::SetDeviceState {
-                    id,
+                    id: id.clone(),
                     state: DeviceState {
                         enabled: d.state.enabled,
                         brightness: bri,
                         effect: build_effect(eff_kind, c),
                     },
                 });
+            }
+
+            // Mouse DPI & Polling Rate Tuning (Logitech HID++ 2.0)
+            if d.info.kind == DeviceKind::Mouse && self.daemon_online {
+                if self.mouse_tuning_requested.insert(id.clone()) {
+                    self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
+                }
+                if let Some(mt) = self.mouse_tuning.get(&id).cloned() {
+                    let is_tr = matches!(lang, Lang::Tr);
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                        ui.label(
+                            RichText::new(if is_tr { "DPI:" } else { "DPI:" })
+                                .size(11.5)
+                                .strong()
+                                .color(CYAN_SOFT),
+                        );
+                        let dpi_val = self
+                            .mouse_dpi_draft
+                            .entry(id.clone())
+                            .or_insert_with(|| mt.dpi.unwrap_or(800));
+                        let dpi_min = mt.dpi_min.max(100);
+                        let dpi_max = mt.dpi_max.max(dpi_min + 100);
+                        ui.add(
+                            egui::Slider::new(dpi_val, dpi_min..=dpi_max)
+                                .step_by(mt.dpi_step.max(50) as f64)
+                                .suffix(" DPI"),
+                        )
+                        .on_hover_text(if is_tr {
+                            "Fare hassasiyeti (HID++ 0x2201 Adjustable DPI)."
+                        } else {
+                            "Mouse sensor sensitivity (HID++ 0x2201 Adjustable DPI)."
+                        });
+                        for preset_dpi in [400u16, 800, 1600, 3200] {
+                            let active = *dpi_val == preset_dpi;
+                            let pbtn = egui::Button::new(
+                                RichText::new(format!("{preset_dpi}")).size(10.5).color(if active {
+                                    Color32::from_rgb(5, 17, 29)
+                                } else {
+                                    TEXT_MUTED
+                                }),
+                            )
+                            .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                            .corner_radius(CornerRadius::same(255));
+                            if ui.add(pbtn).clicked() {
+                                *dpi_val = preset_dpi;
+                            }
+                        }
+                    });
+                    if !mt.supported_polling_hz.is_empty() {
+                        let mut hz_val = *self
+                            .mouse_hz_draft
+                            .entry(id.clone())
+                            .or_insert_with(|| mt.polling_hz.unwrap_or(1000));
+                        let mut apply_mouse = false;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            ui.label(
+                                RichText::new("Polling:")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(CYAN_SOFT),
+                            );
+                            for &hz in &mt.supported_polling_hz {
+                                let active = hz_val == hz;
+                                let hbtn = egui::Button::new(
+                                    RichText::new(format!("{hz} Hz")).size(10.5).color(if active {
+                                        Color32::from_rgb(5, 17, 29)
+                                    } else {
+                                        TEXT_MUTED
+                                    }),
+                                )
+                                .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                                .corner_radius(CornerRadius::same(255));
+                                if ui
+                                    .add(hbtn)
+                                    .on_hover_text(if is_tr {
+                                        "USB/Lightspeed raporlama hızı (yüksek Hz = daha düşük gecikme, daha yüksek pil tüketimi)."
+                                    } else {
+                                        "USB/Lightspeed report rate (higher Hz = lower latency, higher battery use)."
+                                    })
+                                    .clicked()
+                                {
+                                    hz_val = hz;
+                                }
+                            }
+                            if styled_icon_button(
+                                ui,
+                                None,
+                                if is_tr { "Uygula" } else { "Apply" },
+                                BtnStyle::SubtleCyan,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                apply_mouse = true;
+                            }
+                        });
+                        self.mouse_hz_draft.insert(id.clone(), hz_val);
+                        if apply_mouse {
+                            let d_opt = self.mouse_dpi_draft.get(&id).copied();
+                            self.worker.send(ApiCommand::SetMouseTuning {
+                                device_id: id.clone(),
+                                dpi: d_opt,
+                                polling_hz: Some(hz_val),
+                            });
+                        }
+                    }
+                }
             }
         });
     }
@@ -3468,10 +3595,13 @@ impl eframe::App for RgbUiApp {
 
                 let draw_content = |ui: &mut Ui, this: &mut Self| {
                     let lang = this.lang;
-                    // Sleek integrated frameless title strip with drag + min/max/close controls
-                    let title_h = 32.0;
+                    // Compact integrated frameless title strip: brand + live status + temps + power + window controls
+                    let title_h = 38.0;
+                    let win_w = ui.available_width();
                     ui.horizontal(|ui| {
-                        let (hrect, hresp) = ui.allocate_exact_size(Vec2::new(28.0, 24.0), Sense::click());
+                        ui.set_min_height(title_h);
+                        ui.spacing_mut().item_spacing.x = 7.0;
+                        let (hrect, hresp) = ui.allocate_exact_size(Vec2::new(28.0, 26.0), Sense::click());
                         paint_vector_icon(
                             ui.painter(),
                             hrect.center(),
@@ -3479,11 +3609,72 @@ impl eframe::App for RgbUiApp {
                             VectorIcon::Menu,
                             if hresp.hovered() { CYAN_SOFT } else { TEXT_MUTED },
                         );
-                        if hresp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        if hresp
+                            .on_hover_text(if matches!(lang, Lang::Tr) {
+                                "Sol kenar çubuğunu aç/kapat"
+                            } else {
+                                "Toggle sidebar navigation"
+                            })
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
                             this.sidebar_collapsed = !this.sidebar_collapsed;
                         }
-                        let drag_w = (ui.available_width() - 118.0).max(100.0);
-                        let (drag_rect, drag_resp) =
+                        if !use_sidebar {
+                            if let Some(ref tex) = this.logo_tex {
+                                ui.image((tex.id(), Vec2::splat(22.0)));
+                            }
+                            paint_brand_title_sized(ui, 16.5);
+                            pill_badge(
+                                ui,
+                                UI_VERSION,
+                                CYAN_SOFT,
+                                Color32::from_rgba_unmultiplied(0, 180, 255, 34),
+                                Color32::from_rgba_unmultiplied(0, 180, 255, 95),
+                            );
+                            if win_w >= 720.0 {
+                                if this.daemon_online {
+                                    let dver = this
+                                        .status
+                                        .as_ref()
+                                        .map(|s| s.version.as_str())
+                                        .unwrap_or(UI_VERSION);
+                                    icon_pill_badge(
+                                        ui,
+                                        VectorIcon::Check,
+                                        &format!("{} ({dver})", tr(lang, "daemon_online")),
+                                        EMERALD_SOFT,
+                                        Color32::from_rgba_unmultiplied(34, 197, 94, 24),
+                                        Color32::from_rgba_unmultiplied(34, 197, 94, 80),
+                                    );
+                                } else {
+                                    icon_pill_badge(
+                                        ui,
+                                        VectorIcon::Warn,
+                                        tr(lang, "daemon_offline"),
+                                        WARN_SOFT,
+                                        Color32::from_rgba_unmultiplied(245, 158, 11, 24),
+                                        Color32::from_rgba_unmultiplied(245, 158, 11, 95),
+                                    );
+                                }
+                                this.draw_topbar_pills(ui);
+                            }
+                        } else {
+                            let page_title = match this.active_tab {
+                                NavTab::Dashboard => tr(lang, "nav_dashboard"),
+                                NavTab::Battery => tr(lang, "nav_battery"),
+                                NavTab::Fan => tr(lang, "nav_fan"),
+                                NavTab::Devices => tr(lang, "nav_devices"),
+                                NavTab::Profiles => tr(lang, "nav_profiles"),
+                                NavTab::Automation => tr(lang, "nav_automation"),
+                                NavTab::System => tr(lang, "nav_system"),
+                            };
+                            ui.label(RichText::new(page_title).size(12.5).color(TEXT_MUTED));
+                        }
+
+                        let right_reserve = if !use_sidebar { 225.0 } else { 118.0 };
+                        let drag_w = (ui.available_width() - right_reserve).max(40.0);
+                        let (_drag_rect, drag_resp) =
                             ui.allocate_exact_size(Vec2::new(drag_w, title_h), Sense::click_and_drag());
                         if drag_resp.double_clicked() {
                             let is_max = outer_ctx.input(|i| i.viewport().maximized.unwrap_or(false));
@@ -3491,25 +3682,34 @@ impl eframe::App for RgbUiApp {
                         } else if drag_resp.drag_started_by(egui::PointerButton::Primary) {
                             outer_ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                         }
-                        let page_title = match this.active_tab {
-                            NavTab::Dashboard => tr(lang, "nav_dashboard"),
-                            NavTab::Battery => tr(lang, "nav_battery"),
-                            NavTab::Fan => tr(lang, "nav_fan"),
-                            NavTab::Devices => tr(lang, "nav_devices"),
-                            NavTab::Profiles => tr(lang, "nav_profiles"),
-                            NavTab::Automation => tr(lang, "nav_automation"),
-                            NavTab::System => tr(lang, "nav_system"),
-                        };
-                        ui.painter().text(
-                            egui::Pos2::new(drag_rect.left() + 14.0, drag_rect.center().y),
-                            egui::Align2::LEFT_CENTER,
-                            page_title,
-                            egui::FontId::proportional(12.5),
-                            TEXT_MUTED,
-                        );
+
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(4.0);
                             draw_window_titlebar_controls(ui, &outer_ctx);
+                            if !use_sidebar {
+                                ui.add_space(6.0);
+                                let master_on = this.status.as_ref().map(|s| s.master_power).unwrap_or(false);
+                                let power_lbl = if master_on {
+                                    tr(lang, "power_on")
+                                } else {
+                                    tr(lang, "power_off")
+                                };
+                                let power_style = if master_on {
+                                    BtnStyle::PrimaryGradient
+                                } else {
+                                    BtnStyle::Ghost
+                                };
+                                if styled_icon_button(ui, Some(VectorIcon::Power), power_lbl, power_style, true)
+                                    .on_hover_text(if matches!(lang, Lang::Tr) {
+                                        "Tüm bağlı RGB cihazların aydınlatmasını tek tıkla açar veya kapatır."
+                                    } else {
+                                        "Toggle lighting ON or OFF across all connected RGB devices."
+                                    })
+                                    .clicked()
+                                {
+                                    this.worker.send(ApiCommand::SetPower(!master_on));
+                                }
+                            }
                         });
                     });
 
@@ -3538,32 +3738,12 @@ impl eframe::App for RgbUiApp {
                                             ui.spacing_mut().item_spacing.y = 12.0;
 
                                             if !use_sidebar {
-                                                this.draw_topbar(ui);
                                                 this.draw_compact_nav(ui);
                                             }
                                             this.draw_offline_bar(ui);
 
                                             match this.active_tab {
                                                 NavTab::Dashboard => {
-                                                    if this.daemon_online {
-                                                        ui.horizontal_wrapped(|ui| {
-                                                            ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
-                                                            let dver = this
-                                                                .status
-                                                                .as_ref()
-                                                                .map(|s| s.version.as_str())
-                                                                .unwrap_or(UI_VERSION);
-                                                            icon_pill_badge(
-                                                                ui,
-                                                                VectorIcon::Check,
-                                                                &format!("{} ({dver})", tr(lang, "daemon_online")),
-                                                                EMERALD_SOFT,
-                                                                Color32::from_rgba_unmultiplied(34, 197, 94, 24),
-                                                                Color32::from_rgba_unmultiplied(34, 197, 94, 80),
-                                                            );
-                                                            this.draw_topbar_pills(ui);
-                                                        });
-                                                    }
                                                     let avail_w = ui.available_width();
                                                     if avail_w >= 760.0 {
                                                         let gap = 12.0;

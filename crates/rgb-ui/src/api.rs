@@ -15,8 +15,8 @@ pub use plugin_fan::{
     FanTestStatus, HardwareBackendStatus, HysteresisConfig, MixFunction, TempSensorSnap,
 };
 use rgb_core::{
-    DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule, Profile, RgbColor,
-    UiMode,
+    DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, MouseTuningInfo, ProcessRule,
+    Profile, RgbColor, UiMode,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -340,6 +340,12 @@ pub enum ApiCommand {
         duration_sec: Option<u64>,
         include_pumps: bool,
     },
+    FetchMouseTuning(String),
+    SetMouseTuning {
+        device_id: String,
+        dpi: Option<u16>,
+        polling_hz: Option<u16>,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -368,6 +374,7 @@ pub enum ApiEvent {
     FanSnapshot(FanDashboardSnapshot),
     FanImportError(String),
     FanJsonFileLoaded { path: PathBuf, content: String },
+    MouseTuning { device_id: String, info: MouseTuningInfo },
 }
 
 pub struct ApiWorker {
@@ -641,6 +648,28 @@ impl ApiWorker {
                             match client.post_plugin_json::<_, FanDashboardSnapshot>("/api/plugins/fan/test", &body) {
                                 Ok(snap) => {
                                     let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::FetchMouseTuning(device_id) => {
+                            let ep = format!("/api/devices/{}/mouse-tuning", url_encode_segment(&device_id));
+                            if let Ok(info) = client.get_plugin_json::<MouseTuningInfo>(&ep) {
+                                let _ = evt_tx.send(ApiEvent::MouseTuning { device_id, info });
+                            }
+                        }
+                        ApiCommand::SetMouseTuning {
+                            device_id,
+                            dpi,
+                            polling_hz,
+                        } => {
+                            let ep = format!("/api/devices/{}/mouse-tuning", url_encode_segment(&device_id));
+                            let body = serde_json::json!({ "dpi": dpi, "polling_hz": polling_hz });
+                            match client.post_plugin_json::<_, MouseTuningInfo>(&ep, &body) {
+                                Ok(info) => {
+                                    let _ = evt_tx.send(ApiEvent::MouseTuning { device_id, info });
                                 }
                                 Err(e) => {
                                     let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));

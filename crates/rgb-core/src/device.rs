@@ -1,4 +1,4 @@
-use crate::types::{DeviceInfo, Effect, RawBatteryInfo, RgbColor};
+use crate::types::{DeviceInfo, Effect, MouseTuningInfo, RawBatteryInfo, RgbColor};
 use anyhow::Result;
 
 pub trait RgbDevice: Send + Sync {
@@ -38,6 +38,14 @@ pub trait RgbDevice: Send + Sync {
     /// Non-intrusive wireless battery query (only called when the Battery plugin is installed).
     fn poll_battery(&mut self) -> Option<RawBatteryInfo> {
         None
+    }
+    /// Read adjustable mouse DPI and polling rate (HID++ 2.0 `0x2201` / `0x8060`).
+    fn get_mouse_tuning(&mut self) -> Option<MouseTuningInfo> {
+        None
+    }
+    /// Write adjustable mouse DPI and/or polling rate (HID++ 2.0 `0x2201` / `0x8060`).
+    fn set_mouse_tuning(&mut self, _dpi: Option<u16>, _polling_hz: Option<u16>) -> Result<()> {
+        Ok(())
     }
 }
 

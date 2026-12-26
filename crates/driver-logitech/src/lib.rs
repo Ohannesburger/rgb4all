@@ -27,6 +27,9 @@ const FEAT_BRIGHTNESS_CONTROL: u16 = 0x8040;
 const FEAT_COLOR_LED_EFFECTS: u16 = 0x8070;
 const FEAT_RGB_EFFECTS: u16 = 0x8071;
 const FEAT_ONBOARD_PROFILES: u16 = 0x8100;
+const FEAT_ADJUSTABLE_DPI: u16 = 0x2201;
+const FEAT_REPORT_RATE: u16 = 0x8060;
+const FEAT_EXTENDED_REPORT_RATE: u16 = 0x8061;
 
 pub struct LogitechDevice {
     id: String,
@@ -615,6 +618,119 @@ impl RgbDevice for LogitechDevice {
         };
         Some(decode_battery_response(feat_id, &resp, wired))
     }
+
+    fn get_mouse_tuning(&mut self) -> Option<rgb_core::MouseTuningInfo> {
+        if self.info.kind != DeviceKind::Mouse {
+            return None;
+        }
+        let mut info = rgb_core::MouseTuningInfo {
+            dpi: None,
+            dpi_min: 100,
+            dpi_max: 16000,
+            dpi_step: 50,
+            polling_hz: None,
+            supported_polling_hz: Vec::new(),
+        };
+        let mut any = false;
+
+        if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 200) {
+            if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 220) {
+                let cur = u16::from_be_bytes([resp[5], resp[6]]);
+                if cur > 0 {
+                    info.dpi = Some(cur);
+                    any = true;
+                }
+            }
+            if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 220) {
+                let min_v = u16::from_be_bytes([list[5], list[6]]);
+                if min_v >= 50 {
+                    info.dpi_min = min_v;
+                }
+                // Extended range encoding: 0xE000 | step in slot 1, max in slot 2
+                let w1 = u16::from_be_bytes([list[7], list[8]]);
+                let w2 = u16::from_be_bytes([list[9], list[10]]);
+                if (w1 & 0xE000) == 0xE000 && w2 >= info.dpi_min {
+                    let step = (w1 & 0x1FFF).max(1);
+                    info.dpi_step = step;
+                    info.dpi_max = w2;
+                }
+            }
+        }
+
+        if let Ok(Some(rr_idx)) = self
+            .query_feature_index(FEAT_REPORT_RATE, 200)
+            .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 200))
+        {
+            if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 220) {
+                let rates = decode_report_rate_mask(list[4]);
+                if !rates.is_empty() {
+                    info.supported_polling_hz = rates;
+                    any = true;
+                }
+            }
+            if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 220) {
+                if let Some(hz) = interval_ms_to_hz(cur[4]) {
+                    info.polling_hz = Some(hz);
+                    any = true;
+                }
+            }
+        }
+
+        any.then_some(info)
+    }
+
+    fn set_mouse_tuning(&mut self, dpi: Option<u16>, polling_hz: Option<u16>) -> Result<()> {
+        if self.info.kind != DeviceKind::Mouse {
+            bail!("Device is not a mouse");
+        }
+        if let Some(target_dpi) = dpi {
+            let dpi_idx = self
+                .query_feature_index(FEAT_ADJUSTABLE_DPI, 220)?
+                .ok_or_else(|| anyhow::anyhow!("Mouse does not expose HID++ 0x2201 Adjustable DPI"))?;
+            let clamped = target_dpi.clamp(100, 32000);
+            let [hi, lo] = clamped.to_be_bytes();
+            self.hidpp_tx_timeout(dpi_idx, 0x30, &[0x00, hi, lo], 250)?;
+        }
+        if let Some(target_hz) = polling_hz {
+            let rr_idx = self
+                .query_feature_index(FEAT_REPORT_RATE, 220)?
+                .ok_or_else(|| anyhow::anyhow!("Mouse does not expose HID++ 0x8060 Report Rate"))?;
+            let ms = hz_to_interval_ms(target_hz)
+                .ok_or_else(|| anyhow::anyhow!("Unsupported polling rate: {target_hz} Hz"))?;
+            self.hidpp_tx_timeout(rr_idx, 0x20, &[ms], 250)?;
+        }
+        Ok(())
+    }
+}
+
+pub fn decode_report_rate_mask(mask: u8) -> Vec<u16> {
+    let mut out = Vec::new();
+    for (bit, hz) in [(7, 125u16), (3, 250), (1, 500), (0, 1000)] {
+        if (mask & (1 << bit)) != 0 {
+            out.push(hz);
+        }
+    }
+    out
+}
+
+pub fn interval_ms_to_hz(ms: u8) -> Option<u16> {
+    match ms {
+        1 => Some(1000),
+        2 => Some(500),
+        4 => Some(250),
+        8 => Some(125),
+        _ => None,
+    }
+}
+
+pub fn hz_to_interval_ms(hz: u16) -> Option<u8> {
+    match hz {
+        1000 => Some(1),
+        500 => Some(2),
+        250 => Some(4),
+        125 => Some(8),
+        _ => None,
+    }
 }
 
 /// Converts a single-cell Li-Po voltage (mV) into an approximate percentage (0..=100).
@@ -1125,5 +1241,16 @@ mod tests {
         assert_eq!(ab.percent, Some(61));
         assert!(!ab.charging);
         assert!(!ab.wired);
+    }
+
+    #[test]
+    fn report_rate_mask_and_conversion() {
+        assert_eq!(decode_report_rate_mask(0b1000_1011), vec![125, 250, 500, 1000]);
+        assert_eq!(decode_report_rate_mask(0b0000_0011), vec![500, 1000]);
+        assert_eq!(interval_ms_to_hz(1), Some(1000));
+        assert_eq!(interval_ms_to_hz(8), Some(125));
+        assert_eq!(hz_to_interval_ms(500), Some(2));
+        assert_eq!(hz_to_interval_ms(250), Some(4));
+        assert_eq!(hz_to_interval_ms(999), None);
     }
 }

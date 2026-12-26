@@ -285,28 +285,84 @@ impl RgbUiApp {
                 }
             });
 
-            // Backend status pills
+            // Backend status pills with Not Installed warnings & clickable official links
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                 let b = &snap.backends;
-                for (lbl, ok) in [
-                    ("NVAPI", b.nvapi_ready),
-                    ("NZXT HID", b.nzxt_ready),
+                for (lbl, ok, url, desc_tr, desc_en) in [
+                    (
+                        "NVAPI",
+                        b.nvapi_ready,
+                        "https://www.nvidia.com/Download/index.aspx",
+                        "NVIDIA GPU fan/sıcaklık/RGB arayüzü (nvapi64.dll).",
+                        "NVIDIA GPU fan/temp/RGB interface (nvapi64.dll).",
+                    ),
+                    (
+                        "NZXT HID",
+                        b.nzxt_ready,
+                        "https://nzxt.com/software/cam",
+                        "NZXT Kraken USB HID pompa/fan kontrolü (CAM yazılımı gerekmez).",
+                        "NZXT Kraken USB HID pump/fan control (CAM software not required).",
+                    ),
                     (
                         b.superio_chip_name.as_deref().unwrap_or("PawnIO Super I/O"),
                         b.pawnio_superio_ready,
+                        "https://pawnio.eu/",
+                        "Anakart fanları ve Corsair RAM için imzalı PawnIO sürücüsü gerekir.",
+                        "Signed PawnIO driver required for motherboard fans & Corsair RAM.",
                     ),
-                    ("Intel MSR", b.pawnio_cpu_ready),
-                    ("LHM Bridge", b.lhm_bridge_ready),
+                    (
+                        "Intel MSR",
+                        b.pawnio_cpu_ready,
+                        "https://pawnio.eu/",
+                        "CPU Package sıcaklığı için imzalı PawnIO sürücüsü gerekir.",
+                        "Signed PawnIO driver required for CPU Package temperature.",
+                    ),
+                    (
+                        "LHM Bridge",
+                        b.lhm_bridge_ready,
+                        "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases",
+                        "İsteğe bağlı yedek sensör sunucusu (:8085).",
+                        "Optional fallback telemetry server (:8085).",
+                    ),
                 ] {
-                    pill_badge(
-                        ui,
-                        lbl,
-                        if ok { EMERALD_SOFT } else { TEXT_MUTED },
-                        SURFACE_ELEVATED,
-                        BORDER_SUBTLE,
-                    );
+                    let pill_txt = if ok {
+                        lbl.to_string()
+                    } else if is_tr {
+                        format!("{lbl} · Kurulu Değil")
+                    } else {
+                        format!("{lbl} · Not Installed")
+                    };
+                    let fg = if ok { EMERALD_SOFT } else { WARN_SOFT };
+                    let bg = if ok {
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 22)
+                    } else {
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 24)
+                    };
+                    let border = if ok {
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 85)
+                    } else {
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 105)
+                    };
+                    let btn = egui::Button::new(RichText::new(pill_txt).size(11.0).color(fg))
+                        .fill(bg)
+                        .stroke(Stroke::new(1.0, border))
+                        .corner_radius(CornerRadius::same(255));
+                    let hover = if ok {
+                        if is_tr {
+                            format!("{desc_tr}\nDurum: Aktif")
+                        } else {
+                            format!("{desc_en}\nStatus: Active")
+                        }
+                    } else if is_tr {
+                        format!("{desc_tr}\nResmi indirme sayfasını açmak için tıklayın:\n{url}")
+                    } else {
+                        format!("{desc_en}\nClick to open official page:\n{url}")
+                    };
+                    if ui.add(btn).on_hover_text(hover).clicked() && !ok {
+                        crate::api::open_external_url(url);
+                    }
                 }
             });
         });

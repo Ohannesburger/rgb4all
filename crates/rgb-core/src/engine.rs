@@ -2,8 +2,8 @@ use crate::ambience::{smooth_ambience_color, ScreenSampler};
 use crate::device::BoxedDevice;
 use crate::lhm::{poll_lhm, LhmSnapshot};
 use crate::types::{
-    AppConfig, DeviceInfo, DeviceSnapshot, DeviceState, Effect, HistoryEntry, PersistedState,
-    ProcessRule, Profile, RawBatteryInfo, RgbColor, UiMode,
+    AppConfig, DeviceInfo, DeviceSnapshot, DeviceState, Effect, HistoryEntry, MouseTuningInfo,
+    PersistedState, ProcessRule, Profile, RawBatteryInfo, RgbColor, UiMode,
 };
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -515,6 +515,26 @@ impl RgbEngine {
 
     pub fn set_master_power(&self, on: bool) {
         self.set_master_power_with_note(on, None, None);
+    }
+
+    pub fn get_mouse_tuning(&self, device_id: &str) -> Option<MouseTuningInfo> {
+        let mut guard = lock_unpoisoned(&self.devices);
+        let m = guard.iter_mut().find(|d| d.device.id() == device_id)?;
+        m.device.get_mouse_tuning()
+    }
+
+    pub fn set_mouse_tuning(
+        &self,
+        device_id: &str,
+        dpi: Option<u16>,
+        polling_hz: Option<u16>,
+    ) -> anyhow::Result<Option<MouseTuningInfo>> {
+        let mut guard = lock_unpoisoned(&self.devices);
+        let Some(m) = guard.iter_mut().find(|d| d.device.id() == device_id) else {
+            return Ok(None);
+        };
+        m.device.set_mouse_tuning(dpi, polling_hz)?;
+        Ok(m.device.get_mouse_tuning())
     }
 
     pub fn set_master_power_with_note(

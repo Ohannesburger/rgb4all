@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.7.3] - 2026-12-26
+
+### Compact Header, Unified Pill System, Mouse DPI/Polling Rate & Missing Driver Links
+- **Compact Titlebar & Dynamic Responsive Layout (`rgb-ui`):** Moved brand logo, version, live daemon status, `GPU °C · CPU °C`, and `Power: ON/OFF` into the single frameless titlebar strip and removed the duplicate status bar below the tabs (~120 px more vertical canvas). All grids and panels adapt dynamically to window resizing.
+- **Unified Pill Button & Control System (`theme.rs`):** Standardized every button, badge, chip, and toggle across the entire app to uniform pill geometry (`CornerRadius::same(255)`, `26px` height, consistent padding and font size).
+- **Missing Driver / Plugin Warnings + Official Links (`fan_page.rs`, `app.rs`):** Backends that are unavailable (`PawnIO Super I/O`, `Intel MSR`, `NVAPI`, `NZXT HID`, `LHM Bridge`) now display an amber **`Not Installed`** badge with a hover explanation and clickable official download URL (`pawnio.eu`, NVIDIA, NZXT, LibreHardwareMonitor).
+- **Mouse DPI & Polling Rate Tuning (`driver-logitech`, `rgb-core`, `rgb-daemon`, `rgb-ui`):** Added Logitech HID++ 2.0 `0x2201` (Adjustable DPI) and `0x8060`/`0x8061` (Report Rate: `125 / 250 / 500 / 1000 Hz`) support via `GET/POST /api/devices/:id/mouse-tuning` and inline controls on the **Hardware** tab.
+- **Docs & Website Refresh:** Synced `README.md`, `docs/README.tr.md`, and `rgb4all.com` (`site/`) to `v0.7.3` (`15 Crates`, add-on plugins, telemetry, and mouse tuning).
+
 ## [v0.7.2] - 2026-12-26
 
 ### Hardware-Focused Navigation, PRO X & DualSense Battery, Always-Live Temps, RPM/% Fan Mode, Global/Per-Fan Tester & Identifier

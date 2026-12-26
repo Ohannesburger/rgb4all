@@ -206,6 +206,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/all/color", post(post_all_color))
         .route("/api/all/effect", post(post_all_effect))
         .route("/api/devices/:id/state", post(post_device_state))
+        .route("/api/devices/:id/mouse-tuning", get(get_mouse_tuning).post(post_mouse_tuning))
         .route("/api/automation", post(post_automation))
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles/export", get(get_export_profiles))
@@ -406,6 +407,37 @@ async fn post_device_state(
     } else {
         Err(StatusCode::NOT_FOUND)
     }
+}
+
+#[derive(Deserialize)]
+struct MouseTuningReq {
+    dpi: Option<u16>,
+    polling_hz: Option<u16>,
+}
+
+async fn get_mouse_tuning(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<rgb_core::MouseTuningInfo>, StatusCode> {
+    let eng = Arc::clone(&st.engine);
+    let res = tokio::task::spawn_blocking(move || eng.get_mouse_tuning(&id))
+        .await
+        .ok()
+        .flatten();
+    res.map(Json).ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn post_mouse_tuning(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<MouseTuningReq>,
+) -> Result<Json<rgb_core::MouseTuningInfo>, StatusCode> {
+    let eng = Arc::clone(&st.engine);
+    let res = tokio::task::spawn_blocking(move || eng.set_mouse_tuning(&id, req.dpi, req.polling_hz))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    res.map(Json).ok_or(StatusCode::NOT_FOUND)
 }
 
 async fn post_automation(

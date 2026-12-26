@@ -9,13 +9,13 @@ const I18N = {
     heroBadge: 'Açık Kaynak · GPL-2.0-or-later · Windows 10 & 11',
     heroTitle: 'Tüm RGB donanımlar için<br><span class="gradient-text">tek, ~4 MB saf Rust servisi.</span>',
     heroSub: 'Farklı markaların GB\'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus ve DXGI Screen Ambience — sıfır Electron, sıfır WebView2, sıfır telemetri.',
-    ctaDownload: 'Installer İndir (v0.7.2)',
+    ctaDownload: 'Installer İndir (v0.7.3)',
     ctaGithub: 'GitHub\'da İncele',
     statRam: 'Boşta RAM',
     statCpu: 'Boşta CPU',
     statSize: 'Tek Taşınabilir .exe',
     statLeak: 'Handle / Bellek Sızıntısı',
-    demoEyebrow: 'v0.7.2 İnteraktif Motor',
+    demoEyebrow: 'v0.7.3 İnteraktif Motor',
     demoTitle: 'Arayüzü Şimdi Tarayıcıda Dene',
     demoSub: 'Web UI ile aynı koyu glassmorphism tasarım dili ve canlı, çevrimdışı donanım önizleme sahnesi.',
     dpCyan: 'Siber Mavi',
@@ -27,7 +27,7 @@ const I18N = {
     dpNight: 'Gece',
     dpOff: 'Karart',
     demoBri: 'Parlaklık',
-    btnWebShot: 'Web UI Görseli (v0.6.3)',
+    btnWebShot: 'Web UI Görseli (v0.7.3)',
     shotCaption: 'Tekil rgb4all.exe içinde çerçevesiz Native Windows UI ve görev çubuğundan tek tıkla açılan sıfır-RAM Web UI (:7878).',
     visionEyebrow: 'Vizyon',
     visionTitle: 'Masaüstünden Odaya ve Tüm Eve',
@@ -42,9 +42,9 @@ const I18N = {
     benchTitle: 'GB\'larca Bloatware Yerine ~5 MB Rust',
     benchSub: 'Windows 11 Pro x64 üzerinde 6 fiziksel RGB kontrolcünün tamamı aktifken ölçülen gerçek değerler.',
     bVendors: '4 Üretici RGB Yazılımı (Toplam)',
-    bWinUi: 'rgb4all v0.6.3 Windows UI (yalnızca pencere açıkken)',
+    bWinUi: 'rgb4all v0.7.3 Windows UI (yalnızca pencere açıkken)',
     bWinUiVal: '~55 – 60 MB RAM (kapalıyken 0 MB)',
-    bIdle: 'rgb4all v0.6.3 (Boşta / HW Offload)',
+    bIdle: 'rgb4all v0.7.3 (Boşta / HW Offload)',
     benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Tekil rgb4all.exe penceresi kapatıldığında arka planda 0 MB arayüz RAM\'i tüketir; 7/24 çalışan arka plan servisi yalnızca ~4.85–7 MB RAM kullanır.',
     hwEyebrow: 'Donanım & Yol Haritası',
     hwTitle: 'Desteklenen Markalar ve Gelecek Planı',
@@ -77,8 +77,8 @@ const I18N = {
     archEyebrow: 'Mimari',
     archTitle: 'Modüler ve Sıfır-Şişkinlik Rust Katmanları',
     aLayer1: 'İstemciler & Otomasyon',
-    aLayer2: 'rgb4all v0.6.3 Çekirdek',
-    aLayer3: 'Donanım Sürücüleri (13 Crate)',
+    aLayer2: 'rgb4all v0.7.3 Çekirdek',
+    aLayer3: 'Donanım Sürücüleri (15 Crate)',
     crowdEyebrow: 'Topluluk Desteği',
     crowdTitle: 'rgb4all\'ı Birlikte Evrensel Yapalım',
     crowdSub: 'Piyasadaki her RGB donanıma fiziksel erişimim yok. Kişisel veri içermeyen tek bir JSON raporuyla kendi cihazının desteklenmesine katkı sağlayabilirsin.',
@@ -99,13 +99,13 @@ const I18N = {
     heroBadge: 'Open Source · GPL-2.0-or-later · Windows 10 & 11',
     heroTitle: 'One ~4 MB native Rust daemon<br><span class="gradient-text">for all your RGB hardware.</span>',
     heroSub: 'Replace gigabytes of vendor RGB bloatware. Direct USB HID, Logitech HID++ 2.0 (hardware offload), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, and DXGI Screen Ambience — zero Electron, zero WebView2, zero telemetry.',
-    ctaDownload: 'Download Installer (v0.7.2)',
+    ctaDownload: 'Download Installer (v0.7.3)',
     ctaGithub: 'View on GitHub',
     statRam: 'Idle RAM',
     statCpu: 'Idle CPU',
     statSize: 'Single Portable .exe',
     statLeak: 'Handle / Memory Leak',
-    demoEyebrow: 'v0.7.2 Interactive Engine',
+    demoEyebrow: 'v0.7.3 Interactive Engine',
     demoTitle: 'Try the Interface Live in Your Browser',
     demoSub: 'Same dark glassmorphism design language as the daemon Web UI with a live offline hardware preview scene.',
     dpCyan: 'Cyber Cyan',
@@ -117,7 +117,7 @@ const I18N = {
     dpNight: 'Night',
     dpOff: 'Blackout',
     demoBri: 'Brightness',
-    btnWebShot: 'Web UI Screenshot (v0.6.3)',
+    btnWebShot: 'Web UI Screenshot (v0.7.3)',
     shotCaption: 'Frameless Native Windows UI inside a single rgb4all.exe plus a zero-RAM on-demand Web UI (:7878).',
     visionEyebrow: 'Vision',
     visionTitle: 'From Your Desk to Your Whole Home',
@@ -132,9 +132,9 @@ const I18N = {
     benchTitle: '~5 MB Native Rust vs. Gigabytes of Bloat',
     benchSub: 'Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously.',
     bVendors: '4 Vendor RGB Suites (Combined)',
-    bWinUi: 'rgb4all v0.6.3 Windows UI (only while window is open)',
+    bWinUi: 'rgb4all v0.7.3 Windows UI (only while window is open)',
     bWinUiVal: '~55 – 60 MB RAM (0 MB when closed)',
-    bIdle: 'rgb4all v0.6.3 (Idle / HW Offload)',
+    bIdle: 'rgb4all v0.7.3 (Idle / HW Offload)',
     benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further. The unified rgb4all.exe window uses 0 MB UI RAM when closed; the 24/7 background daemon stays at ~4.85–7 MB RAM.',
     hwEyebrow: 'Hardware & Roadmap',
     hwTitle: 'Supported Brands & Future Plan',
@@ -167,8 +167,8 @@ const I18N = {
     archEyebrow: 'Architecture',
     archTitle: 'Modular, Zero-Bloat Rust Layers',
     aLayer1: 'Clients & Automation',
-    aLayer2: 'rgb4all v0.6.3 Core',
-    aLayer3: 'Hardware Drivers (13 Crates)',
+    aLayer2: 'rgb4all v0.7.3 Core',
+    aLayer3: 'Hardware Drivers (15 Crates)',
     crowdEyebrow: 'Community Support',
     crowdTitle: 'Help Make rgb4all Universal',
     crowdSub: 'I don\'t own every RGB device on the market. Share a single zero-PII JSON report to help bring support to your hardware.',
@@ -198,10 +198,10 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  const shotSrc = lang === 'tr' ? 'assets/hero-v0.6.3-tr.png?v=0.6.3' : 'assets/hero-v0.6.3-en.png?v=0.6.3';
+  const shotSrc = lang === 'tr' ? 'assets/hero-v0.7.3-tr.png?v=0.7.3' : 'assets/hero-v0.7.3-en.png?v=0.7.3';
   document.getElementById('hero-shot').src = shotSrc;
   const webLink = document.getElementById('link-web-shot');
-  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.6.3-tr.png' : 'assets/hero-v0.6.3-en.png';
+  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.7.3-tr.png' : 'assets/hero-v0.7.3-en.png';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];

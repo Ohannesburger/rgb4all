@@ -212,6 +212,17 @@ pub struct RawBatteryInfo {
     pub sleeping: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct MouseTuningInfo {
+    pub dpi: Option<u16>,
+    pub dpi_min: u16,
+    pub dpi_max: u16,
+    pub dpi_step: u16,
+    pub polling_hz: Option<u16>,
+    #[serde(default)]
+    pub supported_polling_hz: Vec<u16>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceState {
     pub enabled: bool,
