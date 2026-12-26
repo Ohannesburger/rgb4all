@@ -815,6 +815,64 @@ pub fn read_clipboard_text() -> Option<String> {
     }
 }
 
+/// Write UTF-16 text to the Windows clipboard (used for global Ctrl+C / Ctrl+X across all panels).
+pub fn write_clipboard_text(text: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        const CF_UNICODETEXT: u32 = 13;
+        const GMEM_MOVEABLE: u32 = 0x0002;
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn OpenClipboard(hwnd_new_owner: *mut c_void) -> i32;
+            fn EmptyClipboard() -> i32;
+            fn SetClipboardData(format: u32, hmem: *mut c_void) -> *mut c_void;
+            fn CloseClipboard() -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
+            fn GlobalLock(hmem: *mut c_void) -> *mut u16;
+            fn GlobalUnlock(hmem: *mut c_void) -> i32;
+            fn GlobalFree(hmem: *mut c_void) -> *mut c_void;
+        }
+
+        let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let bytes = wide.len() * std::mem::size_of::<u16>();
+        unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                return false;
+            }
+            let _ = EmptyClipboard();
+            let h = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if h.is_null() {
+                CloseClipboard();
+                return false;
+            }
+            let ptr = GlobalLock(h);
+            if ptr.is_null() {
+                GlobalFree(h);
+                CloseClipboard();
+                return false;
+            }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+            GlobalUnlock(h);
+            let ok = !SetClipboardData(CF_UNICODETEXT, h).is_null();
+            if !ok {
+                GlobalFree(h);
+            }
+            CloseClipboard();
+            ok
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = text;
+        false
+    }
+}
+
 /// Open a native Windows file dialog (`GetOpenFileNameW`) filtered to `.json` files.
 pub fn browse_for_json_file(title: &str) -> Option<PathBuf> {
     #[cfg(windows)]

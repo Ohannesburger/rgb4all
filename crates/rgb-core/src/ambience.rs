@@ -222,19 +222,24 @@ mod win {
     const D3D_DRIVER_TYPE_HARDWARE: u32 = 1;
     const D3D11_SDK_VERSION: u32 = 7;
 
+    // Keep d3d11.dll pinned for process lifetime so COM Release() never executes inside an unloaded module.
+    static D3D11_LIB: std::sync::OnceLock<Option<Library>> = std::sync::OnceLock::new();
+
     struct DxgiDuplicator {
-        _d3d11_lib: Library,
-        device: ComPtr,
-        context: ComPtr,
-        dupl: ComPtr,
+        // Strict reverse-creation drop order: staging -> dupl -> context -> device.
         staging: Option<(ComPtr, u32, u32)>,
+        dupl: ComPtr,
+        context: ComPtr,
+        device: ComPtr,
         last_color: RgbColor,
     }
 
     impl DxgiDuplicator {
         fn try_new() -> Option<Self> {
             unsafe {
-                let lib = Library::new("d3d11.dll").ok()?;
+                let lib = D3D11_LIB
+                    .get_or_init(|| Library::new("d3d11.dll").ok())
+                    .as_ref()?;
                 let create_fn: libloading::Symbol<D3d11CreateDeviceFn> =
                     lib.get(b"D3D11CreateDevice\0").ok()?;
                 let levels = [0xB000u32, 0xA100u32, 0xA000u32];
@@ -285,11 +290,10 @@ mod win {
                 let dupl = ComPtr(dupl_raw);
                 tracing::info!("ScreenAmbience: DXGI Desktop Duplication active");
                 Some(Self {
-                    _d3d11_lib: lib,
-                    device,
-                    context,
-                    dupl,
                     staging: None,
+                    dupl,
+                    context,
+                    device,
                     last_color: RgbColor::BLACK,
                 })
             }
@@ -317,6 +321,7 @@ mod win {
 
                 let desktop_res = ComPtr(res_raw);
                 let Some(tex) = desktop_res.query_interface(&IID_ID3D11_TEXTURE2D) else {
+                    drop(desktop_res);
                     let _ = release_frame(self.dupl.0);
                     return Err(-1);
                 };
@@ -327,6 +332,8 @@ mod win {
                 get_desc(tex.0, &mut desc);
 
                 if desc.format != DXGI_FORMAT_B8G8R8A8_UNORM || desc.width == 0 || desc.height == 0 {
+                    drop(tex);
+                    drop(desktop_res);
                     let _ = release_frame(self.dupl.0);
                     return Err(-2);
                 }
@@ -354,6 +361,8 @@ mod win {
                     let mut st_raw: *mut c_void = null_mut();
                     let hr_st = create_tex(self.device.0, &st_desc, null(), &mut st_raw);
                     if hr_st < 0 || st_raw.is_null() {
+                        drop(tex);
+                        drop(desktop_res);
                         let _ = release_frame(self.dupl.0);
                         return Err(hr_st);
                     }
@@ -361,6 +370,8 @@ mod win {
                 }
 
                 let Some((ref st_tex, w, h)) = self.staging else {
+                    drop(tex);
+                    drop(desktop_res);
                     let _ = release_frame(self.dupl.0);
                     return Err(-3);
                 };
@@ -368,6 +379,9 @@ mod win {
                 let copy_res: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) =
                     self.context.method(47);
                 copy_res(self.context.0, st_tex.0, tex.0);
+                // Always release desktop texture & resource BEFORE calling ReleaseFrame().
+                drop(tex);
+                drop(desktop_res);
                 let _ = release_frame(self.dupl.0);
 
                 let map_fn: unsafe extern "system" fn(

@@ -213,6 +213,7 @@ impl RgbUiApp {
             ui.add_space(6.0);
 
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 ui.label(
                     RichText::new(if is_tr { "Tarama Aralığı:" } else { "Poll Interval:" })
                         .size(12.0),
@@ -237,6 +238,7 @@ impl RgbUiApp {
 
             ui.add_space(4.0);
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 ui.label(
                     RichText::new(if is_tr {
                         "Düşük Pil Eşiği:"

@@ -3572,14 +3572,19 @@ impl eframe::App for RgbUiApp {
         self.drain_events();
 
         // Global Ctrl+V clipboard fallback (since eframe is built with default-features = false)
-        let (has_paste_event, ctrl_v_pressed) = ui.ctx().input(|i| {
-            let has_paste = i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)));
+        let (has_nonempty_paste, ctrl_v_pressed) = ui.ctx().input(|i| {
+            let has_paste = i
+                .events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Paste(s) if !s.is_empty()));
             let cv = i.key_pressed(egui::Key::V) && (i.modifiers.ctrl || i.modifiers.command);
             (has_paste, cv)
         });
-        if ctrl_v_pressed && !has_paste_event {
+        if ctrl_v_pressed && !has_nonempty_paste {
             if let Some(clip) = rgb_core::win_os::read_clipboard_text() {
                 ui.ctx().input_mut(|i| {
+                    i.events
+                        .retain(|e| !matches!(e, egui::Event::Paste(s) if s.is_empty()));
                     i.events.push(egui::Event::Paste(clip));
                 });
             }
@@ -3912,6 +3917,20 @@ impl eframe::App for RgbUiApp {
             });
 
         self.draw_modals(ui.ctx());
+
+        // Forward egui Copy/Cut commands to Win32 clipboard across all panels.
+        let copy_texts: Vec<String> = ui.ctx().output(|o| {
+            o.commands
+                .iter()
+                .filter_map(|cmd| match cmd {
+                    egui::OutputCommand::CopyText(t) if !t.is_empty() => Some(t.clone()),
+                    _ => None,
+                })
+                .collect()
+        });
+        if let Some(last) = copy_texts.last() {
+            let _ = rgb_core::win_os::write_clipboard_text(last);
+        }
     }
 }
 
