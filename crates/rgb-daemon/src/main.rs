@@ -2,7 +2,9 @@
 
 mod actions;
 mod automation;
+mod openrgb_sdk;
 mod plugins;
+mod qmk_via;
 mod server;
 mod setup;
 mod tray;
@@ -223,6 +225,7 @@ fn discover_all(cfg: &AppConfig) -> Vec<BoxedDevice> {
     if cfg.drivers.steelseries.enabled {
         all.extend(driver_steelseries::discover(&hid_devices));
     }
+    all.extend(qmk_via::discover(&hid_devices));
     all
 }
 
@@ -498,6 +501,8 @@ async fn run_async_server(
     plugins.start_installed_workers();
     let actions = actions::ButtonActionManager::load_default();
     actions.start_worker(Arc::clone(&engine));
+    let openrgb_sdk = openrgb_sdk::OpenRgbSdkManager::new();
+    openrgb_sdk.sync(&engine);
 
     let app = server::build_router(server::AppState {
         engine,
@@ -506,6 +511,7 @@ async fn run_async_server(
         automation,
         plugins,
         actions,
+        openrgb_sdk,
         lan_enabled,
         api_token,
         no_tray,

@@ -56,6 +56,16 @@ pub struct StatusResponse {
     pub global_hotkeys_enabled: bool,
     #[serde(default)]
     pub lock_screen_blackout_enabled: bool,
+    #[serde(default)]
+    pub fullscreen_polling_boost: bool,
+    #[serde(default = "default_desktop_hz")]
+    pub desktop_polling_hz: u16,
+    #[serde(default = "default_fullscreen_hz")]
+    pub fullscreen_polling_hz: u16,
+    #[serde(default = "default_true")]
+    pub openrgb_sdk_enabled: bool,
+    #[serde(default)]
+    pub openrgb_sdk_clients: Vec<String>,
     #[serde(default = "default_true")]
     pub hardware_offload: bool,
     #[serde(default)]
@@ -92,6 +102,14 @@ pub struct PluginsSummary {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_desktop_hz() -> u16 {
+    250
+}
+
+fn default_fullscreen_hz() -> u16 {
+    1000
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -310,6 +328,10 @@ pub struct AutomationPatch {
     pub process_auto_switch_enabled: Option<bool>,
     pub global_hotkeys_enabled: Option<bool>,
     pub lock_screen_blackout_enabled: Option<bool>,
+    pub fullscreen_polling_boost: Option<bool>,
+    pub desktop_polling_hz: Option<u16>,
+    pub fullscreen_polling_hz: Option<u16>,
+    pub openrgb_sdk_enabled: Option<bool>,
     pub hardware_offload: Option<bool>,
     pub language: Option<String>,
     pub preferred_ui: Option<UiMode>,
@@ -376,11 +398,19 @@ pub enum ApiCommand {
         device_id: String,
         patch: rgb_core::MouseTuningPatch,
     },
-    FetchButtonActions(String),
+    FetchButtonActions {
+        device_id: String,
+        layer: u8,
+    },
     SetButtonAction {
         device_id: String,
         cid: u16,
+        layer: u8,
         action: rgb_core::ButtonAction,
+    },
+    ImportExternal {
+        format: String,
+        content: String,
     },
     ExportAllSettingsFile,
     ImportAllSettingsJson(String),
@@ -430,7 +460,13 @@ pub enum ApiEvent {
     MouseTuning { device_id: String, info: MouseTuningInfo },
     ButtonActions {
         device_id: String,
+        layer: u8,
         actions: std::collections::HashMap<u16, rgb_core::ButtonAction>,
+    },
+    ExternalImportResult {
+        profiles: usize,
+        macros: usize,
+        message: String,
     },
     HaSnapshot(HaDashboardSnapshot),
     HardwareReportSaved(Result<String, String>),
@@ -501,6 +537,10 @@ impl ApiWorker {
                                 "process_auto_switch_enabled": patch.process_auto_switch_enabled,
                                 "global_hotkeys_enabled": patch.global_hotkeys_enabled,
                                 "lock_screen_blackout_enabled": patch.lock_screen_blackout_enabled,
+                                "fullscreen_polling_boost": patch.fullscreen_polling_boost,
+                                "desktop_polling_hz": patch.desktop_polling_hz,
+                                "fullscreen_polling_hz": patch.fullscreen_polling_hz,
+                                "openrgb_sdk_enabled": patch.openrgb_sdk_enabled,
                                 "hardware_offload": patch.hardware_offload,
                                 "language": patch.language,
                                 "preferred_ui": patch.preferred_ui,
@@ -750,22 +790,68 @@ impl ApiWorker {
                                 }
                             }
                         }
-                        ApiCommand::FetchButtonActions(device_id) => {
-                            let ep = format!("/api/devices/{}/button-actions", url_encode_segment(&device_id));
+                        ApiCommand::FetchButtonActions { device_id, layer } => {
+                            let ep = format!(
+                                "/api/devices/{}/button-actions?layer={}",
+                                url_encode_segment(&device_id),
+                                layer
+                            );
                             if let Ok(actions) = client.get_plugin_json::<std::collections::HashMap<u16, rgb_core::ButtonAction>>(&ep) {
-                                let _ = evt_tx.send(ApiEvent::ButtonActions { device_id, actions });
+                                let _ = evt_tx.send(ApiEvent::ButtonActions {
+                                    device_id,
+                                    layer,
+                                    actions,
+                                });
                             }
                         }
                         ApiCommand::SetButtonAction {
                             device_id,
                             cid,
+                            layer,
                             action,
                         } => {
                             let ep = format!("/api/devices/{}/button-actions", url_encode_segment(&device_id));
-                            let body = serde_json::json!({ "cid": cid, "action": action });
+                            let body = serde_json::json!({ "cid": cid, "layer": layer, "action": action });
                             match client.post_plugin_json::<_, std::collections::HashMap<u16, rgb_core::ButtonAction>>(&ep, &body) {
                                 Ok(actions) => {
-                                    let _ = evt_tx.send(ApiEvent::ButtonActions { device_id, actions });
+                                    let _ = evt_tx.send(ApiEvent::ButtonActions {
+                                        device_id,
+                                        layer,
+                                        actions,
+                                    });
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::ImportExternal { format, content } => {
+                            let body = serde_json::json!({ "format": format, "content": content });
+                            match client.post_plugin_json::<_, serde_json::Value>("/api/import/external", &body) {
+                                Ok(v) => {
+                                    let profiles = v.get("imported_profiles").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+                                    let macros = v.get("imported_macros").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
+                                    let warns = v
+                                        .get("warnings")
+                                        .and_then(|x| x.as_array())
+                                        .map(|arr| {
+                                            arr.iter()
+                                                .filter_map(|w| w.as_str())
+                                                .collect::<Vec<_>>()
+                                                .join(" | ")
+                                        })
+                                        .unwrap_or_default();
+                                    let message = if warns.is_empty() {
+                                        format!("Imported {profiles} profile(s), {macros} macro(s).")
+                                    } else {
+                                        format!("Imported {profiles} profile(s), {macros} macro(s). {warns}")
+                                    };
+                                    let _ = evt_tx.send(ApiEvent::ExternalImportResult {
+                                        profiles,
+                                        macros,
+                                        message,
+                                    });
+                                    client.emit_status_result(client.get_status(), &evt_tx);
                                 }
                                 Err(e) => {
                                     let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));

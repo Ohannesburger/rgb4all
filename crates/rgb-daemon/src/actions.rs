@@ -1,5 +1,6 @@
 use rgb_core::{ButtonAction, MouseTuningPatch, RgbEngine};
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -19,9 +20,36 @@ const VK_MEDIA_PLAY_PAUSE: u16 = 0xB3;
 
 type ActionMap = HashMap<String, HashMap<u16, ButtonAction>>;
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct PersistedActions {
+    #[serde(default)]
+    normal: ActionMap,
+    #[serde(default)]
+    gshift: ActionMap,
+}
+
+fn parse_persisted_actions(raw: &str) -> PersistedActions {
+    let trimmed = raw.trim_start_matches('\u{feff}');
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(trimmed) {
+        if let Some(obj) = v.as_object() {
+            if obj.contains_key("normal") || obj.contains_key("gshift") {
+                if let Ok(p) = serde_json::from_value::<PersistedActions>(v) {
+                    return p;
+                }
+            } else if let Ok(flat) = serde_json::from_value::<ActionMap>(v) {
+                return PersistedActions {
+                    normal: flat,
+                    gshift: ActionMap::new(),
+                };
+            }
+        }
+    }
+    PersistedActions::default()
+}
+
 pub struct ButtonActionManager {
     path: PathBuf,
-    actions: RwLock<ActionMap>,
+    layers: RwLock<PersistedActions>,
 }
 
 impl ButtonActionManager {
@@ -31,23 +59,20 @@ impl ButtonActionManager {
             .and_then(|p| p.parent().map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("."));
         let path = base_dir.join("plugins").join("logitech_actions.json");
-        let actions: ActionMap = std::fs::read_to_string(&path)
+        let layers = std::fs::read_to_string(&path)
             .ok()
-            .and_then(|s| serde_json::from_str(s.trim_start_matches('\u{feff}')).ok())
+            .map(|s| parse_persisted_actions(&s))
             .unwrap_or_default();
         Arc::new(Self {
             path,
-            actions: RwLock::new(actions),
+            layers: RwLock::new(layers),
         })
     }
 
-    pub fn get_device_actions(&self, device_id: &str) -> HashMap<u16, ButtonAction> {
-        self.actions
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(device_id)
-            .cloned()
-            .unwrap_or_default()
+    pub fn get_device_actions(&self, device_id: &str, layer: u8) -> HashMap<u16, ButtonAction> {
+        let guard = self.layers.read().unwrap_or_else(|e| e.into_inner());
+        let map = if layer == 1 { &guard.gshift } else { &guard.normal };
+        map.get(device_id).cloned().unwrap_or_default()
     }
 
     pub fn set_action(
@@ -55,31 +80,52 @@ impl ButtonActionManager {
         engine: &RgbEngine,
         device_id: &str,
         cid: u16,
+        layer: u8,
         action: ButtonAction,
     ) -> anyhow::Result<HashMap<u16, ButtonAction>> {
-        let patch = match &action {
-            ButtonAction::Default => MouseTuningPatch {
-                button_remap: Some((cid, None)),
-                divert_cid: Some((cid, false)),
-                ..Default::default()
-            },
-            ButtonAction::HardwareRemap { target_cid } => MouseTuningPatch {
-                divert_cid: Some((cid, false)),
-                button_remap: Some((cid, Some(*target_cid))),
-                ..Default::default()
-            },
-            ButtonAction::Preset { .. }
-            | ButtonAction::Shortcut { .. }
-            | ButtonAction::Macro { .. } => MouseTuningPatch {
-                divert_cid: Some((cid, true)),
-                ..Default::default()
-            },
+        let is_gshift = layer == 1;
+        let patch = if is_gshift {
+            if matches!(action, ButtonAction::Default) {
+                None
+            } else {
+                Some(MouseTuningPatch {
+                    divert_cid: Some((cid, true)),
+                    ..Default::default()
+                })
+            }
+        } else {
+            Some(match &action {
+                ButtonAction::Default => MouseTuningPatch {
+                    button_remap: Some((cid, None)),
+                    divert_cid: Some((cid, false)),
+                    ..Default::default()
+                },
+                ButtonAction::HardwareRemap { target_cid } => MouseTuningPatch {
+                    divert_cid: Some((cid, false)),
+                    button_remap: Some((cid, Some(*target_cid))),
+                    ..Default::default()
+                },
+                ButtonAction::Preset { .. }
+                | ButtonAction::Shortcut { .. }
+                | ButtonAction::GShiftHold
+                | ButtonAction::Macro { .. } => MouseTuningPatch {
+                    divert_cid: Some((cid, true)),
+                    ..Default::default()
+                },
+            })
         };
-        let _ = engine.set_mouse_tuning_patch(device_id, &patch);
+        if let Some(p) = patch {
+            let _ = engine.set_mouse_tuning_patch(device_id, &p);
+        }
 
         let updated = {
-            let mut guard = self.actions.write().unwrap_or_else(|e| e.into_inner());
-            let entry = guard.entry(device_id.to_string()).or_default();
+            let mut guard = self.layers.write().unwrap_or_else(|e| e.into_inner());
+            let map = if is_gshift {
+                &mut guard.gshift
+            } else {
+                &mut guard.normal
+            };
+            let entry = map.entry(device_id.to_string()).or_default();
             if matches!(action, ButtonAction::Default) {
                 entry.remove(&cid);
             } else {
@@ -87,7 +133,7 @@ impl ButtonActionManager {
             }
             let out = entry.clone();
             if entry.is_empty() {
-                guard.remove(device_id);
+                map.remove(device_id);
             }
             self.persist_locked(&guard);
             out
@@ -96,8 +142,8 @@ impl ButtonActionManager {
     }
 
     pub fn apply_saved_to_devices(&self, engine: &RgbEngine) {
-        let snapshot = self.actions.read().unwrap_or_else(|e| e.into_inner()).clone();
-        for (dev_id, map) in snapshot {
+        let snapshot = self.layers.read().unwrap_or_else(|e| e.into_inner()).clone();
+        for (dev_id, map) in snapshot.normal {
             for (cid, action) in map {
                 let patch = match action {
                     ButtonAction::Default => continue,
@@ -108,6 +154,7 @@ impl ButtonActionManager {
                     },
                     ButtonAction::Preset { .. }
                     | ButtonAction::Shortcut { .. }
+                    | ButtonAction::GShiftHold
                     | ButtonAction::Macro { .. } => MouseTuningPatch {
                         divert_cid: Some((cid, true)),
                         ..Default::default()
@@ -116,20 +163,31 @@ impl ButtonActionManager {
                 let _ = engine.set_mouse_tuning_patch(&dev_id, &patch);
             }
         }
+        for (dev_id, map) in snapshot.gshift {
+            for cid in map.into_keys() {
+                let patch = MouseTuningPatch {
+                    divert_cid: Some((cid, true)),
+                    ..Default::default()
+                };
+                let _ = engine.set_mouse_tuning_patch(&dev_id, &patch);
+            }
+        }
     }
 
     pub fn has_diverted_actions(&self) -> bool {
-        let guard = self.actions.read().unwrap_or_else(|e| e.into_inner());
-        guard.values().any(|m| {
+        let guard = self.layers.read().unwrap_or_else(|e| e.into_inner());
+        let normal_div = guard.normal.values().any(|m| {
             m.values().any(|a| {
                 matches!(
                     a,
                     ButtonAction::Preset { .. }
                         | ButtonAction::Shortcut { .. }
+                        | ButtonAction::GShiftHold
                         | ButtonAction::Macro { .. }
                 )
             })
-        })
+        });
+        normal_div || guard.gshift.values().any(|m| !m.is_empty())
     }
 
     pub fn start_worker(self: &Arc<Self>, engine: Arc<RgbEngine>) {
@@ -140,19 +198,40 @@ impl ButtonActionManager {
             let eng_init = Arc::clone(&engine);
             let _ = tokio::task::spawn_blocking(move || mgr_init.apply_saved_to_devices(&eng_init)).await;
 
+            let mut gshift_held: HashSet<(String, u16)> = HashSet::new();
+
             loop {
                 if !mgr.has_diverted_actions() {
+                    gshift_held.clear();
                     tokio::time::sleep(Duration::from_millis(500)).await;
                     continue;
                 }
                 let eng = Arc::clone(&engine);
-                let events = tokio::task::spawn_blocking(move || eng.poll_diverted_events())
+                let events = tokio::task::spawn_blocking(move || eng.poll_diverted_state_events())
                     .await
                     .unwrap_or_default();
                 if !events.is_empty() {
-                    let guard = mgr.actions.read().unwrap_or_else(|e| e.into_inner());
-                    for (dev_id, cid) in events {
-                        if let Some(action) = guard.get(&dev_id).and_then(|m| m.get(&cid)).cloned() {
+                    let guard = mgr.layers.read().unwrap_or_else(|e| e.into_inner());
+                    for (dev_id, cid, pressed) in events {
+                        if !pressed {
+                            gshift_held.remove(&(dev_id, cid));
+                            continue;
+                        }
+                        let normal_act = guard.normal.get(&dev_id).and_then(|m| m.get(&cid));
+                        if matches!(normal_act, Some(ButtonAction::GShiftHold)) {
+                            gshift_held.insert((dev_id, cid));
+                            continue;
+                        }
+                        let action_opt = if !gshift_held.is_empty() {
+                            guard
+                                .gshift
+                                .get(&dev_id)
+                                .and_then(|m| m.get(&cid))
+                                .or(normal_act)
+                        } else {
+                            normal_act
+                        };
+                        if let Some(action) = action_opt.cloned() {
                             let eng_exec = Arc::clone(&engine);
                             std::thread::spawn(move || {
                                 execute_action(&action, &eng_exec);
@@ -165,11 +244,11 @@ impl ButtonActionManager {
         });
     }
 
-    fn persist_locked(&self, map: &ActionMap) {
+    fn persist_locked(&self, layers: &PersistedActions) {
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(raw) = serde_json::to_string_pretty(map) {
+        if let Ok(raw) = serde_json::to_string_pretty(layers) {
             let _ = std::fs::write(&self.path, raw);
         }
     }
@@ -180,7 +259,7 @@ pub fn execute_action(action: &ButtonAction, engine: &RgbEngine) {
         cycle_default_audio_output, lock_workstation, send_key_chord, send_key_event,
     };
     match action {
-        ButtonAction::Default | ButtonAction::HardwareRemap { .. } => {}
+        ButtonAction::Default | ButtonAction::HardwareRemap { .. } | ButtonAction::GShiftHold => {}
         ButtonAction::Preset { id } => match id.as_str() {
             "copy" => { send_key_chord(&[VK_CONTROL], b'C' as u16); }
             "cut" => { send_key_chord(&[VK_CONTROL], b'X' as u16); }
@@ -242,5 +321,26 @@ pub fn execute_action(action: &ButtonAction, engine: &RgbEngine) {
                 let _ = send_key_event(step.vk, step.down);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_legacy_flat_and_layered_actions() {
+        let legacy = r#"{"logitech-c548-02":{"86":{"type":"preset","id":"copy"}}}"#;
+        let parsed = parse_persisted_actions(legacy);
+        assert!(parsed.normal.contains_key("logitech-c548-02"));
+        assert!(parsed.gshift.is_empty());
+
+        let layered = r#"{"normal":{"dev1":{"86":{"type":"g_shift_hold"}}},"gshift":{"dev1":{"83":{"type":"preset","id":"paste"}}}}"#;
+        let parsed2 = parse_persisted_actions(layered);
+        assert!(matches!(
+            parsed2.normal.get("dev1").and_then(|m| m.get(&86)),
+            Some(ButtonAction::GShiftHold)
+        ));
+        assert!(parsed2.gshift.contains_key("dev1"));
     }
 }

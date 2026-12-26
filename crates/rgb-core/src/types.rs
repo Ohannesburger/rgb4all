@@ -169,6 +169,7 @@ pub enum DeviceBrand {
     Razer,
     SteelSeries,
     Sony,
+    QmkVia,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,6 +243,7 @@ pub enum ButtonAction {
         win: bool,
         vk: u16,
     },
+    GShiftHold,
     Macro {
         #[serde(default)]
         name: String,
@@ -364,8 +366,24 @@ pub struct AutomationConfig {
     pub global_hotkeys_enabled: bool,
     #[serde(default)]
     pub lock_screen_blackout_enabled: bool,
+    #[serde(default)]
+    pub fullscreen_polling_boost: bool,
+    #[serde(default = "default_desktop_polling_hz")]
+    pub desktop_polling_hz: u16,
+    #[serde(default = "default_fullscreen_polling_hz")]
+    pub fullscreen_polling_hz: u16,
+    #[serde(default = "default_true")]
+    pub openrgb_sdk_enabled: bool,
     #[serde(default = "default_process_rules")]
     pub process_rules: Vec<ProcessRule>,
+}
+
+fn default_desktop_polling_hz() -> u16 {
+    250
+}
+
+fn default_fullscreen_polling_hz() -> u16 {
+    1000
 }
 
 fn default_process_rules() -> Vec<ProcessRule> {
@@ -395,6 +413,10 @@ impl Default for AutomationConfig {
             process_auto_switch_enabled: false,
             global_hotkeys_enabled: false,
             lock_screen_blackout_enabled: false,
+            fullscreen_polling_boost: false,
+            desktop_polling_hz: default_desktop_polling_hz(),
+            fullscreen_polling_hz: default_fullscreen_polling_hz(),
+            openrgb_sdk_enabled: true,
             process_rules: default_process_rules(),
         }
     }
@@ -420,6 +442,14 @@ pub struct PersistedState {
     pub global_hotkeys_enabled: bool,
     #[serde(default)]
     pub lock_screen_blackout_enabled: bool,
+    #[serde(default)]
+    pub fullscreen_polling_boost: bool,
+    #[serde(default = "default_desktop_polling_hz")]
+    pub desktop_polling_hz: u16,
+    #[serde(default = "default_fullscreen_polling_hz")]
+    pub fullscreen_polling_hz: u16,
+    #[serde(default = "default_true")]
+    pub openrgb_sdk_enabled: bool,
     #[serde(default = "default_true")]
     pub hardware_offload: bool,
     #[serde(default)]

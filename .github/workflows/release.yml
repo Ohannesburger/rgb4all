@@ -89,6 +89,22 @@ jobs:
             "$zipHash  $zip"
           ) | Set-Content -Encoding utf8 SHA256SUMS.txt
 
+      - name: Optional Ed25519 Detached Signatures
+        shell: pwsh
+        env:
+          ED25519_KEY_B64: ${{ secrets.RELEASE_ED25519_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:ED25519_KEY_B64)) {
+            Write-Output "RELEASE_ED25519_KEY not configured; skipping Ed25519 .sig generation."
+            exit 0
+          }
+          $keyPath = Join-Path $env:RUNNER_TEMP "release_ed25519.pem"
+          [IO.File]::WriteAllBytes($keyPath, [Convert]::FromBase64String($env:ED25519_KEY_B64))
+          foreach ($f in (Get-ChildItem -File | Where-Object { $_.Name -like "rgb4all-*.msi" -or $_.Name -like "rgb4all-*.zip" -or $_.Name -eq "SHA256SUMS.txt" })) {
+            openssl pkeyutl -sign -inkey $keyPath -rawin -in $f.FullName -out "$($f.FullName).sig"
+          }
+          Remove-Item $keyPath -Force -ErrorAction SilentlyContinue
+
       - name: Attest Build Provenance
         if: startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -106,4 +122,5 @@ jobs:
             rgb4all-*-installer-x64.msi
             rgb4all-*-portable-windows-x86_64.zip
             SHA256SUMS.txt
+            *.sig
           generate_release_notes: true

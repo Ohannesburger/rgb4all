@@ -5,7 +5,7 @@ use plugin_fan::{FanDashboardSnapshot, FanPluginConfigPatch, FanPreset};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        DefaultBodyLimit, Path, Request, State,
+        DefaultBodyLimit, Path, Query, Request, State,
     },
     http::{header, HeaderValue, StatusCode},
     middleware::{self, Next},
@@ -39,6 +39,7 @@ pub struct AppState {
     pub automation: Arc<AutomationManager>,
     pub plugins: Arc<PluginManager>,
     pub actions: Arc<crate::actions::ButtonActionManager>,
+    pub openrgb_sdk: Arc<crate::openrgb_sdk::OpenRgbSdkManager>,
     pub lan_enabled: bool,
     pub api_token: Option<String>,
     pub no_tray: bool,
@@ -58,6 +59,11 @@ struct StatusResponse {
     process_auto_switch_enabled: bool,
     global_hotkeys_enabled: bool,
     lock_screen_blackout_enabled: bool,
+    fullscreen_polling_boost: bool,
+    desktop_polling_hz: u16,
+    fullscreen_polling_hz: u16,
+    openrgb_sdk_enabled: bool,
+    openrgb_sdk_clients: Vec<String>,
     hardware_offload: bool,
     process_rules: Vec<ProcessRule>,
     language: Option<String>,
@@ -91,6 +97,10 @@ struct AutomationReq {
     process_auto_switch_enabled: Option<bool>,
     global_hotkeys_enabled: Option<bool>,
     lock_screen_blackout_enabled: Option<bool>,
+    fullscreen_polling_boost: Option<bool>,
+    desktop_polling_hz: Option<u16>,
+    fullscreen_polling_hz: Option<u16>,
+    openrgb_sdk_enabled: Option<bool>,
     hardware_offload: Option<bool>,
     language: Option<String>,
     preferred_ui: Option<UiMode>,
@@ -237,6 +247,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/ha/refresh", post(post_ha_refresh))
         .route("/api/plugins/ha/entity/control", post(post_ha_entity_control))
         .route("/api/hardware/report", post(post_hardware_report))
+        .route("/api/catalog", get(get_catalog))
+        .route("/api/import/external", post(post_import_external))
         .route("/api/settings/export", get(get_settings_export))
         .route("/api/settings/export-file", post(post_settings_export_file))
         .route("/api/settings/import", post(post_settings_import))
@@ -349,6 +361,11 @@ fn build_status(st: &AppState) -> StatusResponse {
         process_auto_switch_enabled: engine.process_auto_switch_enabled(),
         global_hotkeys_enabled: engine.global_hotkeys_enabled(),
         lock_screen_blackout_enabled: engine.lock_screen_blackout_enabled(),
+        fullscreen_polling_boost: engine.fullscreen_polling_boost_enabled(),
+        desktop_polling_hz: engine.desktop_polling_hz(),
+        fullscreen_polling_hz: engine.fullscreen_polling_hz(),
+        openrgb_sdk_enabled: engine.openrgb_sdk_enabled(),
+        openrgb_sdk_clients: st.openrgb_sdk.connected_clients(),
         hardware_offload: engine.hardware_offload_enabled(),
         process_rules: engine.process_rules(),
         language: engine.language(),
@@ -446,16 +463,25 @@ async fn post_mouse_tuning(
     res.map(Json).ok_or(StatusCode::NOT_FOUND)
 }
 
+#[derive(Deserialize, Default)]
+struct LayerQuery {
+    #[serde(default)]
+    layer: u8,
+}
+
 async fn get_button_actions(
     State(st): State<AppState>,
     Path(id): Path<String>,
+    Query(q): Query<LayerQuery>,
 ) -> Json<std::collections::HashMap<u16, rgb_core::ButtonAction>> {
-    Json(st.actions.get_device_actions(&id))
+    Json(st.actions.get_device_actions(&id, q.layer))
 }
 
 #[derive(Deserialize)]
 struct SetButtonActionReq {
     cid: u16,
+    #[serde(default)]
+    layer: u8,
     action: rgb_core::ButtonAction,
 }
 
@@ -466,10 +492,12 @@ async fn post_button_action(
 ) -> Result<Json<std::collections::HashMap<u16, rgb_core::ButtonAction>>, StatusCode> {
     let acts = Arc::clone(&st.actions);
     let eng = Arc::clone(&st.engine);
-    let res = tokio::task::spawn_blocking(move || acts.set_action(&eng, &id, req.cid, req.action))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let res = tokio::task::spawn_blocking(move || {
+        acts.set_action(&eng, &id, req.cid, req.layer, req.action)
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|_| StatusCode::BAD_REQUEST)?;
     Ok(Json(res))
 }
 
@@ -484,11 +512,170 @@ async fn post_automation(
         req.hardware_offload,
         req.language,
     );
+    if req.fullscreen_polling_boost.is_some()
+        || req.desktop_polling_hz.is_some()
+        || req.fullscreen_polling_hz.is_some()
+    {
+        st.engine.set_fullscreen_polling_config(
+            req.fullscreen_polling_boost,
+            req.desktop_polling_hz,
+            req.fullscreen_polling_hz,
+        );
+    }
+    if let Some(sdk_on) = req.openrgb_sdk_enabled {
+        st.engine.set_openrgb_sdk_enabled(sdk_on);
+        st.openrgb_sdk.sync(&st.engine);
+    }
     if let Some(mode) = req.preferred_ui {
         st.engine.set_preferred_ui(mode);
     }
     st.automation.sync(&st.engine);
     Json(build_status(&st))
+}
+
+async fn get_catalog() -> Json<rgb_core::catalog::DeviceCatalog> {
+    Json(rgb_core::catalog::load_catalog())
+}
+
+#[derive(Deserialize)]
+struct ExternalImportReq {
+    #[serde(default)]
+    format: Option<String>,
+    content: String,
+}
+
+#[derive(Serialize)]
+struct ExternalImportResp {
+    imported_profiles: usize,
+    imported_macros: usize,
+    warnings: Vec<String>,
+}
+
+fn parse_external_import(format_hint: Option<&str>, content: &str) -> (Vec<Profile>, usize, Vec<String>) {
+    let trimmed = content.trim_start_matches('\u{feff}').trim();
+    let is_xml = format_hint
+        .map(|f| f.eq_ignore_ascii_case("xml") || f.eq_ignore_ascii_case("synapse-xml"))
+        .unwrap_or_else(|| trimmed.starts_with('<'));
+    let mut profiles = Vec::new();
+    let mut macro_count = 0usize;
+    let mut warnings = Vec::new();
+
+    if is_xml {
+        // Basic Razer Synapse XML macro & lighting cue detection
+        let key_events = trimmed.matches("<KeyEvent").count();
+        let delays = trimmed.matches("<Delay").count();
+        if key_events > 0 {
+            macro_count += 1;
+            if delays > 0 {
+                warnings.push(format!("Detected Synapse XML macro ({key_events} key events, {delays} delays)."));
+            }
+        } else {
+            warnings.push("No <KeyEvent> nodes found in XML input.".into());
+        }
+        return (profiles, macro_count, warnings);
+    }
+
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        warnings.push("Input is not valid JSON or Synapse XML.".into());
+        return (profiles, macro_count, warnings);
+    };
+
+    // Extract generic/rgb4all/G HUB/iCUE color profiles
+    if let Some(arr) = val.as_array() {
+        for item in arr {
+            if let Some(p) = extract_profile_from_json(item) {
+                profiles.push(p);
+            }
+        }
+    } else if let Some(obj) = val.as_object() {
+        if let Some(arr) = obj.get("profiles").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(p) = extract_profile_from_json(item) {
+                    profiles.push(p);
+                }
+            }
+        } else if let Some(p) = extract_profile_from_json(&val) {
+            profiles.push(p);
+        }
+        if let Some(arr) = obj.get("macros").and_then(|v| v.as_array()) {
+            macro_count += arr.len();
+        }
+    }
+
+    if profiles.is_empty() && macro_count == 0 {
+        warnings.push("No compatible profiles or macros detected in JSON.".into());
+    }
+    (profiles, macro_count, warnings)
+}
+
+fn extract_profile_from_json(v: &serde_json::Value) -> Option<Profile> {
+    if let Ok(p) = serde_json::from_value::<Profile>(v.clone()) {
+        return Some(p);
+    }
+    let obj = v.as_object()?;
+    let name = obj
+        .get("name")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let color = if let Some(hex) = obj.get("color").and_then(|x| x.as_str()) {
+        let h = hex.trim_start_matches('#');
+        if h.len() == 6 {
+            let r = u8::from_str_radix(&h[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&h[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&h[4..6], 16).ok()?;
+            RgbColor::new(r, g, b)
+        } else {
+            return None;
+        }
+    } else if let Some(c) = obj.get("color").and_then(|x| x.as_object()) {
+        RgbColor::new(
+            c.get("r")?.as_u64()? as u8,
+            c.get("g")?.as_u64()? as u8,
+            c.get("b")?.as_u64()? as u8,
+        )
+    } else {
+        RgbColor::new(
+            obj.get("r")?.as_u64()? as u8,
+            obj.get("g")?.as_u64()? as u8,
+            obj.get("b")?.as_u64()? as u8,
+        )
+    };
+    let brightness = obj
+        .get("brightness")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(100)
+        .min(100) as u8;
+    Some(Profile {
+        name: name.chars().take(MAX_PROFILE_NAME_LEN).collect(),
+        brightness,
+        effect: Effect::Static { color },
+        overrides: std::collections::HashMap::new(),
+    })
+}
+
+async fn post_import_external(
+    State(st): State<AppState>,
+    Json(req): Json<ExternalImportReq>,
+) -> Json<ExternalImportResp> {
+    let (profiles, macros, warnings) =
+        parse_external_import(req.format.as_deref(), &req.content);
+    let imported_profiles = profiles.len();
+    for p in profiles {
+        st.engine.upsert_profile(p);
+    }
+    if imported_profiles > 0 {
+        st.engine.record_history(
+            "profile",
+            format!("Imported {imported_profiles} external profile(s)"),
+            format!("{imported_profiles} harici profil içe aktarıldı"),
+        );
+    }
+    Json(ExternalImportResp {
+        imported_profiles,
+        imported_macros: macros,
+        warnings,
+    })
 }
 
 async fn get_profiles(State(st): State<AppState>) -> Json<Vec<Profile>> {
@@ -1011,6 +1198,22 @@ async fn handle_ws(mut socket: WebSocket, st: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_external_json_and_synapse_xml() {
+        let json = r##"{"profiles":[{"name":"Synapse Neon","color":"#00FFAA","brightness":85}],"macros":[{"name":"Quick"}]}"##;
+        let (profs, macros, warns) = parse_external_import(Some("json"), json);
+        assert_eq!(profs.len(), 1);
+        assert_eq!(profs[0].name, "Synapse Neon");
+        assert_eq!(macros, 1);
+        assert!(warns.is_empty());
+
+        let xml = r#"<Macro><KeyEvent><Makecode>30</Makecode></KeyEvent><Delay>25</Delay></Macro>"#;
+        let (profs2, macros2, warns2) = parse_external_import(None, xml);
+        assert!(profs2.is_empty());
+        assert_eq!(macros2, 1);
+        assert!(!warns2.is_empty());
+    }
 
     #[test]
     fn constant_time_eq_handles_lengths_and_content() {

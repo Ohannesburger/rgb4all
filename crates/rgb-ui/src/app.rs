@@ -194,17 +194,25 @@ pub struct RgbUiApp {
     mouse_ss_thresh_draft: HashMap<String, u8>,
     mouse_tuning_requested: std::collections::HashSet<String>,
     button_actions: HashMap<String, HashMap<u16, rgb_core::ButtonAction>>,
+    button_actions_gshift: HashMap<String, HashMap<u16, rgb_core::ButtonAction>>,
+    button_layer_active: HashMap<String, u8>,
     shortcut_modal_target: Option<(String, u16)>,
+    shortcut_modal_layer: u8,
     shortcut_ctrl: bool,
     shortcut_alt: bool,
     shortcut_shift: bool,
     shortcut_win: bool,
     shortcut_vk: u16,
     macro_modal_target: Option<(String, u16)>,
+    macro_modal_layer: u8,
     macro_name_buf: String,
     macro_recording: bool,
     macro_last_ts: Option<Instant>,
     macro_steps_buf: Vec<rgb_core::MacroStep>,
+    show_external_import_modal: bool,
+    external_import_format: String,
+    external_import_buf: String,
+    external_import_msg: Option<String>,
     pub(crate) ha_snap: Option<crate::api::HaDashboardSnapshot>,
     pub(crate) ha_url_input: String,
     pub(crate) ha_token_input: String,
@@ -341,17 +349,25 @@ impl RgbUiApp {
             mouse_ss_thresh_draft: HashMap::new(),
             mouse_tuning_requested: std::collections::HashSet::new(),
             button_actions: HashMap::new(),
+            button_actions_gshift: HashMap::new(),
+            button_layer_active: HashMap::new(),
             shortcut_modal_target: None,
+            shortcut_modal_layer: 0,
             shortcut_ctrl: true,
             shortcut_alt: false,
             shortcut_shift: false,
             shortcut_win: false,
             shortcut_vk: b'C' as u16,
             macro_modal_target: None,
+            macro_modal_layer: 0,
             macro_name_buf: "My Macro".into(),
             macro_recording: false,
             macro_last_ts: None,
             macro_steps_buf: Vec::new(),
+            show_external_import_modal: false,
+            external_import_format: "json".into(),
+            external_import_buf: String::new(),
+            external_import_msg: None,
             ha_snap: None,
             ha_url_input: "http://192.168.31.17:8123".to_string(),
             ha_token_input: String::new(),
@@ -520,8 +536,19 @@ impl RgbUiApp {
                     }
                     self.mouse_tuning.insert(device_id, info);
                 }
-                ApiEvent::ButtonActions { device_id, actions } => {
-                    self.button_actions.insert(device_id, actions);
+                ApiEvent::ButtonActions {
+                    device_id,
+                    layer,
+                    actions,
+                } => {
+                    if layer == 1 {
+                        self.button_actions_gshift.insert(device_id, actions);
+                    } else {
+                        self.button_actions.insert(device_id, actions);
+                    }
+                }
+                ApiEvent::ExternalImportResult { message, .. } => {
+                    self.external_import_msg = Some(message);
                 }
                 ApiEvent::HaSnapshot(snap) => {
                     self.ha_url_input = snap.config.ha_url.clone();
@@ -800,6 +827,22 @@ impl RgbUiApp {
                         .color(TEXT_MUTED),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .small_button(if lang == Lang::Tr {
+                            "Dışa İçe Aktar"
+                        } else {
+                            "Import External"
+                        })
+                        .on_hover_text(if lang == Lang::Tr {
+                            "Razer Synapse (XML), Logitech G HUB veya Corsair iCUE profil/makro içe aktar"
+                        } else {
+                            "Import profiles/macros from Razer Synapse (XML), Logitech G HUB, or Corsair iCUE"
+                        })
+                        .clicked()
+                    {
+                        self.external_import_msg = None;
+                        self.show_external_import_modal = true;
+                    }
                     if ui.small_button(tr(lang, "btn_import")).clicked() {
                         self.json_modal_buf = self
                             .status
@@ -1462,6 +1505,134 @@ impl RgbUiApp {
                         ..Default::default()
                     }));
             }
+
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(4.0);
+
+            let mut fs_boost = self
+                .status
+                .as_ref()
+                .map(|s| s.fullscreen_polling_boost)
+                .unwrap_or(false);
+            let desktop_hz = self
+                .status
+                .as_ref()
+                .map(|s| s.desktop_polling_hz)
+                .unwrap_or(250);
+            let fs_hz = self
+                .status
+                .as_ref()
+                .map(|s| s.fullscreen_polling_hz)
+                .unwrap_or(1000);
+            let mut openrgb_on = self
+                .status
+                .as_ref()
+                .map(|s| s.openrgb_sdk_enabled)
+                .unwrap_or(true);
+            let openrgb_clients = self
+                .status
+                .as_ref()
+                .map(|s| s.openrgb_sdk_clients.len())
+                .unwrap_or(0);
+
+            if draw_auto_row(
+                ui,
+                &mut fs_boost,
+                if lang == Lang::Tr {
+                    "Tam Ekranda Otomatik Polling Boost"
+                } else {
+                    "Fullscreen Auto Polling Boost"
+                },
+                if lang == Lang::Tr {
+                    "Masaüstünde düşük Hz ile pil tasarrufu, tam ekran oyun açılınca yüksek Hz'e otomatik geçer"
+                } else {
+                    "Saves wireless battery on desktop and boosts mouse polling rate in fullscreen apps/games"
+                },
+                lang,
+                online,
+            ) {
+                self.worker
+                    .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                        fullscreen_polling_boost: Some(fs_boost),
+                        ..Default::default()
+                    }));
+            }
+            if fs_boost {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    ui.label(
+                        RichText::new(if lang == Lang::Tr { "Masaüstü:" } else { "Desktop:" })
+                            .size(11.0)
+                            .color(TEXT_MUTED),
+                    );
+                    for hz in [125u16, 250, 500] {
+                        if pill_button(ui, &format!("{hz} Hz"), desktop_hz == hz, None).clicked() {
+                            self.worker
+                                .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                                    desktop_polling_hz: Some(hz),
+                                    ..Default::default()
+                                }));
+                        }
+                    }
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(if lang == Lang::Tr { "Tam Ekran:" } else { "Fullscreen:" })
+                            .size(11.0)
+                            .color(TEXT_MUTED),
+                    );
+                    for hz in [500u16, 1000] {
+                        if pill_button(ui, &format!("{hz} Hz"), fs_hz == hz, None).clicked() {
+                            self.worker
+                                .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                                    fullscreen_polling_hz: Some(hz),
+                                    ..Default::default()
+                                }));
+                        }
+                    }
+                });
+            }
+
+            if draw_auto_row(
+                ui,
+                &mut openrgb_on,
+                if lang == Lang::Tr {
+                    "OpenRGB SDK Sunucusu (127.0.0.1:6742)"
+                } else {
+                    "OpenRGB SDK Server (127.0.0.1:6742)"
+                },
+                if lang == Lang::Tr {
+                    "Artemis, Aurora, Wallpaper Engine ve oyun RGB entegrasyonlarının cihazları sürmesine izin verir"
+                } else {
+                    "Allows Artemis, Aurora, Wallpaper Engine, and games to drive rgb4all devices via OpenRGB protocol"
+                },
+                lang,
+                online,
+            ) {
+                self.worker
+                    .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                        openrgb_sdk_enabled: Some(openrgb_on),
+                        ..Default::default()
+                    }));
+            }
+            ui.horizontal(|ui| {
+                let badge = if openrgb_on {
+                    if lang == Lang::Tr {
+                        format!("Bağlı istemci: {openrgb_clients}")
+                    } else {
+                        format!("Connected clients: {openrgb_clients}")
+                    }
+                } else if lang == Lang::Tr {
+                    "Devre dışı".into()
+                } else {
+                    "Disabled".into()
+                };
+                ui.label(
+                    RichText::new(badge)
+                        .size(11.0)
+                        .color(if openrgb_on { EMERALD_SOFT } else { TEXT_MUTED }),
+                );
+            });
         });
     }
 
@@ -1919,7 +2090,14 @@ impl RgbUiApp {
             {
                 if self.mouse_tuning_requested.insert(id.clone()) {
                     self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
-                    self.worker.send(ApiCommand::FetchButtonActions(id.clone()));
+                    self.worker.send(ApiCommand::FetchButtonActions {
+                        device_id: id.clone(),
+                        layer: 0,
+                    });
+                    self.worker.send(ApiCommand::FetchButtonActions {
+                        device_id: id.clone(),
+                        layer: 1,
+                    });
                 }
                 if let Some(mt) = self.mouse_tuning.get(&id).cloned() {
                     let is_tr = matches!(lang, Lang::Tr);
@@ -2171,11 +2349,18 @@ impl RgbUiApp {
                             });
                         }
                         if !info.programmable_buttons.is_empty() {
-                            let dev_actions = self
-                                .button_actions
-                                .get(&id)
-                                .cloned()
-                                .unwrap_or_default();
+                            let active_layer = *self.button_layer_active.get(&id).unwrap_or(&0);
+                            let dev_actions = if active_layer == 1 {
+                                self.button_actions_gshift
+                                    .get(&id)
+                                    .cloned()
+                                    .unwrap_or_default()
+                            } else {
+                                self.button_actions
+                                    .get(&id)
+                                    .cloned()
+                                    .unwrap_or_default()
+                            };
                             ui.collapsing(
                                 RichText::new(if is_tr {
                                     format!("Programlanabilir Tuşlar ({})", info.programmable_buttons.len())
@@ -2185,14 +2370,49 @@ impl RgbUiApp {
                                 .size(10.5)
                                 .color(CYAN_SOFT),
                                 |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                        if pill_button(
+                                            ui,
+                                            "Normal",
+                                            active_layer == 0,
+                                            None,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.button_layer_active.insert(id.clone(), 0);
+                                            self.worker.send(ApiCommand::FetchButtonActions {
+                                                device_id: id.clone(),
+                                                layer: 0,
+                                            });
+                                        }
+                                        if pill_button(
+                                            ui,
+                                            if is_tr { "G-Shift Katmanı" } else { "G-Shift Layer" },
+                                            active_layer == 1,
+                                            None,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.button_layer_active.insert(id.clone(), 1);
+                                            self.worker.send(ApiCommand::FetchButtonActions {
+                                                device_id: id.clone(),
+                                                layer: 1,
+                                            });
+                                        }
+                                    });
                                     let mut pending_action: Option<(u16, rgb_core::ButtonAction)> = None;
                                     for b in info.programmable_buttons.iter().take(12) {
                                         let cur_act = dev_actions
                                             .get(&b.cid)
                                             .cloned()
                                             .unwrap_or({
-                                                if let Some(rm) = b.remapped_to_cid {
-                                                    rgb_core::ButtonAction::HardwareRemap { target_cid: rm }
+                                                if active_layer == 0 {
+                                                    if let Some(rm) = b.remapped_to_cid {
+                                                        rgb_core::ButtonAction::HardwareRemap { target_cid: rm }
+                                                    } else {
+                                                        rgb_core::ButtonAction::Default
+                                                    }
                                                 } else {
                                                     rgb_core::ButtonAction::Default
                                                 }
@@ -2207,7 +2427,7 @@ impl RgbUiApp {
                                                     .color(TEXT_PRIMARY),
                                             )
                                             .on_hover_text(format!("CID 0x{:04X}", b.cid));
-                                            ComboBox::from_id_salt(("btn_act", &id, b.cid))
+                                            ComboBox::from_id_salt(("btn_act", &id, b.cid, active_layer))
                                                 .width(165.0)
                                                 .selected_text(action_summary(&cur_act, is_tr))
                                                 .show_ui(ui, |ui| {
@@ -2220,6 +2440,20 @@ impl RgbUiApp {
                                                     {
                                                         pending_action = Some((b.cid, rgb_core::ButtonAction::Default));
                                                     }
+                                                    if active_layer == 0
+                                                        && ui
+                                                            .selectable_label(
+                                                                matches!(cur_act, rgb_core::ButtonAction::GShiftHold),
+                                                                if is_tr {
+                                                                    "G-Shift (Basılı Tut -> Katman 2)"
+                                                                } else {
+                                                                    "G-Shift (Hold for Layer 2)"
+                                                                },
+                                                            )
+                                                            .clicked()
+                                                    {
+                                                        pending_action = Some((b.cid, rgb_core::ButtonAction::GShiftHold));
+                                                    }
                                                     ui.separator();
                                                     for &(pid, en, tr_lbl) in PRESET_BUTTON_ACTIONS {
                                                         let lbl = if is_tr { tr_lbl } else { en };
@@ -2231,15 +2465,17 @@ impl RgbUiApp {
                                                             ));
                                                         }
                                                     }
-                                                    ui.separator();
-                                                    for &(tcid, en, tr_lbl) in HW_REMAP_TARGETS {
-                                                        let lbl = if is_tr { tr_lbl } else { en };
-                                                        let sel = matches!(cur_act, rgb_core::ButtonAction::HardwareRemap { target_cid } if target_cid == tcid);
-                                                        if ui.selectable_label(sel, lbl).clicked() {
-                                                            pending_action = Some((
-                                                                b.cid,
-                                                                rgb_core::ButtonAction::HardwareRemap { target_cid: tcid },
-                                                            ));
+                                                    if active_layer == 0 {
+                                                        ui.separator();
+                                                        for &(tcid, en, tr_lbl) in HW_REMAP_TARGETS {
+                                                            let lbl = if is_tr { tr_lbl } else { en };
+                                                            let sel = matches!(cur_act, rgb_core::ButtonAction::HardwareRemap { target_cid } if target_cid == tcid);
+                                                            if ui.selectable_label(sel, lbl).clicked() {
+                                                                pending_action = Some((
+                                                                    b.cid,
+                                                                    rgb_core::ButtonAction::HardwareRemap { target_cid: tcid },
+                                                                ));
+                                                            }
                                                         }
                                                     }
                                                     ui.separator();
@@ -2251,6 +2487,7 @@ impl RgbUiApp {
                                                         .clicked()
                                                     {
                                                         self.shortcut_modal_target = Some((id.clone(), b.cid));
+                                                        self.shortcut_modal_layer = active_layer;
                                                     }
                                                     if ui
                                                         .selectable_label(
@@ -2260,6 +2497,7 @@ impl RgbUiApp {
                                                         .clicked()
                                                     {
                                                         self.macro_modal_target = Some((id.clone(), b.cid));
+                                                        self.macro_modal_layer = active_layer;
                                                         self.macro_steps_buf.clear();
                                                         self.macro_recording = false;
                                                         self.macro_last_ts = None;
@@ -2278,6 +2516,7 @@ impl RgbUiApp {
                                         self.worker.send(ApiCommand::SetButtonAction {
                                             device_id: id.clone(),
                                             cid,
+                                            layer: active_layer,
                                             action,
                                         });
                                     }
@@ -4279,6 +4518,7 @@ impl RgbUiApp {
                         self.worker.send(ApiCommand::SetButtonAction {
                             device_id: dev_id,
                             cid,
+                            layer: self.shortcut_modal_layer,
                             action: rgb_core::ButtonAction::Shortcut {
                                 ctrl: self.shortcut_ctrl,
                                 alt: self.shortcut_alt,
@@ -4400,6 +4640,7 @@ impl RgbUiApp {
                         self.worker.send(ApiCommand::SetButtonAction {
                             device_id: dev_id,
                             cid,
+                            layer: self.macro_modal_layer,
                             action: rgb_core::ButtonAction::Macro {
                                 name: self.macro_name_buf.trim().to_string(),
                                 steps: self.macro_steps_buf.clone(),
@@ -4410,6 +4651,60 @@ impl RgbUiApp {
                     if ui.button(tr(self.lang, "btn_cancel")).clicked() {
                         self.macro_recording = false;
                         self.macro_modal_target = None;
+                    }
+                });
+            });
+        }
+
+        if self.show_external_import_modal {
+            let is_tr = matches!(self.lang, Lang::Tr);
+            egui::Window::new(if is_tr {
+                "Harici Profil / Makro İçe Aktar"
+            } else {
+                "Import External (Synapse / G HUB / iCUE)"
+            })
+            .collapsible(false)
+            .resizable(true)
+            .default_size(Vec2::new(480.0, 320.0))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Format:");
+                    if pill_button(ui, "JSON", self.external_import_format == "json", None).clicked() {
+                        self.external_import_format = "json".into();
+                    }
+                    if pill_button(ui, "Synapse XML", self.external_import_format == "xml", None).clicked() {
+                        self.external_import_format = "xml".into();
+                    }
+                });
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.external_import_buf)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(8)
+                            .hint_text(r##"{"profiles":[{"name":"Neon","color":"#00FFAA","brightness":90}]}"##),
+                    );
+                });
+                if let Some(msg) = &self.external_import_msg {
+                    ui.label(RichText::new(msg).size(11.0).color(EMERALD_SOFT));
+                }
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        if is_tr { "İçe Aktar" } else { "Import" },
+                        BtnStyle::PrimaryGradient,
+                        !self.external_import_buf.trim().is_empty(),
+                    )
+                    .clicked()
+                    {
+                        self.worker.send(ApiCommand::ImportExternal {
+                            format: self.external_import_format.clone(),
+                            content: self.external_import_buf.clone(),
+                        });
+                    }
+                    if ui.button(tr(self.lang, "btn_close")).clicked() {
+                        self.show_external_import_modal = false;
                     }
                 });
             });
@@ -5222,6 +5517,22 @@ fn history_kind_colors(kind: &str) -> (Color32, Color32) {
     }
 }
 
+fn pill_button(ui: &mut Ui, label: &str, active: bool, _icon: Option<VectorIcon>) -> egui::Response {
+    let btn = egui::Button::new(
+        RichText::new(label)
+            .size(10.5)
+            .strong()
+            .color(if active {
+                Color32::from_rgb(5, 17, 29)
+            } else {
+                TEXT_MUTED
+            }),
+    )
+    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+    .corner_radius(CornerRadius::same(255));
+    ui.add(btn)
+}
+
 fn brand_sort_key(b: DeviceBrand) -> u8 {
     match b {
         DeviceBrand::Logitech => 0,
@@ -5233,6 +5544,7 @@ fn brand_sort_key(b: DeviceBrand) -> u8 {
         DeviceBrand::Razer => 6,
         DeviceBrand::SteelSeries => 7,
         DeviceBrand::Sony => 8,
+        DeviceBrand::QmkVia => 9,
     }
 }
 
@@ -5247,6 +5559,7 @@ fn brand_from_sort_key(k: u8) -> Option<DeviceBrand> {
         6 => Some(DeviceBrand::Razer),
         7 => Some(DeviceBrand::SteelSeries),
         8 => Some(DeviceBrand::Sony),
+        9 => Some(DeviceBrand::QmkVia),
         _ => None,
     }
 }
@@ -5367,6 +5680,9 @@ fn action_summary(act: &rgb_core::ButtonAction, is_tr: bool) -> String {
             let key = SHORTCUT_KEYS.iter().find(|(k, _)| *k == *vk).map(|(_, n)| *n).unwrap_or("Key");
             parts.push(key.to_string());
             parts.join("+")
+        }
+        rgb_core::ButtonAction::GShiftHold => {
+            if is_tr { "G-Shift (Katman 2)".into() } else { "G-Shift (Layer 2)".into() }
         }
         rgb_core::ButtonAction::Macro { name, steps } => {
             let label = if name.is_empty() { "Macro" } else { name.as_str() };

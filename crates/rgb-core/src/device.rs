@@ -55,6 +55,13 @@ pub trait RgbDevice: Send + Sync {
     fn poll_diverted_cids(&mut self) -> Vec<u16> {
         Vec::new()
     }
+    /// Non-blocking poll for diverted button press/release edge events (`(cid, pressed)`).
+    fn poll_diverted_state(&mut self) -> Vec<(u16, bool)> {
+        self.poll_diverted_cids()
+            .into_iter()
+            .map(|c| (c, true))
+            .collect()
+    }
 }
 
 pub type BoxedDevice = Box<dyn RgbDevice>;

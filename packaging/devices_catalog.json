@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "devices": [
+    { "vendor": "Logitech", "name": "G903 LIGHTSPEED", "vid": "0x046D", "pid": "0xC539", "kind": "mouse", "zones": 2, "protocol": "HID++ 2.0 (0x8071/0x2201/0x1B04)", "verified": true },
+    { "vendor": "Logitech", "name": "G915 TKL Wireless", "vid": "0x046D", "pid": "0xC545", "kind": "keyboard", "zones": 2, "protocol": "HID++ 2.0 (0x8071/0x1B04)", "verified": true },
+    { "vendor": "Logitech", "name": "MX Master 3S", "vid": "0x046D", "pid": "0xC548", "kind": "mouse", "zones": 0, "protocol": "HID++ 2.0 Bolt (0x2201/0x2111/0x2121/0x1815/0x1B04)", "verified": true },
+    { "vendor": "Logitech", "name": "G502 HERO / LIGHTSPEED", "vid": "0x046D", "pid": "0xC08B", "kind": "mouse", "zones": 2, "protocol": "HID++ 2.0", "verified": false },
+    { "vendor": "Logitech", "name": "G Pro X Wireless Headset", "vid": "0x046D", "pid": "0x0ABA", "kind": "headset", "zones": 0, "protocol": "HID Battery", "verified": true },
+    { "vendor": "Razer", "name": "Razer Cobra", "vid": "0x1532", "pid": "0x00A3", "kind": "mouse", "zones": 2, "protocol": "Razer HID 90-byte", "verified": true },
+    { "vendor": "Razer", "name": "DeathAdder V2/V3", "vid": "0x1532", "pid": "0x0084", "kind": "mouse", "zones": 2, "protocol": "Razer HID 90-byte", "verified": false },
+    { "vendor": "Razer", "name": "BlackWidow V3", "vid": "0x1532", "pid": "0x024E", "kind": "keyboard", "zones": 1, "protocol": "Razer HID 90-byte", "verified": false },
+    { "vendor": "Corsair", "name": "Vengeance RGB DDR4/DDR5", "vid": "SMBus", "pid": "0x58..0x5F", "kind": "ram", "zones": 1, "protocol": "PawnIO SMBus", "verified": true },
+    { "vendor": "Corsair", "name": "K70 RGB Series", "vid": "0x1B1C", "pid": "0x1B49", "kind": "keyboard", "zones": 1, "protocol": "Corsair HID", "verified": false },
+    { "vendor": "NZXT", "name": "Kraken Z/X/Elite AIO", "vid": "0x1E71", "pid": "0x3008", "kind": "aio", "zones": 1, "protocol": "NZXT HID + Pump/Fan", "verified": true },
+    { "vendor": "SteelSeries", "name": "Apex Pro / 3 / 5 / 7", "vid": "0x1038", "pid": "0x1610", "kind": "keyboard", "zones": 1, "protocol": "SteelSeries HID", "verified": false },
+    { "vendor": "QMK/VIA", "name": "VIA-Compatible Mechanical Keyboard", "vid": "Any", "pid": "Any", "kind": "keyboard", "zones": 1, "protocol": "Raw HID 0xFF60/0x0061", "verified": false }
+  ]
+}

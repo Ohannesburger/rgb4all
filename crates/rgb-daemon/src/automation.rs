@@ -144,7 +144,8 @@ impl AutomationManager {
     }
 
     pub fn sync(&self, engine: &Arc<RgbEngine>) {
-        let want_watcher = engine.process_auto_switch_enabled();
+        let want_watcher =
+            engine.process_auto_switch_enabled() || engine.fullscreen_polling_boost_enabled();
         let want_hotkeys = engine.global_hotkeys_enabled();
         let want_lock = engine.lock_screen_blackout_enabled();
 
@@ -220,10 +221,12 @@ fn run_process_watcher(
 
     let mut active_match: Option<(String, String)> = None;
     let mut previous_profile: Option<String> = None;
+    let mut was_fullscreen: Option<bool> = None;
 
     while !stop.load(Ordering::SeqCst) {
-        let rules = engine.process_rules();
-        if !rules.is_empty() {
+        if engine.process_auto_switch_enabled() {
+            let rules = engine.process_rules();
+            if !rules.is_empty() {
             let procs = list_process_names_lower();
             let hit = rules.iter().find(|r| {
                 let target = r.process.to_lowercase();
@@ -257,6 +260,32 @@ fn run_process_watcher(
                 }
                 _ => {}
             }
+            }
+        }
+
+        if engine.fullscreen_polling_boost_enabled() {
+            let is_fs = rgb_core::win_os::is_foreground_fullscreen();
+            if was_fullscreen != Some(is_fs) {
+                was_fullscreen = Some(is_fs);
+                let target_hz = if is_fs {
+                    engine.fullscreen_polling_hz()
+                } else {
+                    engine.desktop_polling_hz()
+                };
+                let eng_poll = Arc::clone(&engine);
+                let n = eng_poll.apply_polling_rate_to_all(target_hz);
+                if n > 0 {
+                    engine.record_history(
+                        "automation",
+                        format!("Polling rate -> {target_hz} Hz ({} device(s))", n),
+                        format!("Polling hızı -> {target_hz} Hz ({n} cihaz)"),
+                    );
+                }
+            }
+        } else if was_fullscreen == Some(true) {
+            was_fullscreen = Some(false);
+            let desktop_hz = engine.desktop_polling_hz();
+            let _ = engine.apply_polling_rate_to_all(desktop_hz);
         }
 
         let (lk, cv) = &*wake;

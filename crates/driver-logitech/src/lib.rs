@@ -733,11 +733,14 @@ impl RgbDevice for LogitechDevice {
         }
 
         // Easy-Switch Multi-Host Info (0x1815 / 0x1814)
+        // 0x1815 fn 0x00 (getFeatureInfo): resp[4]=capMask, resp[5]=descriptorSize, resp[6]=numHosts, resp[7]=currentHost
         if let Ok(Some(h_idx)) = self.query_feature_index(FEAT_HOSTS_INFO, 300) {
             if let Ok(resp) = self.hidpp_tx_timeout(h_idx, 0x00, &[], 300) {
-                info.host_count = resp[5].min(6);
-                info.current_host = Some(resp[6]);
-                any = true;
+                if resp.len() >= 8 {
+                    info.host_count = resp[6].min(6);
+                    info.current_host = Some(resp[7]);
+                    any = true;
+                }
             }
         } else if let Ok(Some(ch_idx)) = self.query_feature_index(FEAT_CHANGE_HOST, 300) {
             if let Ok(resp) = self.hidpp_tx_timeout(ch_idx, 0x00, &[], 300) {
@@ -879,10 +882,17 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn poll_diverted_cids(&mut self) -> Vec<u16> {
+        self.poll_diverted_state()
+            .into_iter()
+            .filter_map(|(cid, pressed)| if pressed { Some(cid) } else { None })
+            .collect()
+    }
+
+    fn poll_diverted_state(&mut self) -> Vec<(u16, bool)> {
         let Some(rc_idx) = self.feat_1b04_idx else {
             return Vec::new();
         };
-        let mut newly_pressed = Vec::new();
+        let mut events = Vec::new();
         let mut buf = [0u8; HIDPP_LONG_LEN];
         for _ in 0..8 {
             match self.hid.read_report_timeout(&mut buf, 0) {
@@ -895,8 +905,15 @@ impl RgbDevice for LogitechDevice {
                                 break;
                             }
                             cur.push(cid);
+                        }
+                        for &cid in &cur {
                             if !self.prev_diverted_cids.contains(&cid) {
-                                newly_pressed.push(cid);
+                                events.push((cid, true));
+                            }
+                        }
+                        for &cid in &self.prev_diverted_cids {
+                            if !cur.contains(&cid) {
+                                events.push((cid, false));
                             }
                         }
                         self.prev_diverted_cids = cur;
@@ -905,7 +922,7 @@ impl RgbDevice for LogitechDevice {
                 _ => break,
             }
         }
-        newly_pressed
+        events
     }
 }
 
