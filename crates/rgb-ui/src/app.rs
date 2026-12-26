@@ -167,6 +167,10 @@ pub struct RgbUiApp {
     pub(crate) fan_snap: Option<FanDashboardSnapshot>,
     pub(crate) show_fan_import_modal: bool,
     pub(crate) fan_import_buf: String,
+    pub(crate) fan_import_status: Option<(bool, String)>,
+    pub(crate) fan_import_pending: bool,
+    pub(crate) fan_dragging_point: Option<(usize, usize)>,
+    pub(crate) fan_graph_dirty_pending: bool,
 }
 
 impl RgbUiApp {
@@ -261,6 +265,10 @@ impl RgbUiApp {
             fan_snap: None,
             show_fan_import_modal: false,
             fan_import_buf: String::new(),
+            fan_import_status: None,
+            fan_import_pending: false,
+            fan_dragging_point: None,
+            fan_graph_dirty_pending: false,
         }
     }
 
@@ -386,7 +394,22 @@ impl RgbUiApp {
                     self.battery_snap = Some(snap);
                 }
                 ApiEvent::FanSnapshot(snap) => {
-                    self.fan_snap = Some(snap);
+                    if self.fan_import_pending {
+                        self.fan_import_pending = false;
+                        self.show_fan_import_modal = false;
+                        self.fan_import_status = None;
+                    }
+                    if self.fan_dragging_point.is_none() && !self.fan_graph_dirty_pending {
+                        self.fan_snap = Some(snap);
+                    }
+                }
+                ApiEvent::FanImportError(err) => {
+                    self.fan_import_pending = false;
+                    self.fan_import_status = Some((false, err));
+                }
+                ApiEvent::FanJsonFileLoaded { path, content } => {
+                    self.fan_import_buf = content;
+                    self.fan_import_status = Some((true, format!("Loaded: {}", path.display())));
                 }
             }
         }

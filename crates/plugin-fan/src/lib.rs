@@ -3,11 +3,20 @@ pub mod fancontrol_import;
 pub mod nvapi;
 pub mod nzxt;
 pub mod pawnio;
+pub mod presets;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FanPreset {
+    ExtraSilent,
+    Silent,
+    Medium,
+    High,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MixFunction {
@@ -178,6 +187,8 @@ pub struct FanPluginConfig {
     #[serde(default)]
     pub show_hidden: bool,
     #[serde(default)]
+    pub active_preset: Option<FanPreset>,
+    #[serde(default)]
     pub controls: Vec<FanControlCardConfig>,
     #[serde(default)]
     pub custom_sensors: Vec<CustomSensorConfig>,
@@ -212,6 +223,7 @@ impl Default for FanPluginConfig {
             enable_nzxt: true,
             enable_pawnio: true,
             show_hidden: false,
+            active_preset: None,
             controls: Vec::new(),
             custom_sensors: Vec::new(),
             curves: Vec::new(),
@@ -234,6 +246,7 @@ pub struct FanPluginConfigPatch {
     pub enable_nzxt: Option<bool>,
     pub enable_pawnio: Option<bool>,
     pub show_hidden: Option<bool>,
+    pub active_preset: Option<Option<FanPreset>>,
     pub controls: Option<Vec<FanControlCardConfig>>,
     pub custom_sensors: Option<Vec<CustomSensorConfig>>,
     pub curves: Option<Vec<FanCurveConfig>>,
@@ -276,6 +289,9 @@ impl FanPluginConfigPatch {
         }
         if let Some(v) = self.show_hidden {
             cfg.show_hidden = v;
+        }
+        if let Some(v) = self.active_preset {
+            cfg.active_preset = v;
         }
         if let Some(v) = self.controls {
             cfg.controls = v;

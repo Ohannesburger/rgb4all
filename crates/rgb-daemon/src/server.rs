@@ -1,7 +1,7 @@
 use crate::automation::{detect_vendor_conflicts, AutomationManager};
 use crate::plugins::{PluginManager, PluginsSummary};
 use plugin_battery::{BatteryDashboardSnapshot, BatteryPluginConfigPatch};
-use plugin_fan::{FanDashboardSnapshot, FanPluginConfigPatch};
+use plugin_fan::{FanDashboardSnapshot, FanPluginConfigPatch, FanPreset};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -223,6 +223,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/fan/uninstall", post(post_fan_uninstall))
         .route("/api/plugins/fan/config", post(post_fan_config))
         .route("/api/plugins/fan/import-fancontrol", post(post_fan_import))
+        .route("/api/plugins/fan/preset", post(post_fan_preset))
         .route("/api/plugins/fan/export", get(get_fan_export))
         .route("/api/plugins/fan/reset-auto", post(post_fan_reset_auto))
         .route("/ws", get(ws_handler))
@@ -667,6 +668,18 @@ async fn get_fan_export(State(st): State<AppState>) -> impl IntoResponse {
         ],
         payload,
     )
+}
+
+#[derive(Deserialize)]
+struct FanPresetReq {
+    preset: FanPreset,
+}
+
+async fn post_fan_preset(
+    State(st): State<AppState>,
+    Json(req): Json<FanPresetReq>,
+) -> Json<FanDashboardSnapshot> {
+    Json(st.plugins.apply_fan_preset(req.preset))
 }
 
 async fn post_fan_reset_auto(State(st): State<AppState>) -> Json<FanDashboardSnapshot> {

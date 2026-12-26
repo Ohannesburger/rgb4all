@@ -217,7 +217,7 @@ impl FanEvaluator {
             let mut overridden_external = false;
             let mut target_pct = paired_fan.and_then(|f| f.duty_pct).unwrap_or(0.0);
 
-            if cfg.active_control && enabled && !suspended {
+            if cfg.active_control && enabled && !suspended && (manual_control || selected_curve.is_some()) {
                 let raw_target: Option<f32> = if manual_control {
                     Some(manual_pct.clamp(0.0, 100.0))
                 } else if let Some(ref cname) = selected_curve {
@@ -259,8 +259,12 @@ impl FanEvaluator {
                         }
 
                         // Step Up / Step Down ramping
-                        if st.current_pct == 0.0 && desired > 0.0 && st.missing_sensor_sec == 0.0 && !st.spinning {
-                            st.current_pct = desired;
+                        if st.current_pct == 0.0 && desired > 0.0 && !st.spinning {
+                            if let Some(meas) = paired_fan.and_then(|f| f.duty_pct) {
+                                st.current_pct = meas;
+                            } else {
+                                st.current_pct = desired;
+                            }
                         } else if desired > st.current_pct {
                             let max_delta = step_up.max(0.5) * dt;
                             st.current_pct = (st.current_pct + max_delta).min(desired);
@@ -288,6 +292,8 @@ impl FanEvaluator {
                         });
                     }
                 }
+            } else {
+                st.missing_sensor_sec = 0.0;
             }
 
             control_cards.push(ControlCardSnap {
@@ -488,7 +494,14 @@ fn resolve_temp(temps: &HashMap<String, f32>, query_id: &str) -> Option<f32> {
 }
 
 fn find_fan_sensor<'a>(fans: &'a [FanSensorSnap], query_id: &str) -> Option<&'a FanSensorSnap> {
-    fans.iter().find(|f| match_sensor_id(&f.id, query_id))
+    if let Some(f) = fans.iter().find(|f| match_sensor_id(&f.id, query_id)) {
+        return Some(f);
+    }
+    let alt = query_id.replace("/control/", "/fan/");
+    if alt != query_id {
+        return fans.iter().find(|f| match_sensor_id(&f.id, &alt));
+    }
+    None
 }
 
 #[cfg(test)]
@@ -546,5 +559,50 @@ mod tests {
         let (actions, snap) = ev.step(6.0, &cfg, &[], &[], &disc, HardwareBackendStatus::default(), false);
         assert!(snap.control_cards[0].failsafe_active);
         assert!(matches!(actions[0], HardwareAction::RestoreAuto { .. }));
+    }
+
+    #[test]
+    fn unassigned_curve_does_not_trigger_false_failsafe_and_pairs_control_to_fan() {
+        let mut ev = FanEvaluator::default();
+        let cfg = FanPluginConfig {
+            installed: true,
+            active_control: true,
+            controls: vec![FanControlCardConfig {
+                id: "NVApiWrapper/gpu0/control/0".into(),
+                nickname: "GPU Fan 1".into(),
+                enabled: true,
+                hidden: false,
+                selected_curve: None,
+                paired_fan_sensor_id: None,
+                manual_control: false,
+                manual_pct: 50.0,
+                offset_pct: 0.0,
+                start_pct: 0.0,
+                stop_pct: 0.0,
+                min_pct: 0.0,
+                max_pct: 100.0,
+                step_up_pct_per_sec: 5.0,
+                step_down_pct_per_sec: 5.0,
+                force_apply: false,
+                calibration: vec![],
+            }],
+            ..Default::default()
+        };
+        let fans = vec![FanSensorSnap {
+            id: "NVApiWrapper/gpu0/fan/0".into(),
+            name: "GPU Fan 1".into(),
+            rpm: Some(1240.0),
+            duty_pct: Some(42.0),
+        }];
+        let disc = vec![(
+            "NVApiWrapper/gpu0/control/0".to_string(),
+            "GPU Fan 1".to_string(),
+            "NVAPI".to_string(),
+        )];
+        let (actions, snap) = ev.step(6.0, &cfg, &[], &fans, &disc, HardwareBackendStatus::default(), false);
+        assert!(actions.is_empty());
+        assert!(!snap.control_cards[0].failsafe_active);
+        assert_eq!(snap.control_cards[0].rpm, Some(1240.0));
+        assert_eq!(snap.control_cards[0].measured_pct, Some(42.0));
     }
 }

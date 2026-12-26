@@ -8,8 +8,9 @@ use plugin_fan::fancontrol_import::parse_fancontrol_json;
 use plugin_fan::nvapi::NvApiFanBackend;
 use plugin_fan::nzxt::NzxtFanBackend;
 use plugin_fan::pawnio::{ensure_pawnio_modules, is_pawnio_driver_installed, PawnIoFanBackend};
+use plugin_fan::presets::apply_preset;
 use plugin_fan::{
-    FanDashboardSnapshot, FanPluginConfig, FanPluginConfigPatch, HardwareBackendStatus,
+    FanDashboardSnapshot, FanPluginConfig, FanPluginConfigPatch, FanPreset, HardwareBackendStatus,
     TempSensorSnap,
 };
 use rgb_core::RgbEngine;
@@ -236,8 +237,30 @@ impl PluginManager {
             let _ = cfg.save(&self.plugins_dir.join("fan.json"));
         }
         self.spawn_fan_worker();
-        tokio::time::sleep(Duration::from_millis(250)).await;
+        tokio::time::sleep(Duration::from_millis(350)).await;
+        let has_curves = !self.fan_cfg.read().unwrap_or_else(|e| e.into_inner()).curves.is_empty();
+        if !has_curves {
+            return self.apply_fan_preset(FanPreset::ExtraSilent);
+        }
         self.fan_snapshot()
+    }
+
+    pub fn apply_fan_preset(self: &Arc<Self>, preset: FanPreset) -> FanDashboardSnapshot {
+        let snap_now = self.fan_snapshot();
+        let ctrls: Vec<(String, String, String)> = snap_now
+            .control_cards
+            .iter()
+            .map(|c| (c.id.clone(), c.nickname.clone(), c.backend.clone()))
+            .collect();
+        let updated_cfg = {
+            let mut cfg = self.fan_cfg.write().unwrap_or_else(|e| e.into_inner());
+            apply_preset(&mut cfg, preset, &snap_now.temp_sensors, &snap_now.fan_sensors, &ctrls);
+            let _ = cfg.save(&self.plugins_dir.join("fan.json"));
+            cfg.clone()
+        };
+        let mut snap = self.fan_snap.write().unwrap_or_else(|e| e.into_inner());
+        snap.config = updated_cfg;
+        snap.clone()
     }
 
     pub fn uninstall_fan(&self) -> FanDashboardSnapshot {

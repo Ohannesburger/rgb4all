@@ -764,6 +764,150 @@ pub fn browse_for_folder(title: &str) -> Option<PathBuf> {
     }
 }
 
+/// Read UTF-8 text from the Windows clipboard (`CF_UNICODETEXT`), normalizing `\r\n` to `\n`.
+pub fn read_clipboard_text() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        const CF_UNICODETEXT: u32 = 13;
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn OpenClipboard(hwnd_new_owner: *mut c_void) -> i32;
+            fn CloseClipboard() -> i32;
+            fn GetClipboardData(format: u32) -> *mut c_void;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GlobalLock(hmem: *mut c_void) -> *const u16;
+            fn GlobalUnlock(hmem: *mut c_void) -> i32;
+        }
+
+        unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                return None;
+            }
+            let h = GetClipboardData(CF_UNICODETEXT);
+            let out = if !h.is_null() {
+                let ptr = GlobalLock(h);
+                if !ptr.is_null() {
+                    let mut len = 0usize;
+                    while *ptr.add(len) != 0 && len < 4 * 1024 * 1024 {
+                        len += 1;
+                    }
+                    let slice = std::slice::from_raw_parts(ptr, len);
+                    let txt = String::from_utf16_lossy(slice).replace("\r\n", "\n");
+                    GlobalUnlock(h);
+                    Some(txt)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            CloseClipboard();
+            out
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Open a native Windows file dialog (`GetOpenFileNameW`) filtered to `.json` files.
+pub fn browse_for_json_file(title: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        use std::ffi::{c_void, OsStr};
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        struct OpenFileNameW {
+            l_struct_size: u32,
+            hwnd_owner: *mut c_void,
+            h_instance: *mut c_void,
+            lpstr_filter: *const u16,
+            lpstr_custom_filter: *mut u16,
+            n_max_cust_filter: u32,
+            n_filter_index: u32,
+            lpstr_file: *mut u16,
+            n_max_file: u32,
+            lpstr_file_title: *mut u16,
+            n_max_file_title: u32,
+            lpstr_initial_dir: *const u16,
+            lpstr_title: *const u16,
+            flags: u32,
+            n_file_offset: u16,
+            n_file_extension: u16,
+            lpstr_def_ext: *const u16,
+            l_cust_data: isize,
+            lpfn_hook: *const c_void,
+            lp_template_name: *const u16,
+            pv_reserved: *mut c_void,
+            dw_reserved: u32,
+            flags_ex: u32,
+        }
+
+        #[link(name = "comdlg32")]
+        extern "system" {
+            fn GetOpenFileNameW(ofn: *mut OpenFileNameW) -> i32;
+        }
+
+        const OFN_PATHMUSTEXIST: u32 = 0x0000_0800;
+        const OFN_FILEMUSTEXIST: u32 = 0x0000_1000;
+        const OFN_NOCHANGEDIR: u32 = 0x0000_0008;
+        const OFN_EXPLORER: u32 = 0x0008_0000;
+
+        let filter: Vec<u16> = OsStr::new("JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0\0")
+            .encode_wide()
+            .collect();
+        let title_w: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
+        let mut file_buf = vec![0u16; 1024];
+
+        unsafe {
+            let mut ofn = OpenFileNameW {
+                l_struct_size: std::mem::size_of::<OpenFileNameW>() as u32,
+                hwnd_owner: null_mut(),
+                h_instance: null_mut(),
+                lpstr_filter: filter.as_ptr(),
+                lpstr_custom_filter: null_mut(),
+                n_max_cust_filter: 0,
+                n_filter_index: 1,
+                lpstr_file: file_buf.as_mut_ptr(),
+                n_max_file: file_buf.len() as u32,
+                lpstr_file_title: null_mut(),
+                n_max_file_title: 0,
+                lpstr_initial_dir: null(),
+                lpstr_title: title_w.as_ptr(),
+                flags: OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER,
+                n_file_offset: 0,
+                n_file_extension: 0,
+                lpstr_def_ext: null(),
+                l_cust_data: 0,
+                lpfn_hook: null(),
+                lp_template_name: null(),
+                pv_reserved: null_mut(),
+                dw_reserved: 0,
+                flags_ex: 0,
+            };
+            if GetOpenFileNameW(&mut ofn) != 0 {
+                let end = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+                if end > 0 {
+                    return Some(PathBuf::from(String::from_utf16_lossy(&file_buf[..end])));
+                }
+            }
+            None
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        None
+    }
+}
+
 /// Update `DisplayVersion` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\rgb4all` if present.
 pub fn update_uninstall_display_version(version_tag: &str) {
     #[cfg(windows)]

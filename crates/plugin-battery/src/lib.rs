@@ -260,10 +260,17 @@ impl BatteryPluginState {
             }
         }
 
-        // Mark previously seen devices that weren't in this poll as Offline (retaining last %)
+        // Mark previously seen devices that weren't in this poll as Sleeping (if smart sleep) or Offline
         for card in &mut self.devices {
             if !seen_ids.contains(&card.id) {
-                card.state = BatteryChargeState::Offline;
+                card.state = if self.config.smart_sleep_detection
+                    && card.state != BatteryChargeState::Wired
+                    && card.percent.is_some()
+                {
+                    BatteryChargeState::Sleeping
+                } else {
+                    BatteryChargeState::Offline
+                };
                 recompute_drain_metrics(card, self.config.low_battery_threshold);
             }
         }

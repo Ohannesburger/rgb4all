@@ -8,13 +8,15 @@ use serde_json::Value;
 /// Imports a FanControl (Rem0o/FanControl.Releases v200..v291) JSON config into `FanPluginConfig`.
 /// Starts in safe Read-Only mode (`active_control = false`) unless the user explicitly enables Active Control.
 pub fn parse_fancontrol_json(raw: &str) -> Result<FanPluginConfig> {
-    let root: Value = serde_json::from_str(raw).context("Invalid FanControl JSON")?;
+    let clean = raw.trim_start_matches('\u{feff}').trim();
+    let root: Value = serde_json::from_str(clean).context("Invalid FanControl JSON")?;
     let fc = root.get("FanControl").unwrap_or(&root);
 
     let mut cfg = FanPluginConfig {
         installed: true,
         enabled: true,
         active_control: false,
+        active_preset: None,
         ..Default::default()
     };
 
@@ -290,5 +292,12 @@ mod tests {
         assert_eq!(cfg.controls[0].start_pct, 15.0);
         assert_eq!(cfg.custom_sensors.len(), 1);
         assert_eq!(cfg.curves.len(), 2);
+    }
+
+    #[test]
+    fn handles_utf8_bom_prefix() {
+        let with_bom = "\u{feff}{\"FanControl\":{\"Controls\":[],\"CustomSensors\":[],\"FanCurves\":[]}}";
+        let cfg = parse_fancontrol_json(with_bom).expect("BOM JSON should parse");
+        assert!(cfg.installed);
     }
 }

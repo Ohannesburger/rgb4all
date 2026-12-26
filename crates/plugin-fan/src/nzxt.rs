@@ -66,26 +66,32 @@ impl NzxtFanBackend {
         if self.hid.write_padded(&req).is_err() {
             return (Vec::new(), Vec::new());
         }
-        let mut resp = [0u8; 64];
-        let mut ok = false;
+        let in_len = (self.hid.info.input_report_len as usize).max(65);
+        let mut resp = vec![0u8; in_len];
+        let mut payload_offset = None;
         for _ in 0..4 {
             match self.hid.read_report_timeout(&mut resp, 120) {
                 Ok(n) if n >= 26 && resp[0] == 0x75 => {
-                    ok = true;
+                    payload_offset = Some(0usize);
+                    break;
+                }
+                Ok(n) if n >= 27 && resp[0] == 0x00 && resp[1] == 0x75 => {
+                    payload_offset = Some(1usize);
                     break;
                 }
                 Ok(_) => continue,
                 Err(_) => break,
             }
         }
-        if !ok {
+        let Some(off) = payload_offset else {
             return (Vec::new(), Vec::new());
-        }
+        };
+        let p = &resp[off..];
 
         let base = format!("/usbhid/1E71/{:04X}", self.pid);
         let mut temps = Vec::new();
-        if !(resp[15] == 0xFF && resp[16] == 0xFF) {
-            let liquid_c = resp[15] as f32 + (resp[16] as f32) / 10.0;
+        if !(p[15] == 0xFF && p[16] == 0xFF) {
+            let liquid_c = p[15] as f32 + (p[16] as f32) / 10.0;
             if (0.0..=95.0).contains(&liquid_c) {
                 temps.push(TempSensorSnap {
                     id: format!("{base}/temperature/0"),
@@ -96,10 +102,10 @@ impl NzxtFanBackend {
             }
         }
 
-        let pump_rpm = u16::from_le_bytes([resp[17], resp[18]]) as f32;
-        let pump_duty = resp[19].min(100) as f32;
-        let fan_rpm = u16::from_le_bytes([resp[23], resp[24]]) as f32;
-        let fan_duty = resp[25].min(100) as f32;
+        let pump_rpm = u16::from_le_bytes([p[17], p[18]]) as f32;
+        let pump_duty = p[19].min(100) as f32;
+        let fan_rpm = u16::from_le_bytes([p[23], p[24]]) as f32;
+        let fan_duty = p[25].min(100) as f32;
 
         let fans = vec![
             FanSensorSnap {

@@ -769,18 +769,25 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
     {
         DeviceKind::Headset
     } else if p.contains("mouse")
+        || p.contains("mx master")
+        || p.contains("mx anywhere")
+        || p.contains("vertical")
+        || p.contains("ergo")
         || p.contains("g502")
         || p.contains("g305")
+        || p.contains("g703")
         || p.contains("g203")
         || p.contains("pro wireless")
         || p.contains("superlight")
     {
         DeviceKind::Mouse
     } else if p.contains("keyboard")
+        || p.contains("mx keys")
         || p.contains("g815")
         || p.contains("g915")
         || p.contains("g512")
         || p.contains("g513")
+        || p.contains("g515")
         || p.contains("g713")
         || p.contains("g715")
     {

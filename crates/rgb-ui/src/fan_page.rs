@@ -1,6 +1,6 @@
 use crate::api::{
-    ApiCommand, ControlCardSnap, CurveSnap, FanControlCardConfig, FanCurveConfig,
-    FanPluginConfig, FanPluginConfigPatch, HysteresisConfig, MixFunction,
+    ApiCommand, ControlCardSnap, CurveSnap, FanControlCardConfig, FanCurveConfig, FanPluginConfig,
+    FanPluginConfigPatch, FanPreset, HysteresisConfig, MixFunction,
 };
 use crate::app::RgbUiApp;
 use crate::i18n::tr;
@@ -9,7 +9,7 @@ use crate::theme::{
     VectorIcon, BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD_SOFT, SURFACE_DEEP,
     SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, WARN_SOFT,
 };
-use eframe::egui::{self, Color32, ComboBox, CornerRadius, Pos2, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, ComboBox, CornerRadius, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 impl RgbUiApp {
     pub fn draw_fan_page(&mut self, ui: &mut egui::Ui) {
@@ -26,7 +26,7 @@ impl RgbUiApp {
                 let w = ui.available_width();
                 ui.set_min_width(w);
                 ui.set_max_width(w);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(tr(lang, "fan_title")).size(16.0).strong());
                     pill_badge(
                         ui,
@@ -74,7 +74,30 @@ impl RgbUiApp {
             return;
         }
 
-        let Some(snap) = self.fan_snap.clone() else {
+        // Global Drag & Drop .json handling on Fan Control page
+        let has_hovered = ui.ctx().input(|i| !i.raw.hovered_files.is_empty());
+        if has_hovered {
+            glass_frame().show(ui, |ui| {
+                ui.label(
+                    RichText::new(if is_tr {
+                        "İçe aktarmak için FanControl .json dosyasını buraya bırakın"
+                    } else {
+                        "Drop FanControl .json file here to import"
+                    })
+                    .size(13.0)
+                    .strong()
+                    .color(CYAN_SOFT),
+                );
+            });
+        }
+        if !self.show_fan_import_modal {
+            if let Some(txt) = read_dropped_json_in_ctx(ui.ctx()) {
+                self.fan_import_pending = true;
+                self.worker.send(ApiCommand::ImportFanControl(txt));
+            }
+        }
+
+        let Some(mut snap) = self.fan_snap.clone() else {
             self.worker.send(ApiCommand::FetchFan);
             glass_frame().show(ui, |ui| {
                 ui.label(RichText::new("Loading Fan Control...").color(TEXT_MUTED));
@@ -85,7 +108,7 @@ impl RgbUiApp {
         let mut cfg = snap.config.clone();
         let mut cfg_dirty = false;
 
-        // Top Toolbar (modeled after FanControl)
+        // Top Toolbar
         glass_frame().show(ui, |ui| {
             let w = ui.available_width();
             ui.set_min_width(w);
@@ -155,6 +178,7 @@ impl RgbUiApp {
                 )
                 .clicked()
                 {
+                    self.fan_import_status = None;
                     self.show_fan_import_modal = true;
                 }
 
@@ -172,9 +196,10 @@ impl RgbUiApp {
                         name: format!("Curve {idx}"),
                         hidden: false,
                         temp_source_id: src,
-                        points: vec![(40.0, 25.0), (65.0, 55.0), (85.0, 100.0)],
+                        points: vec![(35.0, 0.0), (50.0, 30.0), (70.0, 60.0), (85.0, 100.0)],
                         hysteresis: HysteresisConfig::default(),
                     });
+                    cfg.active_preset = None;
                     cfg_dirty = true;
                 }
 
@@ -194,6 +219,7 @@ impl RgbUiApp {
                         function: MixFunction::Max,
                         curve_names: first_curve,
                     });
+                    cfg.active_preset = None;
                     cfg_dirty = true;
                 }
 
@@ -246,11 +272,68 @@ impl RgbUiApp {
             });
         });
 
-        // 1. Controls Section
+        // Quick Pre-Configured 0-RPM Fan Profiles Bar
+        glass_frame().show(ui, |ui| {
+            let w = ui.available_width();
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                ui.label(
+                    RichText::new(if is_tr {
+                        "Hazır Fan Profilleri (0-RPM Optimize):"
+                    } else {
+                        "Quick Fan Profiles (0-RPM Optimized):"
+                    })
+                    .size(12.5)
+                    .strong()
+                    .color(CYAN_SOFT),
+                );
+                for (preset, label, hint) in [
+                    (
+                        FanPreset::ExtraSilent,
+                        "Extra Silent",
+                        if is_tr { "0% ≤ 54°C (Senin JSON profilin)" } else { "0% ≤ 54°C (Your JSON profile)" },
+                    ),
+                    (
+                        FanPreset::Silent,
+                        "Silent",
+                        if is_tr { "0% ≤ 46°C · Sessiz" } else { "0% ≤ 46°C · Quiet" },
+                    ),
+                    (
+                        FanPreset::Medium,
+                        "Medium",
+                        if is_tr { "0% ≤ 38°C · Dengeli" } else { "0% ≤ 38°C · Balanced" },
+                    ),
+                    (
+                        FanPreset::High,
+                        "High",
+                        if is_tr { "0% ≤ 30°C · Performans" } else { "0% ≤ 30°C · Performance" },
+                    ),
+                ] {
+                    let active = cfg.active_preset == Some(preset);
+                    let btn = egui::Button::new(
+                        RichText::new(label).size(12.0).strong().color(if active {
+                            Color32::from_rgb(5, 17, 29)
+                        } else {
+                            TEXT_PRIMARY
+                        }),
+                    )
+                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                    .stroke(Stroke::new(1.0, if active { CYAN } else { BORDER_SUBTLE }))
+                    .corner_radius(CornerRadius::same(255));
+                    if ui.add(btn).on_hover_text(hint).clicked() && self.daemon_online {
+                        self.worker.send(ApiCommand::ApplyFanPreset(preset));
+                    }
+                }
+            });
+        });
+
+        // 1. Controls Section (top_down per cell!)
         ui.label(RichText::new("Controls").size(14.0).strong().color(TEXT_PRIMARY));
         let curve_names: Vec<String> = cfg.curves.iter().map(|c| c.name().to_string()).collect();
         let avail_w = ui.available_width();
-        let cols = if avail_w >= 960.0 {
+        let cols = if avail_w >= 1040.0 {
             3
         } else if avail_w >= 620.0 {
             2
@@ -258,7 +341,7 @@ impl RgbUiApp {
             1
         };
         let gap = 10.0;
-        let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).max(260.0);
+        let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).max(240.0);
 
         let visible_cards: Vec<ControlCardSnap> = snap
             .control_cards
@@ -279,34 +362,49 @@ impl RgbUiApp {
                 );
             });
         } else {
-            for row in visible_cards.chunks(cols) {
+            for (row_idx, row) in visible_cards.chunks(cols).enumerate() {
+                if row_idx > 0 {
+                    ui.add_space(gap);
+                }
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     for card in row {
-                        if draw_fan_control_card(
-                            ui,
-                            card,
-                            &mut cfg,
-                            &curve_names,
-                            card_w,
-                            is_tr,
-                        ) {
-                            cfg_dirty = true;
-                        }
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(card_w, 0.0),
+                            Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(card_w);
+                                if draw_fan_control_card(
+                                    ui,
+                                    card,
+                                    &mut cfg,
+                                    &curve_names,
+                                    card_w,
+                                    is_tr,
+                                ) {
+                                    cfg_dirty = true;
+                                }
+                            },
+                        );
                     }
                 });
             }
         }
 
-        // 2. Curves Section
+        // 2. Curves Section (max 2 columns so 2D graph has wide interactive space)
         ui.add_space(6.0);
         ui.label(RichText::new("Curves").size(14.0).strong().color(TEXT_PRIMARY));
-        let mut remove_curve_idx: Option<usize> = None;
-        for row_indices in (0..cfg.curves.len())
+        let curve_cols = if avail_w >= 860.0 { 2 } else { 1 };
+        let curve_card_w = ((avail_w - gap * (curve_cols as f32 - 1.0)) / curve_cols as f32).max(320.0);
+        let visible_curve_indices: Vec<usize> = (0..cfg.curves.len())
             .filter(|&i| cfg.show_hidden || !cfg.curves[i].is_hidden())
-            .collect::<Vec<_>>()
-            .chunks(cols)
-        {
+            .collect();
+        let mut remove_curve_idx: Option<usize> = None;
+
+        for (row_idx, row_indices) in visible_curve_indices.chunks(curve_cols).enumerate() {
+            if row_idx > 0 {
+                ui.add_space(gap);
+            }
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for &idx in row_indices {
@@ -316,21 +414,31 @@ impl RgbUiApp {
                         .find(|s| s.name == cfg.curves[idx].name())
                         .cloned();
                     let all_curve_names = curve_names.clone();
-                    let (changed, remove) = draw_fan_curve_card(
-                        ui,
-                        &mut cfg.curves[idx],
-                        csnap.as_ref(),
-                        &snap.temp_sensors,
-                        &all_curve_names,
-                        card_w,
-                        is_tr,
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(curve_card_w, 0.0),
+                        Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(curve_card_w);
+                            let (changed, remove) = draw_fan_curve_card(
+                                ui,
+                                idx,
+                                &mut cfg.curves[idx],
+                                csnap.as_ref(),
+                                &snap.temp_sensors,
+                                &all_curve_names,
+                                curve_card_w,
+                                is_tr,
+                                &mut self.fan_dragging_point,
+                                &mut self.fan_graph_dirty_pending,
+                            );
+                            if changed {
+                                cfg_dirty = true;
+                            }
+                            if remove {
+                                remove_curve_idx = Some(idx);
+                            }
+                        },
                     );
-                    if changed {
-                        cfg_dirty = true;
-                    }
-                    if remove {
-                        remove_curve_idx = Some(idx);
-                    }
                 }
             });
         }
@@ -338,6 +446,24 @@ impl RgbUiApp {
             cfg.curves.remove(idx);
             cfg_dirty = true;
         }
+
+        // Flush interactive graph drag when pointer releases
+        let primary_down = ui.ctx().input(|i| i.pointer.primary_down());
+        if !primary_down && (self.fan_dragging_point.is_some() || self.fan_graph_dirty_pending) {
+            if let Some((cidx, _)) = self.fan_dragging_point.take() {
+                if let Some(FanCurveConfig::Graph { points, .. }) = cfg.curves.get_mut(cidx) {
+                    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+                }
+            }
+            if self.fan_graph_dirty_pending {
+                self.fan_graph_dirty_pending = false;
+                cfg_dirty = true;
+            }
+        }
+
+        // Keep local snapshot in sync immediately during drag so points don't jump back
+        snap.config = cfg.clone();
+        self.fan_snap = Some(snap);
 
         if cfg_dirty {
             self.worker.send(ApiCommand::UpdateFanConfig(FanPluginConfigPatch {
@@ -403,11 +529,7 @@ impl RgbUiApp {
                 ),
                 (
                     &mut cfg.zero_rpm_override,
-                    if is_tr {
-                        "NVIDIA GPU Zero-RPM Override (<30% Auto)"
-                    } else {
-                        "NVIDIA GPU Zero-RPM Override (<30% Auto)"
-                    },
+                    "NVIDIA GPU Zero-RPM Override (<30% Auto)",
                 ),
                 (
                     &mut cfg.exclude_storage_and_ram_sensors,
@@ -417,22 +539,9 @@ impl RgbUiApp {
                         "Exclude USB/NVMe Storage & Extra RAM Sensors (BSOD Protection)"
                     },
                 ),
-                (
-                    &mut cfg.enable_nvapi,
-                    "NVIDIA NVAPI Backend",
-                ),
-                (
-                    &mut cfg.enable_nzxt,
-                    "NZXT Kraken USB HID Backend",
-                ),
-                (
-                    &mut cfg.enable_pawnio,
-                    if is_tr {
-                        "PawnIO Super I/O & Intel CPU MSR Backend"
-                    } else {
-                        "PawnIO Super I/O & Intel CPU MSR Backend"
-                    },
-                ),
+                (&mut cfg.enable_nvapi, "NVIDIA NVAPI Backend"),
+                (&mut cfg.enable_nzxt, "NZXT Kraken USB HID Backend"),
+                (&mut cfg.enable_pawnio, "PawnIO Super I/O & Intel CPU MSR Backend"),
             ] {
                 if ui.checkbox(val, label).changed() {
                     changed = true;
@@ -460,6 +569,28 @@ impl RgbUiApp {
         }
         let is_tr = matches!(self.lang, crate::i18n::Lang::Tr);
         let mut open = true;
+
+        // Handle dropped files & Ctrl+V clipboard fallback while modal is open
+        if let Some(txt) = read_dropped_json_in_ctx(ctx) {
+            self.fan_import_buf = txt;
+            self.fan_import_status = Some((
+                true,
+                if is_tr {
+                    "Dosya sürüklendi ve yüklendi — İçe Aktar'a tıklayın."
+                } else {
+                    "File dropped & loaded — click Import."
+                }
+                .to_string(),
+            ));
+        }
+        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::V)) {
+            if let Some(clip) = rgb_core::win_os::read_clipboard_text() {
+                if !clip.trim().is_empty() && self.fan_import_buf.trim().is_empty() {
+                    self.fan_import_buf = clip;
+                }
+            }
+        }
+
         egui::Window::new(if is_tr {
             "FanControl (.json) İçe Aktar"
         } else {
@@ -467,24 +598,92 @@ impl RgbUiApp {
         })
         .open(&mut open)
         .resizable(true)
-        .default_width(520.0)
+        .default_width(560.0)
         .show(ctx, |ui| {
             ui.label(
                 RichText::new(if is_tr {
-                    "FanControl userConfig.json içeriğini aşağıya yapıştırın (güvenlik için Salt Okunur modda içe aktarılır):"
+                    "Dosya seçin, pencereye sürükleyip bırakın veya panodan yapıştırın (güvenlik için Salt Okunur modda içe aktarılır):"
                 } else {
-                    "Paste your FanControl userConfig.json below (imported in safe Read-Only mode):"
+                    "Browse for userConfig.json, drag & drop it here, or paste from clipboard (imported in safe Read-Only mode):"
                 })
                 .size(11.5)
                 .color(TEXT_MUTED),
             );
-            egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                if styled_icon_button(
+                    ui,
+                    Some(VectorIcon::Folder),
+                    if is_tr { "Dosya Seç (.json)..." } else { "Browse .json File..." },
+                    BtnStyle::SubtleCyan,
+                    true,
+                )
+                .clicked()
+                {
+                    let title = if is_tr {
+                        "FanControl JSON Dosyası Seç"
+                    } else {
+                        "Select FanControl JSON File"
+                    };
+                    self.worker.send(ApiCommand::BrowseFanJsonFile(title.to_string()));
+                }
+                if styled_icon_button(
+                    ui,
+                    None,
+                    if is_tr { "Panodan Yapıştır" } else { "Paste from Clipboard" },
+                    BtnStyle::Ghost,
+                    true,
+                )
+                .clicked()
+                {
+                    match rgb_core::win_os::read_clipboard_text() {
+                        Some(txt) if !txt.trim().is_empty() => {
+                            self.fan_import_buf = txt;
+                            self.fan_import_status = Some((
+                                true,
+                                if is_tr {
+                                    "Panodan yapıştırıldı."
+                                } else {
+                                    "Pasted from clipboard."
+                                }
+                                .to_string(),
+                            ));
+                        }
+                        _ => {
+                            self.fan_import_status = Some((
+                                false,
+                                if is_tr {
+                                    "Panoda metin bulunamadı."
+                                } else {
+                                    "No text found in clipboard."
+                                }
+                                .to_string(),
+                            ));
+                        }
+                    }
+                }
+            });
+
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::multiline(&mut self.fan_import_buf)
-                        .desired_rows(12)
-                        .desired_width(f32::INFINITY),
+                        .desired_rows(11)
+                        .desired_width(f32::INFINITY)
+                        .font(egui::TextStyle::Monospace),
                 );
             });
+
+            if let Some((ok, ref msg)) = self.fan_import_status {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(msg)
+                        .size(11.5)
+                        .color(if ok { EMERALD_SOFT } else { DANGER }),
+                );
+            }
+
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if styled_icon_button(
@@ -492,13 +691,14 @@ impl RgbUiApp {
                     None,
                     if is_tr { "İçe Aktar" } else { "Import" },
                     BtnStyle::PrimaryGradient,
-                    !self.fan_import_buf.trim().is_empty(),
+                    !self.fan_import_buf.trim().is_empty() && !self.fan_import_pending,
                 )
                 .clicked()
                 {
-                    let payload = std::mem::take(&mut self.fan_import_buf);
+                    let payload = self.fan_import_buf.clone();
+                    self.fan_import_pending = true;
+                    self.fan_import_status = None;
                     self.worker.send(ApiCommand::ImportFanControl(payload));
-                    self.show_fan_import_modal = false;
                 }
                 if ui.button(if is_tr { "İptal" } else { "Cancel" }).clicked() {
                     self.show_fan_import_modal = false;
@@ -509,6 +709,20 @@ impl RgbUiApp {
             self.show_fan_import_modal = false;
         }
     }
+}
+
+fn read_dropped_json_in_ctx(ctx: &egui::Context) -> Option<String> {
+    ctx.input(|i| {
+        for f in &i.raw.dropped_files {
+            if let Ok(txt) = std::fs::read_to_string(f.path()) {
+                return Some(txt);
+            }
+            if let Ok(bytes) = f.bytes() {
+                return Some(String::from_utf8_lossy(&bytes).into_owned());
+            }
+        }
+        None
+    })
 }
 
 fn ensure_control_entry<'a>(
@@ -565,6 +779,7 @@ fn draw_fan_control_card(
     } else {
         SURFACE_DEEP
     };
+    let inner_w = (width - 26.0).max(180.0);
 
     egui::Frame::NONE
         .fill(fill_col)
@@ -572,143 +787,192 @@ fn draw_fan_control_card(
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
-            ui.set_min_width(width - 26.0);
-            ui.set_max_width(width - 26.0);
+            ui.vertical(|ui| {
+                ui.set_min_width(inner_w);
+                ui.set_max_width(inner_w);
+                ui.spacing_mut().item_spacing.y = 6.0;
 
-            let entry = ensure_control_entry(cfg, card);
-            ui.horizontal(|ui| {
-                if pill_toggle_switch(ui, &mut entry.enabled, true).changed() {
-                    dirty = true;
-                }
-                ui.label(RichText::new(&entry.nickname).size(13.0).strong());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    pill_badge(ui, &card.backend, CYAN_SOFT, SURFACE_ELEVATED, BORDER_SUBTLE);
+                let entry = ensure_control_entry(cfg, card);
+
+                // Row 1: Toggle + truncated Nickname
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if pill_toggle_switch(ui, &mut entry.enabled, true).changed() {
+                        dirty = true;
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&entry.nickname)
+                                .size(13.0)
+                                .strong()
+                                .color(TEXT_PRIMARY),
+                        )
+                        .truncate(),
+                    );
                 });
-            });
 
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let pct = card.measured_pct.unwrap_or(card.target_pct);
-                ui.label(RichText::new(format!("{pct:.0}%")).size(20.0).strong().color(CYAN_SOFT));
-                if let Some(rpm) = card.rpm {
-                    ui.label(RichText::new(format!("{rpm:.0} RPM")).size(13.0).color(TEXT_MUTED));
-                }
-            });
+                // Row 2: Backend badge + PWM % + RPM
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                    pill_badge(ui, &card.backend, CYAN_SOFT, SURFACE_ELEVATED, BORDER_SUBTLE);
+                    let pct = card.measured_pct.unwrap_or(card.target_pct);
+                    ui.label(
+                        RichText::new(format!("{pct:.0}%"))
+                            .size(19.0)
+                            .strong()
+                            .color(CYAN_SOFT),
+                    );
+                    if let Some(rpm) = card.rpm {
+                        ui.label(
+                            RichText::new(format!("{rpm:.0} RPM"))
+                                .size(12.5)
+                                .color(TEXT_PRIMARY),
+                        );
+                    }
+                });
 
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Curve:").size(11.5).color(TEXT_MUTED));
-                let sel_text = entry
-                    .selected_curve
-                    .clone()
-                    .unwrap_or_else(|| if is_tr { "Seçilmedi" } else { "None" }.into());
-                ComboBox::from_id_salt(format!("fan_curve_{}", card.id))
-                    .width(150.0)
-                    .selected_text(sel_text)
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(entry.selected_curve.is_none(), "None")
-                            .clicked()
-                        {
-                            entry.selected_curve = None;
-                            dirty = true;
-                        }
-                        for cn in curve_names {
+                // Row 3: Curve ComboBox constrained strictly inside inner_w
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.label(RichText::new("Curve:").size(11.5).color(TEXT_MUTED));
+                    let sel_text = entry
+                        .selected_curve
+                        .clone()
+                        .unwrap_or_else(|| if is_tr { "Seçilmedi" } else { "None" }.into());
+                    ComboBox::from_id_salt(format!("fan_curve_{}", card.id))
+                        .width((inner_w - 58.0).max(110.0))
+                        .selected_text(sel_text)
+                        .show_ui(ui, |ui| {
                             if ui
-                                .selectable_label(
-                                    entry.selected_curve.as_deref() == Some(cn.as_str()),
-                                    cn,
-                                )
+                                .selectable_label(entry.selected_curve.is_none(), "None")
                                 .clicked()
                             {
-                                entry.selected_curve = Some(cn.clone());
+                                entry.selected_curve = None;
                                 dirty = true;
                             }
+                            for cn in curve_names {
+                                if ui
+                                    .selectable_label(
+                                        entry.selected_curve.as_deref() == Some(cn.as_str()),
+                                        cn,
+                                    )
+                                    .clicked()
+                                {
+                                    entry.selected_curve = Some(cn.clone());
+                                    dirty = true;
+                                }
+                            }
+                        });
+                });
+
+                // Row 4: Tuning Collapsible with constrained slider_width
+                ui.collapsing(
+                    if is_tr {
+                        "Ayarlar (Step / Start / Stop)"
+                    } else {
+                        "Tuning (Step / Start / Stop)"
+                    },
+                    |ui| {
+                        ui.spacing_mut().slider_width = (inner_w - 130.0).clamp(65.0, 170.0);
+                        if ui.checkbox(&mut entry.manual_control, "Manual %").changed() {
+                            dirty = true;
                         }
-                    });
-            });
-
-            ui.collapsing(if is_tr { "Ayarlar (Step / Start / Stop)" } else { "Tuning (Step / Start / Stop)" }, |ui| {
-                if ui.checkbox(&mut entry.manual_control, "Manual %").changed() {
-                    dirty = true;
-                }
-                if entry.manual_control
-                    && ui
-                        .add(egui::Slider::new(&mut entry.manual_pct, 0.0..=100.0).suffix("%"))
-                        .changed()
-                {
-                    dirty = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut entry.step_up_pct_per_sec, 1.0..=25.0).text("Step Up %/s"))
-                    .changed()
-                {
-                    dirty = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut entry.step_down_pct_per_sec, 1.0..=25.0).text("Step Down %/s"))
-                    .changed()
-                {
-                    dirty = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut entry.start_pct, 0.0..=60.0).text("Start %"))
-                    .changed()
-                {
-                    dirty = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut entry.stop_pct, 0.0..=50.0).text("Stop %"))
-                    .changed()
-                {
-                    dirty = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut entry.min_pct, 0.0..=80.0).text("Min %"))
-                    .changed()
-                {
-                    dirty = true;
-                }
-                if ui
-                    .add(egui::Slider::new(&mut entry.max_pct, 20.0..=100.0).text("Max %"))
-                    .changed()
-                {
-                    dirty = true;
-                }
-                if ui.checkbox(&mut entry.hidden, if is_tr { "Kartı Gizle" } else { "Hide Card" }).changed() {
-                    dirty = true;
-                }
-            });
-
-            if card.failsafe_active {
-                ui.label(
-                    RichText::new("FAIL-SAFE: Sensor missing -> BIOS/Auto")
-                        .size(10.5)
-                        .color(DANGER),
+                        if entry.manual_control
+                            && ui
+                                .add(egui::Slider::new(&mut entry.manual_pct, 0.0..=100.0).suffix("%"))
+                                .changed()
+                        {
+                            dirty = true;
+                        }
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut entry.step_up_pct_per_sec, 1.0..=25.0)
+                                    .text("Step Up %/s"),
+                            )
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut entry.step_down_pct_per_sec, 1.0..=25.0)
+                                    .text("Step Down %/s"),
+                            )
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                        if ui
+                            .add(egui::Slider::new(&mut entry.start_pct, 0.0..=60.0).text("Start %"))
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                        if ui
+                            .add(egui::Slider::new(&mut entry.stop_pct, 0.0..=50.0).text("Stop %"))
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                        if ui
+                            .add(egui::Slider::new(&mut entry.min_pct, 0.0..=80.0).text("Min %"))
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                        if ui
+                            .add(egui::Slider::new(&mut entry.max_pct, 20.0..=100.0).text("Max %"))
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                        if ui
+                            .checkbox(
+                                &mut entry.hidden,
+                                if is_tr { "Kartı Gizle" } else { "Hide Card" },
+                            )
+                            .changed()
+                        {
+                            dirty = true;
+                        }
+                    },
                 );
-            } else if card.overridden_external {
-                ui.label(
-                    RichText::new("WARN: Overridden by external controller")
-                        .size(10.5)
-                        .color(WARN_SOFT),
-                );
-            }
+
+                if card.failsafe_active {
+                    ui.label(
+                        RichText::new("FAIL-SAFE: Sensor missing -> BIOS/Auto")
+                            .size(10.5)
+                            .color(DANGER),
+                    );
+                } else if card.overridden_external {
+                    ui.label(
+                        RichText::new("WARN: Overridden by external controller")
+                            .size(10.5)
+                            .color(WARN_SOFT),
+                    );
+                }
+            });
         });
 
     dirty
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_fan_curve_card(
     ui: &mut egui::Ui,
+    curve_idx: usize,
     curve: &mut FanCurveConfig,
     snap: Option<&CurveSnap>,
     temps: &[crate::api::TempSensorSnap],
     all_curves: &[String],
     width: f32,
     is_tr: bool,
+    dragging_pt: &mut Option<(usize, usize)>,
+    graph_dirty_pending: &mut bool,
 ) -> (bool, bool) {
     let mut dirty = false;
     let mut remove = false;
+    let inner_w = (width - 26.0).max(240.0);
 
     egui::Frame::NONE
         .fill(SURFACE_DEEP)
@@ -716,194 +980,388 @@ fn draw_fan_curve_card(
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
-            ui.set_min_width(width - 26.0);
-            ui.set_max_width(width - 26.0);
+            ui.vertical(|ui| {
+                ui.set_min_width(inner_w);
+                ui.set_max_width(inner_w);
+                ui.spacing_mut().item_spacing.y = 6.0;
 
-            match curve {
-                FanCurveConfig::Graph {
-                    name,
-                    temp_source_id,
-                    points,
-                    hysteresis,
-                    ..
-                } => {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(name.as_str()).size(13.0).strong());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("×").clicked() {
-                                remove = true;
-                            }
-                            if let Some(out) = snap.and_then(|s| s.output_pct) {
-                                ui.label(
-                                    RichText::new(format!("{out:.0}%")).size(13.0).strong().color(CYAN_SOFT),
-                                );
-                            }
-                        });
-                    });
-
-                    // Temp source dropdown
-                    let src_label = temps
-                        .iter()
-                        .find(|t| plugin_fan::engine::match_sensor_id(&t.id, temp_source_id))
-                        .map(|t| {
-                            format!(
-                                "{} ({})",
-                                t.name,
-                                t.temp_c.map(|c| format!("{c:.0}°C")).unwrap_or_else(|| "--".into())
-                            )
-                        })
-                        .unwrap_or_else(|| temp_source_id.clone());
-                    ComboBox::from_id_salt(format!("curve_src_{name}"))
-                        .width(width - 52.0)
-                        .selected_text(src_label)
-                        .show_ui(ui, |ui| {
-                            for t in temps {
-                                let lbl = format!(
-                                    "{} ({})",
-                                    t.name,
-                                    t.temp_c.map(|c| format!("{c:.0}°C")).unwrap_or_else(|| "--".into())
-                                );
-                                if ui
-                                    .selectable_label(
-                                        plugin_fan::engine::match_sensor_id(&t.id, temp_source_id),
-                                        lbl,
-                                    )
-                                    .clicked()
-                                {
-                                    *temp_source_id = t.id.clone();
-                                    dirty = true;
+                match curve {
+                    FanCurveConfig::Graph {
+                        name,
+                        temp_source_id,
+                        points,
+                        hysteresis,
+                        ..
+                    } => {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(name.as_str()).size(13.5).strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("×").clicked() {
+                                    remove = true;
                                 }
-                            }
-                        });
-
-                    // Curve Plot (0..100°C x 0..100%)
-                    ui.add_space(6.0);
-                    let (plot_rect, _) =
-                        ui.allocate_exact_size(Vec2::new(ui.available_width(), 68.0), Sense::hover());
-                    ui.painter()
-                        .rect_filled(plot_rect, CornerRadius::same(8), SURFACE_ELEVATED);
-                    let mut sorted = points.clone();
-                    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    if sorted.len() >= 2 {
-                        let pts: Vec<Pos2> = sorted
-                            .iter()
-                            .map(|&(t, d)| {
-                                let x = plot_rect.left()
-                                    + 6.0
-                                    + (t.clamp(0.0, 100.0) / 100.0) * (plot_rect.width() - 12.0);
-                                let y = plot_rect.bottom()
-                                    - 6.0
-                                    - (d.clamp(0.0, 100.0) / 100.0) * (plot_rect.height() - 12.0);
-                                Pos2::new(x, y)
-                            })
-                            .collect();
-                        ui.painter().add(egui::Shape::line(pts, Stroke::new(1.8, CYAN)));
-                    }
-                    if let (Some(t), Some(d)) = (
-                        snap.and_then(|s| s.input_temp_c),
-                        snap.and_then(|s| s.output_pct),
-                    ) {
-                        let dx = plot_rect.left()
-                            + 6.0
-                            + (t.clamp(0.0, 100.0) / 100.0) * (plot_rect.width() - 12.0);
-                        let dy = plot_rect.bottom()
-                            - 6.0
-                            - (d.clamp(0.0, 100.0) / 100.0) * (plot_rect.height() - 12.0);
-                        ui.painter().circle_filled(Pos2::new(dx, dy), 4.0, WARN_SOFT);
-                    }
-
-                    ui.collapsing(if is_tr { "Noktalar & Histerezis" } else { "Points & Hysteresis" }, |ui| {
-                        for (i, pt) in points.iter_mut().enumerate() {
-                            ui.horizontal(|ui| {
-                                ui.label(format!("#{}:", i + 1));
-                                if ui.add(egui::DragValue::new(&mut pt.0).range(0.0..=100.0).suffix("°C")).changed() {
-                                    dirty = true;
-                                }
-                                if ui.add(egui::DragValue::new(&mut pt.1).range(0.0..=100.0).suffix("%")).changed() {
-                                    dirty = true;
+                                if let Some(out) = snap.and_then(|s| s.output_pct) {
+                                    ui.label(
+                                        RichText::new(format!("{out:.0}%"))
+                                            .size(13.5)
+                                            .strong()
+                                            .color(CYAN_SOFT),
+                                    );
                                 }
                             });
-                        }
-                        if ui.small_button("+ Point").clicked() {
-                            points.push((75.0, 75.0));
-                            dirty = true;
-                        }
-                        if ui
-                            .add(egui::Slider::new(&mut hysteresis.up_c, 0.0..=10.0).text("Hyst Up °C"))
-                            .changed()
-                        {
-                            dirty = true;
-                        }
-                        if ui
-                            .add(egui::Slider::new(&mut hysteresis.down_c, 0.0..=15.0).text("Hyst Down °C"))
-                            .changed()
-                        {
-                            dirty = true;
-                        }
-                    });
-                }
-                FanCurveConfig::Mix {
-                    name,
-                    function,
-                    curve_names,
-                    ..
-                } => {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Mix: {name}")).size(13.0).strong());
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.small_button("×").clicked() {
-                                remove = true;
-                            }
-                            if let Some(out) = snap.and_then(|s| s.output_pct) {
-                                ui.label(
-                                    RichText::new(format!("{out:.0}%")).size(13.0).strong().color(CYAN_SOFT),
+                        });
+
+                        // Temp source dropdown
+                        let src_label = temps
+                            .iter()
+                            .find(|t| plugin_fan::engine::match_sensor_id(&t.id, temp_source_id))
+                            .map(|t| {
+                                format!(
+                                    "{} ({})",
+                                    t.name,
+                                    t.temp_c
+                                        .map(|c| format!("{c:.0}°C"))
+                                        .unwrap_or_else(|| "--".into())
+                                )
+                            })
+                            .unwrap_or_else(|| temp_source_id.clone());
+                        ComboBox::from_id_salt(format!("curve_src_{name}_{curve_idx}"))
+                            .width((inner_w - 6.0).max(160.0))
+                            .selected_text(src_label)
+                            .show_ui(ui, |ui| {
+                                for t in temps {
+                                    let lbl = format!(
+                                        "{} ({})",
+                                        t.name,
+                                        t.temp_c
+                                            .map(|c| format!("{c:.0}°C"))
+                                            .unwrap_or_else(|| "--".into())
+                                    );
+                                    if ui
+                                        .selectable_label(
+                                            plugin_fan::engine::match_sensor_id(
+                                                &t.id,
+                                                temp_source_id,
+                                            ),
+                                            lbl,
+                                        )
+                                        .clicked()
+                                    {
+                                        *temp_source_id = t.id.clone();
+                                        dirty = true;
+                                    }
+                                }
+                            });
+
+                        // Interactive 2D Curve Canvas (0..100°C x 0..100%)
+                        let (outer_rect, resp) = ui.allocate_exact_size(
+                            Vec2::new(inner_w, 150.0),
+                            Sense::click_and_drag(),
+                        );
+                        ui.painter().rect_filled(
+                            outer_rect,
+                            CornerRadius::same(8),
+                            SURFACE_ELEVATED,
+                        );
+                        let plot = Rect::from_min_max(
+                            Pos2::new(outer_rect.left() + 30.0, outer_rect.top() + 10.0),
+                            Pos2::new(outer_rect.right() - 12.0, outer_rect.bottom() - 20.0),
+                        );
+
+                        let to_screen = |t: f32, d: f32| -> Pos2 {
+                            let x = plot.left() + (t.clamp(0.0, 100.0) / 100.0) * plot.width();
+                            let y = plot.bottom() - (d.clamp(0.0, 100.0) / 100.0) * plot.height();
+                            Pos2::new(x, y)
+                        };
+                        let from_screen = |p: Pos2| -> (f32, f32) {
+                            let t = ((p.x - plot.left()) / plot.width().max(1.0) * 100.0)
+                                .clamp(0.0, 100.0)
+                                .round();
+                            let d = ((plot.bottom() - p.y) / plot.height().max(1.0) * 100.0)
+                                .clamp(0.0, 100.0)
+                                .round();
+                            (t, d)
+                        };
+
+                        // Grid lines & Axis labels
+                        let grid_col = Color32::from_rgba_unmultiplied(148, 163, 184, 34);
+                        for pct_mark in [0.0f32, 25.0, 50.0, 75.0, 100.0] {
+                            let y = to_screen(0.0, pct_mark).y;
+                            ui.painter().line_segment(
+                                [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
+                                Stroke::new(1.0, grid_col),
+                            );
+                            if pct_mark > 0.0 && pct_mark < 100.0 {
+                                ui.painter().text(
+                                    Pos2::new(plot.left() - 4.0, y),
+                                    egui::Align2::RIGHT_CENTER,
+                                    format!("{:.0}%", pct_mark),
+                                    egui::FontId::proportional(9.5),
+                                    TEXT_MUTED,
                                 );
                             }
-                        });
-                    });
-                    ui.horizontal(|ui| {
-                        for (f, lbl) in [
-                            (MixFunction::Max, "Max"),
-                            (MixFunction::Average, "Avg"),
-                            (MixFunction::Min, "Min"),
-                        ] {
-                            let active = *function == f;
-                            if ui.selectable_label(active, lbl).clicked() && !active {
-                                *function = f;
-                                dirty = true;
+                        }
+                        for temp_mark in [20.0f32, 40.0, 60.0, 80.0, 100.0] {
+                            let x = to_screen(temp_mark, 0.0).x;
+                            ui.painter().line_segment(
+                                [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
+                                Stroke::new(1.0, grid_col),
+                            );
+                            ui.painter().text(
+                                Pos2::new(x, plot.bottom() + 4.0),
+                                egui::Align2::CENTER_TOP,
+                                format!("{:.0}°", temp_mark),
+                                egui::FontId::proportional(9.5),
+                                TEXT_MUTED,
+                            );
+                        }
+
+                        // Curve polyline & sorted points for rendering
+                        let mut sorted: Vec<(usize, f32, f32)> = points
+                            .iter()
+                            .enumerate()
+                            .map(|(i, &(t, d))| (i, t, d))
+                            .collect();
+                        sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
+                        if sorted.len() >= 2 {
+                            let line_pts: Vec<Pos2> =
+                                sorted.iter().map(|&(_, t, d)| to_screen(t, d)).collect();
+                            ui.painter()
+                                .add(egui::Shape::line(line_pts, Stroke::new(2.0, CYAN)));
+                        }
+
+                        // Live operating temp marker
+                        if let (Some(t), Some(d)) = (
+                            snap.and_then(|s| s.input_temp_c),
+                            snap.and_then(|s| s.output_pct),
+                        ) {
+                            let live_pos = to_screen(t, d);
+                            ui.painter().line_segment(
+                                [
+                                    Pos2::new(live_pos.x, plot.top()),
+                                    Pos2::new(live_pos.x, plot.bottom()),
+                                ],
+                                Stroke::new(
+                                    1.0,
+                                    Color32::from_rgba_unmultiplied(250, 204, 21, 90),
+                                ),
+                            );
+                            ui.painter().circle_filled(live_pos, 5.0, WARN_SOFT);
+                        }
+
+                        // Interactive handle interactions
+                        if resp.drag_started_by(egui::PointerButton::Primary) {
+                            if let Some(pos) = resp.interact_pointer_pos() {
+                                if let Some((best_i, _)) = points
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, &(t, d))| (i, to_screen(t, d).distance(pos)))
+                                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                                    .filter(|&(_, dist)| dist <= 16.0)
+                                {
+                                    *dragging_pt = Some((curve_idx, best_i));
+                                }
                             }
                         }
-                    });
-                    let winner = snap.and_then(|s| s.active_member.as_deref());
-                    for member in curve_names.iter() {
-                        let is_win = winner == Some(member.as_str());
+                        if let Some((dc, dp)) = *dragging_pt {
+                            if dc == curve_idx && resp.dragged_by(egui::PointerButton::Primary) {
+                                if let Some(pos) = resp.interact_pointer_pos() {
+                                    if let Some(pt) = points.get_mut(dp) {
+                                        *pt = from_screen(pos);
+                                        *graph_dirty_pending = true;
+                                    }
+                                }
+                            }
+                        }
+                        if resp.double_clicked() {
+                            if let Some(pos) = resp.interact_pointer_pos() {
+                                if plot.contains(pos) {
+                                    points.push(from_screen(pos));
+                                    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+                                    dirty = true;
+                                }
+                            }
+                        }
+                        if resp.secondary_clicked() && points.len() > 2 {
+                            if let Some(pos) = resp.interact_pointer_pos() {
+                                if let Some((best_i, _)) = points
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, &(t, d))| (i, to_screen(t, d).distance(pos)))
+                                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                                    .filter(|&(_, dist)| dist <= 14.0)
+                                {
+                                    points.remove(best_i);
+                                    dirty = true;
+                                }
+                            }
+                        }
+
+                        // Draw interactive control point circles
+                        let hover_pos = resp.hover_pos();
+                        for (i, &(t, d)) in points.iter().enumerate() {
+                            let c = to_screen(t, d);
+                            let is_active = *dragging_pt == Some((curve_idx, i))
+                                || hover_pos.is_some_and(|hp| hp.distance(c) <= 12.0);
+                            ui.painter().circle_filled(
+                                c,
+                                if is_active { 6.5 } else { 4.5 },
+                                if is_active { Color32::WHITE } else { CYAN_SOFT },
+                            );
+                            ui.painter().circle_stroke(
+                                c,
+                                if is_active { 6.5 } else { 4.5 },
+                                Stroke::new(1.5, CYAN),
+                            );
+                        }
+
                         ui.label(
-                            RichText::new(format!("• {member}"))
-                                .size(11.5)
-                                .color(if is_win { WARN_SOFT } else { TEXT_MUTED }),
+                            RichText::new(if is_tr {
+                                "Noktaları sürükle · Çift tık: ekle · Sağ tık: sil"
+                            } else {
+                                "Drag points · Double-click: add · Right-click: remove"
+                            })
+                            .size(10.0)
+                            .color(TEXT_MUTED),
+                        );
+
+                        ui.collapsing(
+                            if is_tr {
+                                "Noktalar & Histerezis"
+                            } else {
+                                "Points & Hysteresis"
+                            },
+                            |ui| {
+                                ui.spacing_mut().slider_width = (inner_w - 130.0).clamp(70.0, 200.0);
+                                let mut remove_pt: Option<usize> = None;
+                                let pt_count = points.len();
+                                for (i, pt) in points.iter_mut().enumerate() {
+                                    ui.horizontal(|ui| {
+                                        ui.label(format!("#{}:", i + 1));
+                                        if ui
+                                            .add(
+                                                egui::DragValue::new(&mut pt.0)
+                                                    .range(0.0..=100.0)
+                                                    .suffix("°C"),
+                                            )
+                                            .changed()
+                                        {
+                                            dirty = true;
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::DragValue::new(&mut pt.1)
+                                                    .range(0.0..=100.0)
+                                                    .suffix("%"),
+                                            )
+                                            .changed()
+                                        {
+                                            dirty = true;
+                                        }
+                                        if pt_count > 2 && ui.small_button("×").clicked() {
+                                            remove_pt = Some(i);
+                                        }
+                                    });
+                                }
+                                if let Some(ri) = remove_pt {
+                                    points.remove(ri);
+                                    dirty = true;
+                                }
+                                if ui.small_button("+ Point").clicked() {
+                                    points.push((75.0, 75.0));
+                                    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+                                    dirty = true;
+                                }
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut hysteresis.up_c, 0.0..=10.0)
+                                            .text("Hyst Up °C"),
+                                    )
+                                    .changed()
+                                {
+                                    dirty = true;
+                                }
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut hysteresis.down_c, 0.0..=15.0)
+                                            .text("Hyst Down °C"),
+                                    )
+                                    .changed()
+                                {
+                                    dirty = true;
+                                }
+                            },
                         );
                     }
-                    ComboBox::from_id_salt(format!("mix_add_{name}"))
-                        .width(width - 52.0)
-                        .selected_text(if is_tr { "Eğri ekle/çıkar..." } else { "Toggle member curve..." })
-                        .show_ui(ui, |ui| {
-                            for cn in all_curves {
-                                if cn == name {
-                                    continue;
+                    FanCurveConfig::Mix {
+                        name,
+                        function,
+                        curve_names,
+                        ..
+                    } => {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(format!("Mix: {name}")).size(13.5).strong());
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                if ui.small_button("×").clicked() {
+                                    remove = true;
                                 }
-                                let present = curve_names.iter().any(|x| x == cn);
-                                if ui.selectable_label(present, cn).clicked() {
-                                    if present {
-                                        curve_names.retain(|x| x != cn);
-                                    } else {
-                                        curve_names.push(cn.clone());
-                                    }
+                                if let Some(out) = snap.and_then(|s| s.output_pct) {
+                                    ui.label(
+                                        RichText::new(format!("{out:.0}%"))
+                                            .size(13.5)
+                                            .strong()
+                                            .color(CYAN_SOFT),
+                                    );
+                                }
+                            });
+                        });
+                        ui.horizontal(|ui| {
+                            for (f, lbl) in [
+                                (MixFunction::Max, "Max"),
+                                (MixFunction::Average, "Avg"),
+                                (MixFunction::Min, "Min"),
+                            ] {
+                                let active = *function == f;
+                                if ui.selectable_label(active, lbl).clicked() && !active {
+                                    *function = f;
                                     dirty = true;
                                 }
                             }
                         });
+                        let winner = snap.and_then(|s| s.active_member.as_deref());
+                        for member in curve_names.iter() {
+                            let is_win = winner == Some(member.as_str());
+                            ui.label(
+                                RichText::new(format!("• {member}"))
+                                    .size(11.5)
+                                    .color(if is_win { WARN_SOFT } else { TEXT_MUTED }),
+                            );
+                        }
+                        ComboBox::from_id_salt(format!("mix_add_{name}_{curve_idx}"))
+                            .width((inner_w - 6.0).max(160.0))
+                            .selected_text(if is_tr {
+                                "Eğri ekle/çıkar..."
+                            } else {
+                                "Toggle member curve..."
+                            })
+                            .show_ui(ui, |ui| {
+                                for cn in all_curves {
+                                    if cn == name {
+                                        continue;
+                                    }
+                                    let present = curve_names.iter().any(|x| x == cn);
+                                    if ui.selectable_label(present, cn).clicked() {
+                                        if present {
+                                            curve_names.retain(|x| x != cn);
+                                        } else {
+                                            curve_names.push(cn.clone());
+                                        }
+                                        dirty = true;
+                                    }
+                                }
+                            });
+                    }
                 }
-            }
+            });
         });
 
     (dirty, remove)

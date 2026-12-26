@@ -6,7 +6,7 @@ use crate::theme::{
     BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD, EMERALD_SOFT, SURFACE_DEEP,
     SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, WARN_SOFT,
 };
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, CornerRadius, Layout, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 impl RgbUiApp {
     pub fn draw_battery_page(&mut self, ui: &mut egui::Ui) {
@@ -27,7 +27,7 @@ impl RgbUiApp {
                 let w = ui.available_width();
                 ui.set_min_width(w);
                 ui.set_max_width(w);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new(tr(lang, "bat_title")).size(16.0).strong());
                     pill_badge(
                         ui,
@@ -145,23 +145,33 @@ impl RgbUiApp {
             return;
         }
 
-        // Responsive Grid of BatteryHub Cards
+        // Responsive Grid of BatteryHub Cards (strictly top_down per cell so cards never overflow)
         let avail_w = ui.available_width();
-        let cols = if avail_w >= 860.0 {
+        let cols = if avail_w >= 1020.0 {
             3
-        } else if avail_w >= 540.0 {
+        } else if avail_w >= 620.0 {
             2
         } else {
             1
         };
         let gap = 10.0;
-        let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).max(240.0);
+        let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).max(220.0);
 
-        for row in snap.devices.chunks(cols) {
+        for (row_idx, row) in snap.devices.chunks(cols).enumerate() {
+            if row_idx > 0 {
+                ui.add_space(gap);
+            }
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
                 for card in row {
-                    draw_battery_card(ui, card, card_w, is_tr);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(card_w);
+                            draw_battery_card(ui, card, card_w, is_tr);
+                        },
+                    );
                 }
             });
         }
@@ -285,6 +295,7 @@ fn draw_battery_card(ui: &mut egui::Ui, card: &BatteryDeviceCard, width: f32, is
     } else {
         BORDER_SUBTLE
     };
+    let inner_w = (width - 26.0).max(170.0);
 
     egui::Frame::NONE
         .fill(SURFACE_DEEP)
@@ -292,109 +303,128 @@ fn draw_battery_card(ui: &mut egui::Ui, card: &BatteryDeviceCard, width: f32, is
         .corner_radius(CornerRadius::same(12))
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
-            ui.set_min_width(width - 26.0);
-            ui.set_max_width(width - 26.0);
+            ui.vertical(|ui| {
+                ui.set_min_width(inner_w);
+                ui.set_max_width(inner_w);
+                ui.spacing_mut().item_spacing.y = 6.0;
 
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(&card.name).size(13.0).strong().color(TEXT_PRIMARY));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    pill_badge(
-                        ui,
-                        &card.connection,
-                        CYAN_SOFT,
-                        SURFACE_ELEVATED,
-                        BORDER_SUBTLE,
-                    );
+                // Row 1: Device Name (truncated cleanly)
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&card.name)
+                            .size(13.5)
+                            .strong()
+                            .color(TEXT_PRIMARY),
+                    )
+                    .truncate(),
+                );
+
+                // Row 2: Connection + State pills
+                let st_txt = match card.state {
+                    BatteryChargeState::Charging => {
+                        if is_tr { "Şarj Oluyor" } else { "Charging" }
+                    }
+                    BatteryChargeState::Full => {
+                        if is_tr { "Tam Dolu" } else { "Full" }
+                    }
+                    BatteryChargeState::Sleeping => {
+                        if is_tr { "Uykuda (Son Bilinen)" } else { "Sleeping (Last Known)" }
+                    }
+                    BatteryChargeState::Wired => {
+                        if is_tr { "Kablolu" } else { "Wired" }
+                    }
+                    BatteryChargeState::Offline => {
+                        if is_tr { "Çevrimdışı" } else { "Offline" }
+                    }
+                    BatteryChargeState::Discharging => {
+                        if is_tr { "Pilde" } else { "Discharging" }
+                    }
+                };
+                let st_col = match card.state {
+                    BatteryChargeState::Charging | BatteryChargeState::Full => EMERALD_SOFT,
+                    BatteryChargeState::Sleeping => WARN_SOFT,
+                    _ => TEXT_MUTED,
+                };
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    pill_badge(ui, &card.connection, CYAN_SOFT, SURFACE_ELEVATED, BORDER_SUBTLE);
+                    pill_badge(ui, st_txt, st_col, SURFACE_ELEVATED, BORDER_SUBTLE);
                 });
-            });
 
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let pct_txt = card
-                    .percent
-                    .map(|p| format!("{p}%"))
-                    .unwrap_or_else(|| "--%".into());
-                let pct_col = card.percent.map(battery_color).unwrap_or(TEXT_MUTED);
-                ui.label(RichText::new(pct_txt).size(26.0).strong().color(pct_col));
-
-                ui.vertical(|ui| {
-                    let st_txt = match card.state {
-                        BatteryChargeState::Charging => {
-                            if is_tr { "Şarj Oluyor" } else { "Charging" }
-                        }
-                        BatteryChargeState::Full => {
-                            if is_tr { "Tam Dolu" } else { "Full" }
-                        }
-                        BatteryChargeState::Sleeping => {
-                            if is_tr { "Uykuda (Son Bilinen)" } else { "Sleeping (Last Known)" }
-                        }
-                        BatteryChargeState::Wired => {
-                            if is_tr { "Kablolu" } else { "Wired" }
-                        }
-                        BatteryChargeState::Offline => {
-                            if is_tr { "Çevrimdışı" } else { "Offline" }
-                        }
-                        BatteryChargeState::Discharging => {
-                            if is_tr { "Pilde" } else { "Discharging" }
-                        }
-                    };
-                    ui.label(RichText::new(st_txt).size(11.5).color(TEXT_MUTED));
+                // Row 3: Big Percentage + Voltage
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let pct_txt = card
+                        .percent
+                        .map(|p| format!("{p}%"))
+                        .unwrap_or_else(|| "--%".into());
+                    let pct_col = card.percent.map(battery_color).unwrap_or(TEXT_MUTED);
+                    ui.label(RichText::new(pct_txt).size(26.0).strong().color(pct_col));
                     if let Some(mv) = card.voltage_mv {
-                        ui.label(RichText::new(format!("{mv} mV")).size(10.5).color(TEXT_MUTED));
+                        ui.label(RichText::new(format!("{mv} mV")).size(12.0).color(TEXT_MUTED));
                     }
                 });
-            });
 
-            // Segmented Battery Progress Bar
-            ui.add_space(6.0);
-            let (bar_rect, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
-            let pct_f = card.percent.unwrap_or(0) as f32 / 100.0;
-            ui.painter()
-                .rect_filled(bar_rect, CornerRadius::same(4), SURFACE_ELEVATED);
-            let fill_rect = Rect::from_min_size(
-                bar_rect.min,
-                Vec2::new(bar_rect.width() * pct_f.clamp(0.0, 1.0), bar_rect.height()),
-            );
-            ui.painter().rect_filled(
-                fill_rect,
-                CornerRadius::same(4),
-                card.percent.map(battery_color).unwrap_or(TEXT_MUTED),
-            );
+                // Row 4: Segmented Battery Progress Bar
+                let (bar_rect, _) =
+                    ui.allocate_exact_size(Vec2::new(inner_w, 8.0), Sense::hover());
+                let pct_f = card.percent.unwrap_or(0) as f32 / 100.0;
+                ui.painter()
+                    .rect_filled(bar_rect, CornerRadius::same(4), SURFACE_ELEVATED);
+                let fill_rect = Rect::from_min_size(
+                    bar_rect.min,
+                    Vec2::new(bar_rect.width() * pct_f.clamp(0.0, 1.0), bar_rect.height()),
+                );
+                ui.painter().rect_filled(
+                    fill_rect,
+                    CornerRadius::same(4),
+                    card.percent.map(battery_color).unwrap_or(TEXT_MUTED),
+                );
 
-            // 24h Drain Sparkline
-            if card.history.len() >= 2 {
-                ui.add_space(6.0);
+                // Row 5: 24h Drain Sparkline
                 let (spark_rect, _) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 28.0), Sense::hover());
+                    ui.allocate_exact_size(Vec2::new(inner_w, 32.0), Sense::hover());
                 ui.painter()
                     .rect_filled(spark_rect, CornerRadius::same(6), SURFACE_ELEVATED);
-                let n = card.history.len();
-                let mut pts = Vec::with_capacity(n);
-                for (i, &(_, p)) in card.history.iter().enumerate() {
-                    let x = spark_rect.left()
-                        + 4.0
-                        + (i as f32 / (n - 1) as f32) * (spark_rect.width() - 8.0);
-                    let y = spark_rect.bottom()
-                        - 4.0
-                        - (p as f32 / 100.0) * (spark_rect.height() - 8.0);
-                    pts.push(Pos2::new(x, y));
+                if card.history.len() >= 2 {
+                    let n = card.history.len();
+                    let mut pts = Vec::with_capacity(n);
+                    for (i, &(_, p)) in card.history.iter().enumerate() {
+                        let x = spark_rect.left()
+                            + 5.0
+                            + (i as f32 / (n - 1) as f32) * (spark_rect.width() - 10.0);
+                        let y = spark_rect.bottom()
+                            - 5.0
+                            - (p as f32 / 100.0) * (spark_rect.height() - 10.0);
+                        pts.push(Pos2::new(x, y));
+                    }
+                    ui.painter().add(egui::Shape::line(pts, Stroke::new(1.6, CYAN)));
+                } else {
+                    ui.painter().text(
+                        spark_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        if is_tr {
+                            "24s pil geçmişi toplanıyor..."
+                        } else {
+                            "Collecting 24h battery history..."
+                        },
+                        egui::FontId::proportional(10.5),
+                        TEXT_MUTED,
+                    );
                 }
-                ui.painter().add(egui::Shape::line(pts, Stroke::new(1.5, CYAN)));
-            }
 
-            if let (Some(rate), Some(hrs)) = (card.drain_pct_per_hr, card.est_hours_left) {
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(if is_tr {
-                        format!("Tüketim: ~{rate:.1}%/saat · Kalan: ~{hrs:.1} saat")
-                    } else {
-                        format!("Drain: ~{rate:.1}%/hr · Est. left: ~{hrs:.1}h")
-                    })
-                    .size(10.5)
-                    .color(TEXT_MUTED),
-                );
-            }
+                if let (Some(rate), Some(hrs)) = (card.drain_pct_per_hr, card.est_hours_left) {
+                    ui.label(
+                        RichText::new(if is_tr {
+                            format!("Tüketim: ~{rate:.1}%/saat · Kalan: ~{hrs:.1} saat")
+                        } else {
+                            format!("Drain: ~{rate:.1}%/hr · Est. left: ~{hrs:.1}h")
+                        })
+                        .size(10.5)
+                        .color(TEXT_MUTED),
+                    );
+                }
+            });
         });
 }
 

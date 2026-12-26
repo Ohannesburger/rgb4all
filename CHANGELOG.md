@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.7.1] - 2026-12-26
+
+### Battery & Fan UI Layout Fix, Interactive 2D Curve Graph, 3-Way JSON Import & 4 Zero-RPM Fan Presets
+- **Fixed Card Bounds & Overflow (`battery_page.rs`, `fan_page.rs`):** Wrapped every Battery, Fan Control, and Curve grid cell in explicit `Layout::top_down` containers with bounded `inner_w`, `slider_width`, `ComboBox` width, and truncated titles so cards never overflow or clip.
+- **Interactive 2D Fan Curve Graph:** Added a `150 px` interactive `0–100°C × 0–100%` plot with grid lines, axis labels, live temperature crosshair + dot, draggable control points, double-click to add, and right-click to remove.
+- **3-Way FanControl `.json` Import (`win_os.rs`, `fancontrol_import.rs`):** Added native Windows `.json` file picker (`GetOpenFileNameW`), Win32 clipboard paste (`OpenClipboard` + `Ctrl+V` fallback), drag-and-drop `.json` import, and UTF-8 BOM stripping.
+- **4 Built-in Zero-RPM Fan Presets (`plugin-fan/src/presets.rs`):** Added one-click **Extra Silent** (modeled on Berkan's v291 config, 0% ≤ 54°C), **Silent**, **Medium**, and **High** presets with smart GPU/NZXT/Super I/O header binding and pump-tach safety.
+- **Engine & Hardware Fixes:** Fixed `/control/` → `/fan/` RPM/PWM pairing, eliminated false `FAIL-SAFE` alerts on unassigned `Curve: None` controls, fixed NZXT Kraken Elite V2 (`1E71:3012`) 512-byte HID status buffer reads, and improved Logitech `MX Master 3S` mouse classification + Smart Sleep state retention.
+
 ## [v0.7.0] - 2026-12-26
 
 ### Modular Plugin Architecture: Battery Dashboard & Fan Control + 60Hz Smoothness

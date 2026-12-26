@@ -1244,6 +1244,11 @@ async function renderWebFan() {
   $('btn-web-fan-toggle').hidden = !inst;
   $('btn-web-fan-reset').hidden = !inst;
   $('btn-web-fan-uninstall').hidden = !inst;
+  if ($('web-fan-presets')) $('web-fan-presets').hidden = !inst;
+  document.querySelectorAll('[data-fan-preset]').forEach((b) => {
+    b.classList.toggle('btn-primary', b.dataset.fanPreset === snap?.config?.active_preset);
+    b.classList.toggle('btn-ghost', b.dataset.fanPreset !== snap?.config?.active_preset);
+  });
   const host = $('web-fan-content');
   host.replaceChildren();
   if (!inst) {
@@ -1288,6 +1293,11 @@ $('btn-web-fan-toggle')?.addEventListener('click', async () => {
 });
 $('btn-web-fan-reset')?.addEventListener('click', () => api('/api/plugins/fan/reset-auto', 'POST').then(renderWebFan));
 $('btn-web-fan-uninstall')?.addEventListener('click', () => api('/api/plugins/fan/uninstall', 'POST').then(() => { renderWebFan(); refresh(); }));
+document.querySelectorAll('[data-fan-preset]').forEach((b) => {
+  b.addEventListener('click', () => {
+    api('/api/plugins/fan/preset', 'POST', { preset: b.dataset.fanPreset }).then(renderWebFan);
+  });
+});
 const _origRender = typeof render === 'function' ? render : null;
 if (_origRender) {
   window.addEventListener('load', () => {

@@ -10,7 +10,7 @@ pub use plugin_battery::{
 };
 pub use plugin_fan::{
     ControlCardSnap, CurveSnap, CustomSensorConfig, FanControlCardConfig, FanCurveConfig,
-    FanDashboardSnapshot, FanPluginConfig, FanPluginConfigPatch, FanSensorSnap,
+    FanDashboardSnapshot, FanPluginConfig, FanPluginConfigPatch, FanPreset, FanSensorSnap,
     HardwareBackendStatus, HysteresisConfig, MixFunction, TempSensorSnap,
 };
 use rgb_core::{
@@ -329,6 +329,8 @@ pub enum ApiCommand {
     UninstallFan,
     UpdateFanConfig(FanPluginConfigPatch),
     ImportFanControl(String),
+    ApplyFanPreset(FanPreset),
+    BrowseFanJsonFile(String),
     ResetFanAuto,
 }
 
@@ -356,6 +358,8 @@ pub enum ApiEvent {
     FolderSelected(PathBuf),
     BatterySnapshot(BatteryDashboardSnapshot),
     FanSnapshot(FanDashboardSnapshot),
+    FanImportError(String),
+    FanJsonFileLoaded { path: PathBuf, content: String },
 }
 
 pub struct ApiWorker {
@@ -575,7 +579,30 @@ impl ApiWorker {
                                     }
                                 }
                                 Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::FanImportError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::ApplyFanPreset(preset) => {
+                            let body = serde_json::json!({ "preset": preset });
+                            match client.post_plugin_json::<_, FanDashboardSnapshot>("/api/plugins/fan/preset", &body) {
+                                Ok(snap) => {
+                                    let _ = evt_tx.send(ApiEvent::FanSnapshot(snap));
+                                }
+                                Err(e) => {
                                     let _ = evt_tx.send(ApiEvent::ActionError(e.to_string()));
+                                }
+                            }
+                        }
+                        ApiCommand::BrowseFanJsonFile(title) => {
+                            if let Some(path) = rgb_core::win_os::browse_for_json_file(&title) {
+                                match std::fs::read_to_string(&path) {
+                                    Ok(content) => {
+                                        let _ = evt_tx.send(ApiEvent::FanJsonFileLoaded { path, content });
+                                    }
+                                    Err(e) => {
+                                        let _ = evt_tx.send(ApiEvent::FanImportError(e.to_string()));
+                                    }
                                 }
                             }
                         }
