@@ -3059,7 +3059,41 @@ impl RgbUiApp {
                         self.worker.send(ApiCommand::StartLocalDaemon);
                     }
                 }
+                if styled_icon_button(
+                    ui,
+                    Some(VectorIcon::Folder),
+                    "User Hardware Report",
+                    BtnStyle::SubtleCyan,
+                    true,
+                )
+                .on_hover_text(if matches!(lang, Lang::Tr) {
+                    "Anonim donanım raporu (PII içermez) oluşturup kurulum klasörüne 'User Hardware Report.json' olarak kaydeder."
+                } else {
+                    "Writes an anonymized hardware diagnostic report (zero PII) as 'User Hardware Report.json' inside the install directory."
+                })
+                .clicked()
+                {
+                    self.hw_report_status = Some((
+                        true,
+                        if matches!(lang, Lang::Tr) {
+                            "Oluşturuluyor...".into()
+                        } else {
+                            "Generating...".into()
+                        },
+                    ));
+                    self.worker.send(ApiCommand::GenerateHardwareReport);
+                }
             });
+            if let Some((ok, ref msg)) = self.hw_report_status {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(msg).size(11.0).color(if ok {
+                        EMERALD_SOFT
+                    } else {
+                        Color32::from_rgb(248, 113, 113)
+                    }),
+                );
+            }
             ui.add_space(6.0);
             let mut win_startup = self.setup_status.startup_task_enabled;
             if draw_auto_row(
