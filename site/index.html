@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rgb4all v0.7.3 — Unified RGB, Battery &amp; Fan Controller</title>
-  <meta name="description" content="Control multi-vendor PC RGB hardware from one ~5 MB RAM native Rust daemon plus optional native Windows UI. Zero bloatware, zero telemetry." />
+  <title>rgb4all v0.8.0 — Unified RGB, Battery, Fan &amp; Home Assistant Controller</title>
+  <meta name="description" content="Control multi-vendor PC RGB hardware, wireless batteries, fan curves, and Home Assistant lights from one ~6 MB native Rust daemon plus frameless Windows UI. Zero bloatware, zero telemetry." />
   <link rel="icon" type="image/png" href="assets/logo-icon.png" />
-  <link rel="stylesheet" href="style.css?v=0.7.3" />
+  <link rel="stylesheet" href="style.css?v=0.8.0" />
 </head>
 <body>
   <div class="ambient ambient-a" aria-hidden="true"></div>
@@ -16,7 +16,7 @@
     <a class="nav-brand" href="#top">
       <img src="assets/logo-icon.png" alt="rgb4all" />
       <span class="gradient-text">rgb4all</span>
-      <span class="pill-ver">v0.7.3</span>
+      <span class="pill-ver">v0.8.0</span>
     </a>
     <div class="nav-links">
       <a href="#live-demo" data-i18n="navDemo">Canlı Önizleme</a>
@@ -44,46 +44,62 @@
         <img class="hero-logo" src="assets/big-logo-animated.gif" alt="rgb4all animated logo" />
       </div>
       <div class="hero-badge" data-i18n="heroBadge">Açık Kaynak · GPL-2.0-or-later · Windows 10 &amp; 11</div>
-      <h1 data-i18n="heroTitle">Tüm RGB donanımlar için<br><span class="gradient-text">tek, ~4 MB saf Rust servisi.</span></h1>
+      <h1 data-i18n="heroTitle">Tüm RGB donanımlar, fanlar ve eviniz için<br><span class="gradient-text">tek, ~6 MB saf Rust servisi.</span></h1>
       <p class="hero-sub" data-i18n="heroSub">
-        Farklı markaların GB'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus ve DXGI Screen Ambience — sıfır Electron, sıfır WebView2, sıfır telemetri.
+        Farklı markaların GB'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt, DPI &amp; pil), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, fan eğrileri ve Home Assistant REST + MQTT köprüsü — sıfır Electron, sıfır WebView2, sıfır telemetri.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.7.3" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Installer İndir (v0.7.3)</a>
+        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.0" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Installer İndir (v0.8.0)</a>
         <a class="btn btn-ghost" href="https://github.com/Ohannesburger/rgb4all" target="_blank" rel="noopener noreferrer" data-i18n="ctaGithub">GitHub'da İncele</a>
       </div>
       <div class="hero-stats">
-        <div class="stat glass"><strong>4.85 MB</strong><span data-i18n="statRam">Boşta RAM</span></div>
+        <div class="stat glass"><strong>~6 MB</strong><span data-i18n="statRam">Boşta RAM</span></div>
         <div class="stat glass"><strong>0.0%</strong><span data-i18n="statCpu">Boşta CPU</span></div>
-        <div class="stat glass"><strong>~4 MB</strong><span data-i18n="statSize">Tek Taşınabilir .exe</span></div>
+        <div class="stat glass"><strong>~6 MB</strong><span data-i18n="statSize">Tek Taşınabilir .exe</span></div>
         <div class="stat glass"><strong>Δ = 0</strong><span data-i18n="statLeak">Handle / Bellek Sızıntısı</span></div>
       </div>
     </section>
 
-    <!-- 2. LIVE INTERACTIVE PREVIEW (ola + motion + two.js) -->
+    <!-- 2. LIVE INTERACTIVE PREVIEW (PC + Optional Home Assistant Living Room) -->
     <section class="section reveal" id="live-demo">
       <div class="section-head">
-        <span class="eyebrow" data-i18n="demoEyebrow">v0.7.3 İnteraktif Motor</span>
+        <span class="eyebrow" data-i18n="demoEyebrow">v0.8.0 İnteraktif Motor</span>
         <h2 data-i18n="demoTitle">Arayüzü Şimdi Tarayıcıda Dene</h2>
-        <p data-i18n="demoSub">Web UI ile aynı koyu glassmorphism tasarım dili ve canlı, çevrimdışı donanım önizleme sahnesi.</p>
+        <p data-i18n="demoSub">Web UI ile aynı koyu glassmorphism tasarım dili — <strong>+ HA Integration</strong> ile salon ışıklarını da canlı senkronize et.</p>
       </div>
       <div class="card glass demo-card">
-        <div class="demo-stage" id="site-rig-stage" aria-label="Interactive RGB preview"></div>
+        <div class="demo-panels" id="demo-panels">
+          <div class="demo-panel">
+            <div class="demo-panel-label" data-i18n="demoPcLabel">PC &amp; Aksesuarlar</div>
+            <div class="demo-stage" id="site-rig-stage" aria-label="Interactive PC RGB preview"></div>
+          </div>
+          <div class="demo-panel demo-ha-panel" id="demo-ha-panel" hidden>
+            <div class="demo-panel-label" data-i18n="demoHaLabel">Salon · Home Assistant (Ambilight + Tavan + Govee)</div>
+            <div class="demo-stage" id="site-ha-stage" aria-label="Interactive Living Room RGB preview"></div>
+          </div>
+        </div>
         <div class="demo-controls">
           <div class="demo-presets" id="demo-presets">
             <button class="demo-pill active" data-preset="cyan" data-i18n="dpCyan">Siber Mavi</button>
             <button class="demo-pill" data-preset="work" data-i18n="dpWork">Çalışma</button>
+            <button class="demo-pill" data-preset="gaming" data-i18n="dpGaming">Oyun</button>
             <button class="demo-pill" data-preset="rainbow" data-i18n="dpRainbow">Rainbow</button>
             <button class="demo-pill" data-preset="ambience" data-i18n="dpAmbience">Ekran Ambiyansı</button>
             <button class="demo-pill" data-preset="cinema" data-i18n="dpCinema">Sinema</button>
+            <button class="demo-pill" data-preset="aiload" data-i18n="dpAiLoad">AI Yükü</button>
             <button class="demo-pill" data-preset="red" data-i18n="dpRed">Tam Kırmızı</button>
             <button class="demo-pill" data-preset="night" data-i18n="dpNight">Gece</button>
-            <button class="demo-pill" data-preset="off" data-i18n="dpOff">Karart</button>
+            <button class="demo-pill" data-preset="off" data-i18n="dpOff">Kapalı</button>
+            <button class="demo-pill demo-ha-toggle" id="btn-ha-toggle" type="button" data-i18n="dpHaToggle">+ HA Integration</button>
           </div>
           <div class="demo-sliders">
             <label class="demo-bri">
               <span data-i18n="demoBri">Parlaklık</span>: <strong id="site-bri-val">100%</strong>
               <input type="range" id="site-bri" min="10" max="100" value="100" />
+            </label>
+            <label class="demo-bri">
+              <span data-i18n="demoSpeed">Hız</span>: <strong id="site-speed-val">1.0x</strong>
+              <input type="range" id="site-speed" min="2" max="30" value="10" />
             </label>
           </div>
           <div class="smooth-bar-track"><div class="smooth-bar-fill" id="site-smooth-bar"></div></div>
@@ -99,23 +115,23 @@
           <span class="frame-url">rgb4all · Native Windows UI Showcase (5.2s loop)</span>
         </div>
         <video class="promo-video" autoplay loop muted playsinline preload="metadata" poster="assets/promo-preview-strip.jpg">
-          <source src="assets/rgb4all-v0.5.2-promo.mp4?v=0.7.3" type="video/mp4" />
+          <source src="assets/rgb4all-v0.5.2-promo.mp4?v=0.8.0" type="video/mp4" />
         </video>
         <div class="promo-strip-wrap">
-          <img class="promo-strip" src="assets/promo-preview-strip.jpg?v=0.7.3" alt="rgb4all preview strip: Intro, Native Windows UI, GIT it on GitHub" />
+          <img class="promo-strip" src="assets/promo-preview-strip.jpg?v=0.8.0" alt="rgb4all preview strip: Intro, Native Windows UI, GIT it on GitHub" />
         </div>
         <div class="promo-actions">
           <a class="btn btn-small btn-ghost" href="assets/rgb4all-v0.5.2-promo.gif" target="_blank" rel="noopener noreferrer">GIF (854×480)</a>
           <a class="btn btn-small btn-ghost" href="assets/rgb4all-v0.5.2-promo.mp4" target="_blank" rel="noopener noreferrer">MP4 (1080p)</a>
-          <a class="btn btn-small btn-ghost" href="assets/hero-v0.7.3-tr.png" id="link-web-shot" target="_blank" rel="noopener noreferrer" data-i18n="btnWebShot">Web UI Görseli (v0.7.3)</a>
+          <a class="btn btn-small btn-ghost" href="assets/hero-v0.6.3-tr.png" id="link-web-shot" target="_blank" rel="noopener noreferrer" data-i18n="btnWebShot">Web UI Görseli (v0.8.0)</a>
         </div>
       </div>
       <div class="frame-wrap glass" style="margin-top:20px;">
         <div class="frame-bar">
           <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
-          <span class="frame-url">http://127.0.0.1:7878 · v0.7.3</span>
+          <span class="frame-url">http://127.0.0.1:7878 · v0.8.0</span>
         </div>
-        <img id="hero-shot" src="assets/hero-v0.7.3-tr.png?v=0.7.3" alt="rgb4all v0.7.3 control panel screenshot" />
+        <img id="hero-shot" src="assets/hero-v0.6.3-tr.png?v=0.8.0" alt="rgb4all v0.8.0 control panel screenshot" />
       </div>
       <p class="caption" data-i18n="shotCaption">Tekil <code>rgb4all.exe</code> içinde çerçevesiz Native Windows UI ve görev çubuğundan tek tıkla açılan sıfır-RAM Web UI (<code>:7878</code>).</p>
     </section>
@@ -165,27 +181,27 @@
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong data-i18n="bWinUi">rgb4all v0.7.3 Windows UI (yalnızca pencere açıkken)</strong>
-            <span class="violet" data-i18n="bWinUiVal">~55 – 60 MB RAM (kapalıyken 0 MB)</span>
+            <strong data-i18n="bWinUi">rgb4all v0.8.0 Windows UI (yalnızca pencere açıkken)</strong>
+            <span class="violet" data-i18n="bWinUiVal">~55 – 65 MB RAM (kapalıyken 0 MB)</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-ui" style="--w:10%"></div></div>
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong>rgb4all v0.7.3 (Peak HTTP + WS + 20 FPS)</strong>
-            <span class="accent">~17.3 MB RAM</span>
+            <strong>rgb4all v0.8.0 (Peak HTTP + WS + HA MQTT)</strong>
+            <span class="accent">~18 MB RAM</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-mid" style="--w:6%"></div></div>
         </div>
         <div class="bench-row">
           <div class="bench-label">
-            <strong data-i18n="bIdle">rgb4all v0.7.3 (Boşta / HW Offload)</strong>
-            <span class="good">~4.85 MB RAM · 0.0% CPU</span>
+            <strong data-i18n="bIdle">rgb4all v0.8.0 (Boşta / HW Offload)</strong>
+            <span class="good">~6 MB RAM · 0.0% CPU</span>
           </div>
           <div class="bar-track"><div class="bar-fill bar-light" style="--w:2%"></div></div>
         </div>
         <p class="bench-note" data-i18n="benchNote">
-          * Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Tekil rgb4all.exe penceresi kapatıldığında arka planda 0 MB arayüz RAM'i tüketir; 7/24 çalışan arka plan servisi yalnızca ~4.85–7 MB RAM kullanır.
+          * Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Tekil rgb4all.exe penceresi kapatıldığında arka planda 0 MB arayüz RAM'i tüketir; 7/24 çalışan arka plan servisi (RGB + Pil + Fan + HA MQTT) yalnızca ~6–8 MB RAM kullanır.
         </p>
       </div>
     </section>
@@ -253,9 +269,11 @@
         <div class="rm-item glass done"><span class="rm-ver">v0.5.1–2</span><span data-i18n="rm052">Güvenlik sertleştirmesi (CSP, loopback varsayılan, zip-bomb &amp; allowlist, poison-safe lock) &amp; ortak <code>rgb-smbus</code> refactor</span></div>
         <div class="rm-item glass done"><span class="rm-ver">v0.5.3</span><span data-i18n="rm053">Razer Bugfix — Cobra Pro (<code>0x00B0</code>) &amp; modern fareler için <code>tx=0x1F</code> ve yanıt doğrulama</span></div>
         <div class="rm-item glass done"><span class="rm-ver">v0.6.0–1</span><span data-i18n="rm060">Tekil <code>rgb4all.exe</code>, markalı <code>.msi</code> kurulum &amp; <code>uninstall.exe</code>, çerçevesiz UI, Kulaklık önizleme, tray auto-updater &amp; G915 uyku düzeltmesi</span></div>
-        <div class="rm-item glass done accent-border"><span class="rm-ver">v0.6.2–3</span><span data-i18n="rm063">Tray çıkış senkronizasyonu, Windows ile Başlat, 15 efekt / 28 profil (Genel Kontrol açılır menüsü) + 16 global renk, donmayan <code>uninstall.exe</code>, <code>zip 9.10.1</code> &amp; SHA-sabitli CI</span></div>
-        <div class="rm-item glass"><span class="rm-ver">v0.7</span><span data-i18n="rmNext">Tam ev destekli Home Assistant entegrasyonu (planlandı) — MQTT, OpenRGB SDK, Nanoleaf, Philips Hue &amp; Govee</span></div>
-        <div class="rm-item glass"><span class="rm-ver">v0.8</span><span data-i18n="rm08">Kablosuz Pil &amp; Çevre Birimi Merkezi (planlandı) — tray pil %, 12 saat tahmin &amp; hızlı mouse DPI seçici</span></div>
+        <div class="rm-item glass done"><span class="rm-ver">v0.6.2–3</span><span data-i18n="rm063">Tray çıkış senkronizasyonu, Windows ile Başlat, 15 efekt / 28 profil (Genel Kontrol açılır menüsü) + 16 global renk, donmayan <code>uninstall.exe</code>, <code>zip 9.10.1</code> &amp; SHA-sabitli CI</span></div>
+        <div class="rm-item glass done"><span class="rm-ver">v0.7.0–3</span><span data-i18n="rm073">Kablosuz Pil Merkezi (Logitech PRO X &amp; DualSense HID dahil), Fan &amp; Pompa Eğrisi Kontrolü (RPM/% + tester + teşhis), kompakt başlık çubuğu, unified pill UI, eksik sürücü uyarıları &amp; Logitech mouse DPI/Polling Rate ayarı</span></div>
+        <div class="rm-item glass done accent-border"><span class="rm-ver">v0.8.0</span><span data-i18n="rm080"><strong>Home Assistant REST + MQTT Auto-Discovery:</strong> PC Online (LWT), CPU/GPU/Tahmini PC Watt &amp; yük/RAM sensörleri, küratörlü Favoriler/Işıklar/Anahtarlar panelleri, Philips Ambilight 2 aşamalı senkron + otomatik video moduna dönüş, tek tık <code>User Hardware Report</code></span></div>
+        <div class="rm-item glass"><span class="rm-ver">v0.9</span><span data-i18n="rm09"><strong>Planlandı:</strong> Bug Squash &amp; Kod İmzalı Uygulama (Code-Signed MSI &amp; .exe — SmartScreen uyarısız kurulum)</span></div>
+        <div class="rm-item glass"><span class="rm-ver">v1.0</span><span data-i18n="rm10"><strong>Planlandı:</strong> Feature-Complete Major Release — tam kararlı genel sürüm</span></div>
       </div>
     </section>
 
@@ -277,19 +295,19 @@
           </ul>
         </div>
         <div class="card glass arch-box">
-          <h4 data-i18n="aLayer2">rgb4all v0.7.3 Çekirdek</h4>
+          <h4 data-i18n="aLayer2">rgb4all v0.8.0 Çekirdek</h4>
           <ul>
             <li>Axum HTTP/WS (CSP · constant_time_eq · Loopback)</li>
             <li>RgbEngine (0% Idle · Poison-Safe · HW Offload · DXGI)</li>
-            <li>GUI/CLI Setup &amp; SHA-256 Updater (50 MB Cap)</li>
-            <li>GitHub Actions CI (cargo test --locked)</li>
+            <li>plugin-battery · plugin-fan · plugin-ha (REST + MQTT)</li>
+            <li>User Hardware Report · GUI/CLI Setup · SHA-256 Updater</li>
           </ul>
         </div>
         <div class="card glass arch-box">
-          <h4 data-i18n="aLayer3">Donanım Sürücüleri (15 Crate)</h4>
+          <h4 data-i18n="aLayer3">Donanım Sürücüleri (16 Crate)</h4>
           <ul>
-            <li>driver-logitech (HID++ 2.0 + 0x8071)</li>
-            <li>driver-nzxt (Direct2024Plus + Hue2)</li>
+            <li>driver-logitech (HID++ 2.0 + 0x8071 + DPI + PRO X)</li>
+            <li>driver-nzxt (Direct2024Plus + Hue2 + Fan/Pump)</li>
             <li>driver-colorful (HID + NVAPI I2C)</li>
             <li>rgb-smbus (Shared PawnIO · ProgramFiles-First)</li>
             <li>driver-corsair (Intel I801) &amp; driver-amd (PIIX4)</li>
@@ -310,7 +328,7 @@
           <button class="btn btn-small" id="copy-cmd" data-i18n="copyBtn">Kopyala</button>
         </div>
         <div class="crowd-steps">
-          <span data-i18n="cs1"><strong>1.</strong> <code>rgb4all-diag.json</code> üret</span>
+          <span data-i18n="cs1"><strong>1.</strong> Ayarlar → <strong>User Hardware Report</strong> veya CLI ile <code>User Hardware Report.json</code> üret</span>
           <span data-i18n="cs2"><strong>2.</strong> GitHub Issue'da model adını yaz</span>
           <span data-i18n="cs3"><strong>3.</strong> Yeni sürümde test et veya PR aç</span>
         </div>
@@ -322,7 +340,7 @@
   <footer class="footer">
     <div class="footer-left">
       <img src="assets/logo-full.png" alt="rgb4all" />
-      <span>rgb4all v0.7.3 · GPL-2.0-or-later · Open Source</span>
+      <span>rgb4all v0.8.0 · GPL-2.0-or-later · Open Source</span>
       <span class="footer-sep" aria-hidden="true">·</span>
       <a href="/aydinlatma-metni">Aydınlatma Metni</a>
       <span class="footer-sep" aria-hidden="true">·</span>
@@ -337,7 +355,7 @@
   <script src="vendor/ola.min.js"></script>
   <script src="vendor/motion.min.js"></script>
   <script src="vendor/two.min.js"></script>
-  <script src="app.js?v=0.7.3"></script>
+  <script src="app.js?v=0.8.0"></script>
   <!-- Cloudflare Web Analytics (cookie-less) -->
   <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "df1a2367a5fa40fd958e9d75713c9c6b"}'></script>
 </body>

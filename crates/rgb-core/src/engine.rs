@@ -818,6 +818,10 @@ impl RgbEngine {
         count
     }
 
+    pub fn config(&self) -> AppConfig {
+        lock_unpoisoned(&self.config).clone()
+    }
+
     pub fn save_config(&self, path: &std::path::Path) -> anyhow::Result<()> {
         let cfg = lock_unpoisoned(&self.config);
         cfg.save(path)

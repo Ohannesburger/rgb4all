@@ -5,6 +5,16 @@ use serde_json::Value;
 pub struct LhmSnapshot {
     pub cpu_temp_c: Option<f32>,
     pub gpu_temp_c: Option<f32>,
+    #[serde(default)]
+    pub cpu_power_w: Option<f32>,
+    #[serde(default)]
+    pub gpu_power_w: Option<f32>,
+    #[serde(default)]
+    pub cpu_load_pct: Option<f32>,
+    #[serde(default)]
+    pub gpu_load_pct: Option<f32>,
+    #[serde(default)]
+    pub ram_used_pct: Option<f32>,
 }
 
 pub async fn poll_lhm(client: &reqwest::Client, url: &str) -> Option<LhmSnapshot> {
@@ -39,6 +49,30 @@ fn walk_node(node: &Value, snap: &mut LhmSnapshot, parent_hint: &str) {
                 }
             }
         }
+    } else if sensor_type == "Power" || val_str.ends_with(" W") {
+        if let Some(watts) = parse_unit_value(val_str, "W") {
+            let combined = format!("{} {}", parent_hint, text).to_lowercase();
+            if combined.contains("gpu package")
+                || (combined.contains("gpu power") && snap.gpu_power_w.is_none())
+            {
+                snap.gpu_power_w = Some(watts);
+            } else if combined.contains("cpu package")
+                || (combined.contains("package") && combined.contains("cpu") && snap.cpu_power_w.is_none())
+            {
+                snap.cpu_power_w = Some(watts);
+            }
+        }
+    } else if sensor_type == "Load" || val_str.ends_with(" %") {
+        if let Some(pct) = parse_unit_value(val_str, "%") {
+            let combined = format!("{} {}", parent_hint, text).to_lowercase();
+            if combined.contains("cpu total") {
+                snap.cpu_load_pct = Some(pct);
+            } else if combined.contains("gpu core") {
+                snap.gpu_load_pct = Some(pct);
+            } else if combined.contains("memory") && !combined.contains("virtual") && snap.ram_used_pct.is_none() {
+                snap.ram_used_pct = Some(pct);
+            }
+        }
     }
 
     if let Some(children) = node.get("Children").and_then(|v| v.as_array()) {
@@ -49,6 +83,10 @@ fn walk_node(node: &Value, snap: &mut LhmSnapshot, parent_hint: &str) {
 }
 
 fn parse_celsius(s: &str) -> Option<f32> {
-    let cleaned = s.replace("°C", "").replace(',', ".").trim().to_string();
+    parse_unit_value(s, "°C")
+}
+
+fn parse_unit_value(s: &str, unit: &str) -> Option<f32> {
+    let cleaned = s.replace(unit, "").replace(',', ".").trim().to_string();
     cleaned.split_whitespace().next()?.parse::<f32>().ok()
 }

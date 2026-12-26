@@ -19,9 +19,9 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.7.3-00b4ff" alt="Sürüm v0.7.3">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.8.0-00b4ff" alt="Sürüm v0.8.0">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
-  <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-4.85%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="4.85 MB Boşta RAM, %0 CPU">
+  <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-~6%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="~6 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
@@ -50,12 +50,14 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Neler Yapabilirsiniz? (`v0.7.3`)
+## Neler Yapabilirsiniz? (`v0.8.0`)
 
 - **Modüler Ek Modüller (Kurulana kadar %0 CPU/RAM yükü):**
+  - **Home Assistant (`plugin-ha`):** REST API + `rumqttc` MQTT Auto-Discovery köprüsü ile **`PC Online` (LWT)**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, sıcaklıklar, fan/pompa RPM, RGB profil & fan preset kontrolü ve kablosuz pil % sensörleri. Küratörlü **Favoriler (vektör kalp ikonu)**, **RGB Lights**, **Switches & Fans**, **Scenes**, aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + 150 ms + `hs_color`) ve PC senkronu kapatıldığında otomatik `FOLLOW_VIDEO: STANDARD` dönüşü.
   - **Pil Durumu (`plugin-battery`):** **Logitech HID++** (G915 TKL, G903, MX Master 3S, **PRO X Kablosuz Kulaklık**), **Razer** ve **Sony DualSense / DualSense Edge** (USB & Bluetooth) için canlı %, mV voltaj, akıllı uyku algılama, 24s tüketim grafiği ve tepsi özeti.
   - **Fan & Soğutma (`plugin-fan`):** **NVIDIA NVAPI**, **NZXT Kraken USB HID** ve **PawnIO Super I/O & Intel MSR** destekli 2D eğri editörü, 3 yöntemli **FanControl `.json` içe aktarma**, 4 **Zero-RPM hazır profil**, **Pompa Güvenlik Kilidi (`≥%40`)**, **`% PWM` / `RPM` kontrol geçişi**, **Global & Bireysel Fan Tester**, **Fan Bul / Identifier (Δ RPM)** ve BIOS/Auto koruması.
-- **Kesintisiz Sıcaklık Telemetrisi (`GPU °C · CPU °C`):** LHM arka plan okuması + yerel NVAPI/PawnIO fallback (LHM kapalıyken bile çalışır).
+- **Tek Tık `User Hardware Report`:** **Ayarlar** sekmesinden kişisel veri içermeyen `User Hardware Report.json` raporunu doğrudan kurulum klasörüne kaydedin.
+- **Kesintisiz Sıcaklık, Güç & Yük Telemetrisi:** LHM arka plan okuması + yerel **NVAPI / NVML / Win32 / PawnIO** fallback (LHM kapalıyken bile çalışır).
 - **Donanım Odaklı Sekmeler & Sadeleştirilmiş Arayüz:** **RGB Stüdyo · Donanım · Profiller · Pil Durumu · Fan & Soğutma · Otomasyon · Ayarlar**, tek `Power: ON/OFF` tuşu, 60Hz yumuşak geçişler, hız ayarı ve ayar hover açıklamaları.
 
 - **Tekil `rgb4all.exe` + Özel `uninstall.exe` + Web UI (`:7878`)** — `rgb4all.exe` çalıştırıldığında çerçevesiz native Windows UI açılır ve arka plan servisini otomatik başlatır; ~5 MB RAM isteyenler Ayarlar'dan Web UI'a geçebilir (`Windows UI Kullan` / `Web UI Kullan`). Markalı WiX `.msi` kurulumu (`rgb4all-v0.7.3-installer-x64.msi`) ve donmayan `uninstall.exe` dahildir.
@@ -136,7 +138,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Yol Haritası (`v0.1.x` → `v0.7.3+`)
+## Yol Haritası (`v0.1.x` → `v1.0`)
 
 - **`v0.1.0` *(İlk Sürüm)*:** Çekirdek servis, 4 marka (Logitech, NZXT, Colorful, Corsair), gömülü Web UI (`:7878`), System Tray, REST/WS API ve LHM `TempReactive`.
 - **`v0.1.1` *(Minor)*:** Atomik `state.json` kalıcılığı, dinamik `PawnIO` keşfi ve anonim HA şablonu.
@@ -154,9 +156,10 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.6.0` *(MSI & Otomatik Güncelleyici)*:** Klasör seçilebilir resmi WiX v5 `.msi` kurulum sihirbazı, sıfır `powershell.exe`/`cmd.exe`, tray **"Güncellemeleri Kontrol Et..."**, **`All done`** ekranı, sol kenar çubuğu UI ve **Logitech G915 TKL uyku düzeltmesi**.
 - **`v0.6.1` *(Tek Exe, Çerçevesiz UI, Kulaklık Önizleme & Markalı Installer)*:** Masaüstü UI ve servis **tek `rgb4all.exe`** içinde birleştirildi (Windows UI varsayılan, ~5 MB RAM isteyenlere Web UI opsiyonel), tekil instance odaklama kilidi, entegre pencere kontrolleri + tam kutu ampullü kedi logosu, özel **`uninstall.exe`**, **Kulaklık (`Headset`)** desteği ve canlı önizlemesi, markalı `.msi` görselleri ve **`installer` / `portable`** paket isimlendirmesi.
 - **`v0.6.2` *(Tray Çıkış Senkronizasyonu, Başlangıç Anahtarı, 15 Global Efekt / 28 Profil & Donmayan Kaldırıcı)*:** Görev çubuğundan çıkışta UI'ın açık kalıp servisi yeniden başlatması düzeltildi, `pill_toggle_switch` tıklama hatası giderilip **"Windows ile Başlat"** anahtarı eklendi, `uninstall.exe` `%TEMP%`'e kopyalanıp arka planda çalışacak şekilde güncellendi (*"Ayarlarımı koru"* seçiliyken kilitlenme giderildi), üst Hızlı Profiller **10** adetle sınırlandırılıp **16 Global Renk + 15 Efekt + 18 ekstra hazır profil** Genel Kontrol açılır menüsüne eklendi.
-- **`v0.7.3` *(Güncel — Güvenlik Sertleştirmesi & Supply-Chain Güncellemesi)*:** `zip` crate'i `2.6.1` → `9.10.1` sürümüne yükseltildi (9 OSV/RustSec açığı kapatıldı), `release.yml` içindeki tüm GitHub Actions adımları commit SHA'lara sabitlendi (`attest-build-provenance@v4.2.2`), Web UI'daki `innerHTML` temizlemeleri `replaceChildren()` ile değiştirildi ve `rgb4all.com` için KVKK/GDPR `/aydinlatma-metni` & `/cerez-politikasi` sayfaları eklendi.
-- **`v0.7.0` *(Planlandı)*:** **Tam ev destekli Home Assistant entegrasyonu** — MQTT Auto-Discovery, dahili OpenRGB SDK sunucusu (`:6742`) ve Nanoleaf / Philips Hue / Govee oda/ev senkronizasyonu.
-- **`v0.8.0` *(Planlandı)*:** **Kablosuz Pil & Çevre Birimi Merkezi** — görev çubuğu pil yüzdesi, 12 saatlik şarj tahmini, hızlı mouse DPI seçici ve HA pil sensörleri.
+- **`v0.7.0–v0.7.3` *(Pil, Fan & Kompakt UI)*:** Modüler **Pil Durumu** (`plugin-battery`, PRO X Kablosuz Kulaklık & DualSense dahil) ve **Fan & Soğutma** (`plugin-fan`, 2D eğri editörü, FanControl `.json` içe aktarma, RPM/% geçiş, Pompa Güvenlik Kilidi, Global/Bireysel Tester & Fan Bul), kompakt başlık çubuğu, unified pill UI, eksik sürücü bağlantıları ve Logitech HID++ 2.0 **mouse DPI & Polling Rate** ayarı.
+- **`v0.8.0` *(Güncel — Home Assistant Entegrasyonu & Güç Telemetrisi)*:** İsteğe bağlı `plugin-ha` (16. workspace crate) — **REST + MQTT Auto-Discovery**, **LWT `PC Online`**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, küratörlü **Favoriler (vektör kalp ikonu)** / **RGB Lights** / **Switches & Fans** / **Scenes** + aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + otomatik `FOLLOW_VIDEO: STANDARD` dönüşü), Win32 `Ctrl+V` yapıştırma ve Ayarlar'da tek tık **`User Hardware Report`** butonu.
+- **`v0.9` *(Planlandı)*:** **Bug Squash & Kod İmzalı Uygulama** — kararlılık temizliği ve SmartScreen uyarısız imzalı MSI / `.exe` sürümü.
+- **`v1.0` *(Planlandı)*:** **Feature-Complete Major Release** — tam kararlı genel sürüm.
 
 ---
 
@@ -164,7 +167,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 `rgb4all` bireysel olarak geliştirilen açık kaynak bir projedir ve piyasadaki tüm RGB donanımlara fiziksel erişimim yok — **paylaşacağınız donanım raporları desteği herkes için büyütmemizi sağlar.**
 
-1. **Cihazlarınızı tarayın (kişisel veri içermez):** PowerShell'de `.\rgb4all.exe scan --probe` veya anonim `rgb4all-diag.json` raporu için `.\rgb4all.exe diag --export` komutunu çalıştırın.
+1. **Donanım raporu oluşturun (kişisel veri içermez):** Uygulamada **Ayarlar → User Hardware Report** butonuna tıklayarak (`User Hardware Report.json` kurulum klasörüne kaydedilir) veya PowerShell'de `.\rgb4all.exe diag --export` çalıştırarak anonim rapor üretin.
 2. **GitHub Issue açın:** [**Issues → New Issue**](https://github.com/Ohannesburger/rgb4all/issues/new) üzerinden cihazın **tam marka/modelini**, `scan --probe` çıktısını (VID/PID & UsagePage) ve kablolu/kablosuz bilgisini paylaşın.
 3. **Test edin veya PR gönderin:** Rust geliştiricisiyseniz doğrudan Pull Request açabilir, ya da yeni sürümlerin kendi cihazınızda çalışıp çalışmadığını bildirebilirsiniz.
 

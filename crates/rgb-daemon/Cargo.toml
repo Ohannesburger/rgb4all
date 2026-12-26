@@ -27,6 +27,8 @@ driver-razer = { path = "../driver-razer" }
 driver-steelseries = { path = "../driver-steelseries" }
 plugin-battery = { path = "../plugin-battery" }
 plugin-fan = { path = "../plugin-fan" }
+plugin-ha = { path = "../plugin-ha" }
+rumqttc = { version = "0.24", default-features = false }
 rgb-core = { path = "../rgb-core" }
 rgb-hid = { path = "../rgb-hid" }
 rgb-ui = { path = "../rgb-ui" }
