@@ -367,7 +367,7 @@ fn default_bind() -> String {
     "0.0.0.0:7878".to_string()
 }
 fn default_fps() -> u32 {
-    20
+    60
 }
 fn default_lhm_url() -> String {
     "http://127.0.0.1:8085/data.json".to_string()

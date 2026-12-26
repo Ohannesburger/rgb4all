@@ -159,31 +159,36 @@ impl EffectKind {
 }
 
 pub fn build_effect(kind: EffectKind, color: RgbColor) -> Effect {
+    build_effect_with_speed(kind, color, 1.0)
+}
+
+pub fn build_effect_with_speed(kind: EffectKind, color: RgbColor, speed: f32) -> Effect {
+    let s = speed.clamp(0.1, 5.0);
     match kind {
         EffectKind::Off => Effect::Off,
         EffectKind::Static => Effect::Static { color },
-        EffectKind::Breathing => Effect::Breathing { color, speed: 1.0 },
+        EffectKind::Breathing => Effect::Breathing { color, speed: s },
         EffectKind::ColorPulse => Effect::ColorPulse {
             color,
             secondary: RgbColor::new(157, 0, 255),
-            speed: 1.0,
+            speed: s,
         },
-        EffectKind::Rainbow => Effect::Rainbow { speed: 1.0 },
-        EffectKind::SpectrumCycle => Effect::SpectrumCycle { speed: 1.0 },
+        EffectKind::Rainbow => Effect::Rainbow { speed: s },
+        EffectKind::SpectrumCycle => Effect::SpectrumCycle { speed: s },
         EffectKind::Wave => Effect::Wave {
             colors: vec![
                 color,
                 RgbColor::new(160, 40, 255),
                 RgbColor::new(0, 255, 180),
             ],
-            speed: 0.8,
+            speed: 0.8 * s,
         },
-        EffectKind::Cyberpunk => Effect::Cyberpunk { speed: 1.0 },
-        EffectKind::Aurora => Effect::Aurora { speed: 0.8 },
-        EffectKind::Sunset => Effect::Sunset { speed: 0.8 },
-        EffectKind::Candle => Effect::Candle { color, speed: 1.0 },
-        EffectKind::Strobe => Effect::Strobe { color, speed: 1.0 },
-        EffectKind::Police => Effect::Police { speed: 1.0 },
+        EffectKind::Cyberpunk => Effect::Cyberpunk { speed: s },
+        EffectKind::Aurora => Effect::Aurora { speed: 0.8 * s },
+        EffectKind::Sunset => Effect::Sunset { speed: 0.8 * s },
+        EffectKind::Candle => Effect::Candle { color, speed: s },
+        EffectKind::Strobe => Effect::Strobe { color, speed: s },
+        EffectKind::Police => Effect::Police { speed: s },
         EffectKind::TempReactive => Effect::TempReactive {
             source: "GPU".into(),
             low_c: 40.0,
@@ -191,7 +196,7 @@ pub fn build_effect(kind: EffectKind, color: RgbColor) -> Effect {
             cold_color: RgbColor::new(0, 200, 255),
             hot_color: RgbColor::new(255, 40, 20),
         },
-        EffectKind::ScreenAmbience => Effect::ScreenAmbience { speed: 1.0 },
+        EffectKind::ScreenAmbience => Effect::ScreenAmbience { speed: s },
     }
 }
 

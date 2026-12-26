@@ -888,6 +888,21 @@ pub fn stop_conflicting_vendor_apps() {
             let mut cmd = Command::new("taskkill");
             let _ = configure_hidden_cmd(&mut cmd).args(["/F", "/IM", p]).output();
         }
+        // Disable Windows 11 Dynamic Lighting so LampArray does not contend with rgb4all.
+        let mut cmd = Command::new("reg");
+        let _ = configure_hidden_cmd(&mut cmd)
+            .args([
+                "add",
+                r"HKCU\Software\Microsoft\Lighting",
+                "/v",
+                "AmbientLightingEnabled",
+                "/t",
+                "REG_DWORD",
+                "/d",
+                "0",
+                "/f",
+            ])
+            .output();
     }
 }
 

@@ -829,6 +829,8 @@ impl RgbEngine {
             (cfg.server.fps.clamp(1, 60), cfg.server.lhm_url.clone())
         };
         let frame_dt = Duration::from_secs_f64(1.0 / (fps as f64));
+        let mut ticker = tokio::time::interval(frame_dt);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let keepalive_dt = Duration::from_millis(150);
         let start = Instant::now();
         let client = reqwest::Client::builder()
@@ -946,7 +948,7 @@ impl RgbEngine {
             }
 
             tokio::select! {
-                _ = tokio::time::sleep(frame_dt) => {}
+                _ = ticker.tick() => {}
                 _ = self.notify.notified() => {}
             }
         }

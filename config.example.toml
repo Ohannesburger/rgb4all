@@ -7,7 +7,7 @@ bind = "0.0.0.0:7878"
 lan_enabled = true
 # Optional API token required on /api/* and /ws when non-empty (Authorization: Bearer <token> or X-API-Token)
 # api_token = "change-me"
-fps = 20
+fps = 60
 lhm_url = "http://127.0.0.1:8085/data.json"
 
 [automation]

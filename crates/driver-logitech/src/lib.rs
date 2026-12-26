@@ -339,7 +339,7 @@ impl LogitechDevice {
             && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
         if is_rapid
             && color != RgbColor::BLACK
-            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(200))
+            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(15))
         {
             return Ok(());
         }
@@ -421,7 +421,7 @@ impl LogitechDevice {
             && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
         if is_rapid
             && color != RgbColor::BLACK
-            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(120))
+            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(15))
         {
             return Ok(());
         }

@@ -21,6 +21,7 @@ const I18N = {
     hdrMaster: 'Master Control (All Devices)',
     lblColor: 'Color',
     lblBrightness: 'Brightness',
+    lblSpeed: 'Speed',
     lblEffect: 'Effect',
     applyAll: 'Apply to All',
     hdrAutomation: 'Smart Automation (Default: OFF)',
@@ -110,6 +111,7 @@ const I18N = {
     hdrMaster: 'Genel Kontrol (Tüm Cihazlar)',
     lblColor: 'Renk',
     lblBrightness: 'Parlaklık',
+    lblSpeed: 'Geçiş Hızı',
     lblEffect: 'Efekt',
     applyAll: 'Tümüne Uygula',
     hdrAutomation: 'Akıllı Otomasyon (Varsayılan: KAPALI)',
@@ -257,6 +259,7 @@ function setLang(lang, persistRemote = false) {
   $('hdr-master').textContent = t('hdrMaster');
   $('lbl-color').textContent = t('lblColor');
   $('lbl-brightness').textContent = t('lblBrightness');
+  if ($('lbl-speed')) $('lbl-speed').textContent = t('lblSpeed');
   $('lbl-effect').textContent = t('lblEffect');
   $('btn-apply-all').textContent = t('applyAll');
   $('hdr-automation').textContent = t('hdrAutomation');
@@ -331,20 +334,21 @@ function hslToRgb(h, s, l) {
   return { r: (r1 + m) * 255, g: (g1 + m) * 255, b: (b1 + m) * 255 };
 }
 
-function buildEffect(type, color) {
+function buildEffect(type, color, speed = 1.0) {
+  const s = Math.max(0.1, Math.min(5.0, Number(speed) || 1.0));
   switch (type) {
     case 'Off': return { type: 'Off' };
-    case 'Breathing': return { type: 'Breathing', color, speed: 1.0 };
-    case 'ColorPulse': return { type: 'ColorPulse', color, secondary: { r: 157, g: 0, b: 255 }, speed: 1.0 };
-    case 'Rainbow': return { type: 'Rainbow', speed: 1.0 };
-    case 'SpectrumCycle': return { type: 'SpectrumCycle', speed: 1.0 };
-    case 'Wave': return { type: 'Wave', colors: [color, { r: 160, g: 40, b: 255 }, { r: 0, g: 255, b: 180 }], speed: 0.8 };
-    case 'Cyberpunk': return { type: 'Cyberpunk', speed: 1.0 };
-    case 'Aurora': return { type: 'Aurora', speed: 0.8 };
-    case 'Sunset': return { type: 'Sunset', speed: 0.8 };
-    case 'Candle': return { type: 'Candle', color, speed: 1.0 };
-    case 'Strobe': return { type: 'Strobe', color, speed: 1.0 };
-    case 'Police': return { type: 'Police', speed: 1.0 };
+    case 'Breathing': return { type: 'Breathing', color, speed: s };
+    case 'ColorPulse': return { type: 'ColorPulse', color, secondary: { r: 157, g: 0, b: 255 }, speed: s };
+    case 'Rainbow': return { type: 'Rainbow', speed: s };
+    case 'SpectrumCycle': return { type: 'SpectrumCycle', speed: s };
+    case 'Wave': return { type: 'Wave', colors: [color, { r: 160, g: 40, b: 255 }, { r: 0, g: 255, b: 180 }], speed: 0.8 * s };
+    case 'Cyberpunk': return { type: 'Cyberpunk', speed: s };
+    case 'Aurora': return { type: 'Aurora', speed: 0.8 * s };
+    case 'Sunset': return { type: 'Sunset', speed: 0.8 * s };
+    case 'Candle': return { type: 'Candle', color, speed: s };
+    case 'Strobe': return { type: 'Strobe', color, speed: s };
+    case 'Police': return { type: 'Police', speed: s };
     case 'TempReactive': return {
       type: 'TempReactive',
       source: 'GPU',
@@ -353,7 +357,7 @@ function buildEffect(type, color) {
       cold_color: { r: 0, g: 200, b: 255 },
       hot_color: { r: 255, g: 40, b: 20 },
     };
-    case 'ScreenAmbience': return { type: 'ScreenAmbience', speed: 1.0 };
+    case 'ScreenAmbience': return { type: 'ScreenAmbience', speed: s };
     default: return { type: 'Static', color };
   }
 }
@@ -1046,6 +1050,11 @@ $('global-brightness').oninput = (e) => {
   const fill = $('smooth-bar-fill');
   if (fill) fill.style.width = `${e.target.value}%`;
 };
+if ($('global-speed')) {
+  $('global-speed').oninput = (e) => {
+    $('speed-val').textContent = `${parseFloat(e.target.value).toFixed(2)}x`;
+  };
+}
 $('master-preset-select')?.addEventListener('change', (e) => {
   const name = e.target.value;
   if (!name) return;
@@ -1055,9 +1064,10 @@ $('btn-apply-all').onclick = (e) => {
   motionAnim(e.currentTarget, { scale: [1, 0.94, 1] }, { duration: 0.22 });
   const color = hexToRgb($('global-color').value);
   const brightness = parseInt($('global-brightness').value, 10);
+  const speed = parseFloat($('global-speed')?.value || '1.0');
   const effType = $('global-effect').value;
   api('/api/all/effect', 'POST', {
-    effect: buildEffect(effType, color),
+    effect: buildEffect(effType, color, speed),
     brightness,
   }).then(render).catch(() => {});
 };

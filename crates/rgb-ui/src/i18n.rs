@@ -143,6 +143,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "lbl_brightness") => "Brightness",
         (Lang::Tr, "lbl_brightness") => "Parlaklık",
 
+        (Lang::En, "lbl_speed") => "Speed",
+        (Lang::Tr, "lbl_speed") => "Geçiş Hızı",
+
         (Lang::En, "lbl_effect") => "Effect",
         (Lang::Tr, "lbl_effect") => "Efekt",
 

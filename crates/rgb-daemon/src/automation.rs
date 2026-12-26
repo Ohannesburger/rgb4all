@@ -30,7 +30,35 @@ pub fn detect_vendor_conflicts() -> Vec<String> {
             found.push((*label).to_string());
         }
     }
+    if is_windows_dynamic_lighting_enabled() {
+        found.push("Windows Dynamic Lighting".to_string());
+    }
     found
+}
+
+#[cfg(windows)]
+fn is_windows_dynamic_lighting_enabled() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let Ok(out) = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Lighting",
+            "/v",
+            "AmbientLightingEnabled",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines().any(|line| {
+        line.contains("AmbientLightingEnabled") && line.trim_end().ends_with("0x1")
+    })
 }
 
 #[cfg(not(windows))]

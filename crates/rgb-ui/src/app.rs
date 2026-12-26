@@ -1,5 +1,6 @@
 use crate::api::{
-    build_effect, normalize_base_url, open_external_url, ApiCommand, ApiEvent, ApiWorker,
+    build_effect, build_effect_with_speed, normalize_base_url, open_external_url, ApiCommand,
+    ApiEvent, ApiWorker,
     AutomationPatch, EffectKind, StatusResponse, UiSettings, UpdateCheckResult,
 };
 use crate::i18n::{detect_default_lang, localize_history_kind, localize_profile_name, tr, Lang};
@@ -145,6 +146,7 @@ pub struct RgbUiApp {
     master_color: [u8; 3],
     master_hex: String,
     master_brightness: u8,
+    master_speed: f32,
     master_effect: EffectKind,
     initial_color_synced: bool,
 
@@ -237,6 +239,7 @@ impl RgbUiApp {
             master_color: [0, 180, 255],
             master_hex: "#00B4FF".into(),
             master_brightness: 100,
+            master_speed: 1.0,
             master_effect: EffectKind::Static,
             initial_color_synced: false,
             brand_filter: BrandFilter::All,
@@ -882,7 +885,11 @@ impl RgbUiApp {
                         if self.daemon_online {
                             let col = RgbColor::new(rgb[0], rgb[1], rgb[2]);
                             self.worker.send(ApiCommand::SetAllEffect {
-                                effect: build_effect(self.master_effect, col),
+                                effect: build_effect_with_speed(
+                                    self.master_effect,
+                                    col,
+                                    self.master_speed,
+                                ),
                                 brightness: self.master_brightness,
                             });
                         }
@@ -1006,6 +1013,23 @@ impl RgbUiApp {
                     .show_value(false)
                     .suffix("%"),
             );
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new(format!(
+                    "{}: {:.2}x",
+                    tr(lang, "lbl_speed"),
+                    self.master_speed
+                ))
+                .size(11.5)
+                .color(TEXT_MUTED),
+            );
+            ui.add_sized(
+                [slider_w, 24.0],
+                egui::Slider::new(&mut self.master_speed, 0.2..=3.0)
+                    .step_by(0.05)
+                    .show_value(false)
+                    .suffix("x"),
+            );
         });
     }
 
@@ -1049,7 +1073,11 @@ impl RgbUiApp {
                     self.master_color[2],
                 );
                 self.worker.send(ApiCommand::SetAllEffect {
-                    effect: build_effect(self.master_effect, col),
+                    effect: build_effect_with_speed(
+                        self.master_effect,
+                        col,
+                        self.master_speed,
+                    ),
                     brightness: self.master_brightness,
                 });
             }
