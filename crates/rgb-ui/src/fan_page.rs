@@ -9,7 +9,7 @@ use crate::theme::{
     VectorIcon, BORDER_SUBTLE, CYAN, CYAN_SOFT, DANGER, EMERALD_SOFT, SURFACE_DEEP,
     SURFACE_ELEVATED, TEXT_MUTED, TEXT_PRIMARY, WARN_SOFT,
 };
-use eframe::egui::{self, Color32, ComboBox, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, Color32, ComboBox, CornerRadius, Pos2, RichText, Sense, Stroke, Vec2};
 
 impl RgbUiApp {
     pub fn draw_fan_page(&mut self, ui: &mut egui::Ui) {

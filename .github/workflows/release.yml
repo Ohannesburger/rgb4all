@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -31,7 +31,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${env:GITHUB_REF_NAME}"
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.3" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.7.0" }
           $portable = "rgb4all-$tag-portable-windows-x86_64"
           $msiStage = "msi-stage-$tag"
           New-Item -ItemType Directory -Force -Path $portable | Out-Null
@@ -60,7 +60,7 @@ jobs:
           DOTNET_ROLL_FORWARD: Major
         run: |
           $tag = "${env:GITHUB_REF_NAME}"
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.3" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.7.0" }
           $ver = ($tag.TrimStart('v').Split('-')[0])
           dotnet tool update --global wix --version 5.0.2
           wix extension add -g WixToolset.UI.wixext/5.0.2
@@ -73,7 +73,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${env:GITHUB_REF_NAME}"
-          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.6.3" }
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v0.7.0" }
           $portable = "rgb4all-$tag-portable-windows-x86_64"
           $zip = "$portable.zip"
           $msi = "rgb4all-$tag-installer-x64.msi"
@@ -100,7 +100,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           files: |
             rgb4all-*-installer-x64.msi
