@@ -381,8 +381,63 @@ pub fn apply_verified_bundle(
 
     if let Some(ref cfg_ex) = bundle.config_example {
         let _ = std::fs::write(install_dir.join("config.example.toml"), cfg_ex);
-        logs.push("Updated config.example.toml (kept existing config.toml & state.json).".into());
+        logs.push("Updated config.example.toml.".into());
     }
+
+    let cfg_path = install_dir.join("config.toml");
+    let mut cfg_migrated = false;
+    if let Ok(raw_cfg) = std::fs::read_to_string(&cfg_path) {
+        let mut changed = false;
+        let updated_cfg: String = raw_cfg
+            .lines()
+            .map(|line| {
+                if line.trim() == "fps = 20" {
+                    changed = true;
+                    "fps = 60"
+                } else {
+                    line
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        if changed {
+            let final_cfg = if raw_cfg.ends_with('\n') {
+                format!("{updated_cfg}\r\n")
+            } else {
+                updated_cfg
+            };
+            if std::fs::write(&cfg_path, final_cfg).is_ok() {
+                cfg_migrated = true;
+                logs.push("Migrated config.toml (fps: 20 -> 60; preserved user settings & state.json).".into());
+            }
+        }
+    }
+    if !cfg_migrated {
+        logs.push("Preserved existing config.toml & state.json.".into());
+    }
+
+    let mut updated_files = vec![
+        current_daemon_exe
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("rgb4all.exe")
+            .to_string(),
+    ];
+    if bundle.ui_exe.is_some() {
+        updated_files.push(if cfg!(windows) {
+            "rgb4all-ui.exe".to_string()
+        } else {
+            "rgb4all-ui".to_string()
+        });
+    }
+    if bundle.config_example.is_some() {
+        updated_files.push("config.example.toml".to_string());
+    }
+    if cfg_migrated {
+        updated_files.push("config.toml (fps=60)".to_string());
+    }
+    updated_files.push("install.log".to_string());
+    logs.push(format!("Updated files: {}", updated_files.join(", ")));
 
     rgb_core::win_os::update_uninstall_display_version(&bundle.version);
     logs.push("Updated Windows Uninstall registry version.".into());
