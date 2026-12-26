@@ -15,8 +15,8 @@ use plugin_fan::{
 };
 use plugin_ha::{
     apply_profile_rules, build_discovery_payloads, call_ha_service, fetch_ha_entities,
-    mqtt::parse_inbound_command, push_rgb_to_synced_lights, HaDashboardSnapshot, HaInboundCommand,
-    HaPluginConfig, HaPluginConfigPatch,
+    mqtt::parse_inbound_command, push_rgb_to_synced_lights, restore_ambilight_video_mode,
+    HaDashboardSnapshot, HaInboundCommand, HaPluginConfig, HaPluginConfigPatch,
 };
 use rgb_core::RgbEngine;
 use serde::{Deserialize, Serialize};
@@ -193,14 +193,42 @@ impl PluginManager {
         self: &Arc<Self>,
         patch: HaPluginConfigPatch,
     ) -> HaDashboardSnapshot {
-        let active = {
+        let (active, restore_list, restore_cfg) = {
             let mut cfg = self.ha_cfg.write().unwrap_or_else(|e| e.into_inner());
+            let prev_sync_enabled = cfg.sync_lights_enabled;
+            let prev_synced = cfg.synced_entity_ids.clone();
             patch.apply_to(&mut cfg);
             let _ = cfg.save(&self.plugins_dir.join("ha.json"));
             let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
             snap.config = cfg.clone();
-            cfg.installed && cfg.enabled
+
+            let mut to_restore = Vec::new();
+            for eid in &prev_synced {
+                let removed = !cfg.synced_entity_ids.iter().any(|x| x == eid);
+                let sync_turned_off = prev_sync_enabled && !cfg.sync_lights_enabled;
+                if removed || sync_turned_off {
+                    if snap
+                        .entities
+                        .iter()
+                        .any(|e| e.entity_id == *eid && e.has_manual_effect)
+                    {
+                        to_restore.push(eid.clone());
+                    }
+                }
+            }
+            (cfg.installed && cfg.enabled, to_restore, cfg.clone())
         };
+        if !restore_list.is_empty() && !restore_cfg.ha_token.trim().is_empty() {
+            tokio::spawn(async move {
+                let client = reqwest::Client::builder()
+                    .timeout(Duration::from_secs(4))
+                    .build()
+                    .unwrap_or_default();
+                for eid in restore_list {
+                    let _ = restore_ambilight_video_mode(&client, &restore_cfg, &eid).await;
+                }
+            });
+        }
         if active {
             self.spawn_ha_workers();
             self.refresh_ha_entities().await
@@ -1078,8 +1106,15 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
     }
     let node = cfg.sanitized_node_id();
     let client_id = format!("rgb4all_{node}_{}", std::process::id());
+    let avail_topic = format!("rgb4all/{node}/availability");
     let mut opts = MqttOptions::new(client_id, cfg.mqtt_host.trim(), cfg.mqtt_port.max(1));
     opts.set_keep_alive(Duration::from_secs(30));
+    opts.set_last_will(rumqttc::LastWill::new(
+        avail_topic.clone(),
+        "offline",
+        QoS::AtLeastOnce,
+        true,
+    ));
     if !cfg.mqtt_user.trim().is_empty() {
         opts.set_credentials(cfg.mqtt_user.trim(), cfg.mqtt_pass.clone());
     }
@@ -1118,7 +1153,7 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
     let mgr_pub = Arc::clone(&mgr);
     let client_pub = client.clone();
     let node_pub = node.clone();
-    let pub_task = tokio::spawn(async move {
+    let _pub_task = tokio::spawn(async move {
         loop {
             let cur_cfg = mgr_pub.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
             if !cur_cfg.installed || !cur_cfg.enabled || !cur_cfg.mqtt_enabled {
@@ -1168,6 +1203,55 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
                     let _ = client_pub
                         .publish(format!("rgb4all/{node_pub}/gpu_temp/state"), QoS::AtMostOnce, false, format!("{g:.1}"))
                         .await;
+                }
+                let win_cpu_load = rgb_core::win_os::read_cpu_load_pct();
+                let win_ram = rgb_core::win_os::read_ram_usage_pct();
+                let (nvml_power, nvml_load) = rgb_core::win_os::read_nvml_power_and_load();
+
+                let cpu_load = lhm.cpu_load_pct.or(win_cpu_load);
+                let gpu_load = nvml_load.or(lhm.gpu_load_pct);
+                let ram_pct = win_ram.or(lhm.ram_used_pct);
+                let gpu_w = nvml_power.or(lhm.gpu_power_w);
+                let cpu_w = lhm
+                    .cpu_power_w
+                    .or_else(|| cpu_load.map(|l| (15.0 + l * 0.85).clamp(15.0, 180.0)));
+                let pc_w = match (cpu_w, gpu_w) {
+                    (Some(c), Some(g)) => Some(c + g + 35.0),
+                    (Some(c), None) => Some(c + 45.0),
+                    (None, Some(g)) => Some(g + 55.0),
+                    _ => None,
+                };
+                for (k, val) in [
+                    ("cpu_power", cpu_w),
+                    ("gpu_power", gpu_w),
+                    ("pc_power", pc_w),
+                ] {
+                    if let Some(v) = val {
+                        let _ = client_pub
+                            .publish(
+                                format!("rgb4all/{node_pub}/{k}/state"),
+                                QoS::AtMostOnce,
+                                false,
+                                format!("{v:.1}"),
+                            )
+                            .await;
+                    }
+                }
+                for (k, val) in [
+                    ("cpu_load", cpu_load),
+                    ("gpu_load", gpu_load),
+                    ("ram_usage", ram_pct),
+                ] {
+                    if let Some(v) = val {
+                        let _ = client_pub
+                            .publish(
+                                format!("rgb4all/{node_pub}/{k}/state"),
+                                QoS::AtMostOnce,
+                                false,
+                                format!("{v:.0}"),
+                            )
+                            .await;
+                    }
                 }
             }
             let fsnap = mgr_pub.fan_snapshot();
@@ -1242,6 +1326,9 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
         match eventloop.poll().await {
             Ok(Event::Incoming(Packet::ConnAck(_))) => {
                 mgr.ha_snap.write().unwrap_or_else(|e| e.into_inner()).mqtt_connected = true;
+                let _ = client
+                    .publish(avail_topic.clone(), QoS::AtLeastOnce, true, "online")
+                    .await;
             }
             Ok(Event::Incoming(Packet::Publish(p))) => {
                 if let Some(cmd) = parse_inbound_command(&node, &p.topic, &p.payload) {
@@ -1284,7 +1371,7 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
         }
     }
     #[allow(unreachable_code)]
-    pub_task.abort();
+    _pub_task.abort();
 }
 
 #[cfg(windows)]

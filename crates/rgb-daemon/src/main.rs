@@ -263,7 +263,7 @@ fn cmd_scan(probe: bool, cfg: &AppConfig) -> Result<()> {
     Ok(())
 }
 
-fn build_diag_report(cfg: &AppConfig) -> serde_json::Value {
+pub(crate) fn build_diag_report(cfg: &AppConfig) -> serde_json::Value {
     let devs = rgb_hid::enumerate_hid_devices();
     let hid_summary: Vec<serde_json::Value> = devs
         .iter()
@@ -329,6 +329,27 @@ fn build_diag_report(cfg: &AppConfig) -> serde_json::Value {
         "hid_interfaces": hid_summary,
         "discovered_controllers": discovered,
     })
+}
+
+pub(crate) fn write_user_hardware_report(cfg: &AppConfig) -> Result<PathBuf> {
+    let report = build_diag_report(cfg);
+    let pretty = serde_json::to_string_pretty(&report)?;
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let primary = exe_dir.join("User Hardware Report.json");
+    if std::fs::write(&primary, &pretty).is_ok() {
+        return Ok(primary);
+    }
+    let fallback_dir = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("rgb4all");
+    let _ = std::fs::create_dir_all(&fallback_dir);
+    let fallback = fallback_dir.join("User Hardware Report.json");
+    std::fs::write(&fallback, &pretty)?;
+    Ok(fallback)
 }
 
 fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {

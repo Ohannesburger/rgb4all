@@ -365,6 +365,7 @@ pub enum ApiCommand {
         rgb_color: Option<[u8; 3]>,
         brightness: Option<u8>,
     },
+    GenerateHardwareReport,
 }
 
 #[derive(Debug, Clone)]
@@ -395,6 +396,7 @@ pub enum ApiEvent {
     FanJsonFileLoaded { path: PathBuf, content: String },
     MouseTuning { device_id: String, info: MouseTuningInfo },
     HaSnapshot(HaDashboardSnapshot),
+    HardwareReportSaved(Result<String, String>),
 }
 
 pub struct ApiWorker {
@@ -742,6 +744,21 @@ impl ApiWorker {
                             match client.post_plugin_json::<_, HaDashboardSnapshot>("/api/plugins/ha/entity/control", &body) {
                                 Ok(snap) => { let _ = evt_tx.send(ApiEvent::HaSnapshot(snap)); }
                                 Err(e) => { let _ = evt_tx.send(ApiEvent::ActionError(e.to_string())); }
+                            }
+                        }
+                        ApiCommand::GenerateHardwareReport => {
+                            match client.post_plugin_empty::<serde_json::Value>("/api/hardware/report") {
+                                Ok(v) => {
+                                    let p = v
+                                        .get("path")
+                                        .and_then(|x| x.as_str())
+                                        .unwrap_or("User Hardware Report.json")
+                                        .to_string();
+                                    let _ = evt_tx.send(ApiEvent::HardwareReportSaved(Ok(p)));
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(ApiEvent::HardwareReportSaved(Err(e.to_string())));
+                                }
                             }
                         }
                         ApiCommand::StartLocalDaemon => match spawn_local_daemon() {

@@ -164,6 +164,7 @@ pub struct RgbUiApp {
     update_checking: bool,
     update_applying: bool,
     update_status_msg: Option<String>,
+    hw_report_status: Option<(bool, String)>,
     pub(crate) battery_snap: Option<BatteryDashboardSnapshot>,
     pub(crate) fan_snap: Option<FanDashboardSnapshot>,
     pub(crate) show_fan_import_modal: bool,
@@ -284,6 +285,7 @@ impl RgbUiApp {
             update_checking: true,
             update_applying: false,
             update_status_msg: None,
+            hw_report_status: None,
             battery_snap: None,
             fan_snap: None,
             show_fan_import_modal: false,
@@ -472,6 +474,14 @@ impl RgbUiApp {
                     self.ha_mqtt_user_input = snap.config.mqtt_user.clone();
                     self.ha_snap = Some(snap);
                 }
+                ApiEvent::HardwareReportSaved(res) => match res {
+                    Ok(path) => {
+                        self.hw_report_status = Some((true, path));
+                    }
+                    Err(e) => {
+                        self.hw_report_status = Some((false, e));
+                    }
+                },
             }
         }
     }
@@ -2142,6 +2152,40 @@ impl RgbUiApp {
                                         .size(11.0)
                                         .color(TEXT_MUTED),
                                 );
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                                    let btn_resp = crate::theme::styled_icon_button(
+                                        ui,
+                                        Some(VectorIcon::Folder),
+                                        "User Hardware Report",
+                                        BtnStyle::SubtleCyan,
+                                        true,
+                                    )
+                                    .on_hover_text(if matches!(lang, Lang::Tr) {
+                                        "Anonim donanım raporu (PII içermez) oluşturup kurulum klasörüne 'User Hardware Report.json' olarak kaydeder."
+                                    } else {
+                                        "Writes an anonymized hardware diagnostic report (zero PII) as 'User Hardware Report.json' inside the install directory."
+                                    });
+                                    if btn_resp.clicked() {
+                                        self.hw_report_status = Some((
+                                            true,
+                                            if matches!(lang, Lang::Tr) {
+                                                "Oluşturuluyor...".into()
+                                            } else {
+                                                "Generating...".into()
+                                            },
+                                        ));
+                                        self.worker.send(ApiCommand::GenerateHardwareReport);
+                                    }
+                                    if let Some((ok, ref msg)) = self.hw_report_status {
+                                        ui.label(
+                                            RichText::new(msg)
+                                                .size(11.0)
+                                                .color(if ok { EMERALD_SOFT } else { Color32::from_rgb(248, 113, 113) }),
+                                        );
+                                    }
+                                });
                             });
 
                         ui.add_space(10.0);

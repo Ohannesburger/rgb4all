@@ -7,7 +7,10 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use mqtt::{build_discovery_payloads, HaInboundCommand};
-pub use rest::{apply_profile_rules, call_ha_service, fetch_ha_entities, push_rgb_to_synced_lights};
+pub use rest::{
+    apply_profile_rules, call_ha_service, fetch_ha_entities, push_rgb_to_synced_lights,
+    restore_ambilight_video_mode,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HaProfileRule {

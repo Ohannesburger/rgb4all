@@ -1,5 +1,22 @@
 # Changelog
 
+## [v0.8.0] - 2026-12-26
+
+### Home Assistant Integration, Power/Load Telemetry, Ambilight 2-Stage Sync, Vector Heart Icons & User Hardware Report
+- **Home Assistant Plugin (`crates/plugin-ha`, 16th workspace crate):** Optional zero-overhead integration combining **REST API** (`fetch_ha_entities`, `call_ha_service`, `push_rgb_to_synced_lights`, `apply_profile_rules`) and **`rumqttc 0.24` MQTT Auto-Discovery**.
+- **PC Availability (LWT) & Power/Load/RAM Telemetry (`rgb-core`, `plugin-ha`, `rgb-daemon`):**
+  - Added retained MQTT Last Will (`rgb4all/{node}/availability` → `online`/`offline`) exposed as `PC Online` (`binary_sensor`, `device_class: connectivity`) and linked as `availability_topic` on every discovered HA entity.
+  - Added zero-dependency Win32 `GlobalMemoryStatusEx` (RAM %), `GetSystemTimes` delta (CPU Load %), dynamic `nvml.dll` (`GPU Power W`, `GPU Load %`), and extended `lhm.rs` parsing for `Power`/`Load` nodes.
+  - Published **`CPU Power (W)`**, **`GPU Power (W)`**, **`Estimated PC Power (W)`**, **`CPU Load (%)`**, **`GPU Load (%)`**, and **`RAM Usage (%)`** sensors to HA for long-term energy tracking.
+- **Philips TV Ambilight 2-Stage Sync & Auto-Restore (`plugin-ha/src/rest.rs`, `plugins.rs`):**
+  - Switched Ambilight updates to a 2-stage sequence (`effect: "Mode: manual"` → 150 ms → `hs_color` + `brightness`), filtered out `rgb4all`'s own MQTT light to prevent self-loops, and automatically restored `FOLLOW_VIDEO: STANDARD` when PC sync is disabled or the TV is unchecked.
+- **Curated HA UI & Vector Heart Icon (`ha_page.rs`, `theme.rs`):**
+  - Organized entities into **Favorites**, **RGB Lights**, **Switches & Fans**, **Scenes**, and **Browse All** with a searchable **+ Add Device** picker.
+  - Added custom vector `VectorIcon::Heart { filled }` / `heart_icon_button()` (gray outline → bright red filled heart) replacing missing Unicode star glyphs.
+  - Added Win32 `Ctrl+V` clipboard paste support and dedicated `Paste` buttons for `HA URL` & `Token`.
+- **One-Click `User Hardware Report` (`rgb-daemon`, `rgb-ui`):** Added `POST /api/hardware/report` and a **Settings → User Hardware Report** button writing anonymized `User Hardware Report.json` (zero PII) into the install directory (with `%LOCALAPPDATA%\rgb4all` fallback).
+- **UI Layout Fix & Website/Docs Refresh:** Fixed `draw_auto_row` full-height stretch on Automation & Settings, upgraded `rgb4all.com` interactive preview with **+ HA Integration** Living Room panel (Philips Ambilight TV, Ceiling Light, Govee Uplighter) + **Speed slider**, and added `v0.9` (Bug Squash & Code-Signed App) & `v1.0` (Feature-Complete Major Release) roadmap milestones.
+
 ## [v0.7.3] - 2026-12-26
 
 ### Compact Header, Unified Pill System, Mouse DPI/Polling Rate & Missing Driver Links

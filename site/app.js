@@ -7,27 +7,33 @@ const I18N = {
     navArch: 'Mimari',
     navCrowd: 'Katkıda Bulun',
     heroBadge: 'Açık Kaynak · GPL-2.0-or-later · Windows 10 & 11',
-    heroTitle: 'Tüm RGB donanımlar için<br><span class="gradient-text">tek, ~4 MB saf Rust servisi.</span>',
-    heroSub: 'Farklı markaların GB\'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus ve DXGI Screen Ambience — sıfır Electron, sıfır WebView2, sıfır telemetri.',
-    ctaDownload: 'Installer İndir (v0.7.3)',
+    heroTitle: 'Tüm RGB donanımlar, fanlar ve eviniz için<br><span class="gradient-text">tek, ~6 MB saf Rust servisi.</span>',
+    heroSub: 'Farklı markaların GB\'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt, DPI & pil), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, fan eğrileri ve Home Assistant REST + MQTT köprüsü — sıfır Electron, sıfır WebView2, sıfır telemetri.',
+    ctaDownload: 'Installer İndir (v0.8.0)',
     ctaGithub: 'GitHub\'da İncele',
     statRam: 'Boşta RAM',
     statCpu: 'Boşta CPU',
     statSize: 'Tek Taşınabilir .exe',
     statLeak: 'Handle / Bellek Sızıntısı',
-    demoEyebrow: 'v0.7.3 İnteraktif Motor',
+    demoEyebrow: 'v0.8.0 İnteraktif Motor',
     demoTitle: 'Arayüzü Şimdi Tarayıcıda Dene',
-    demoSub: 'Web UI ile aynı koyu glassmorphism tasarım dili ve canlı, çevrimdışı donanım önizleme sahnesi.',
+    demoSub: 'Web UI ile aynı koyu glassmorphism tasarım dili — <strong>+ HA Integration</strong> ile salon ışıklarını da canlı senkronize et.',
+    demoPcLabel: 'PC & Aksesuarlar',
+    demoHaLabel: 'Salon · Home Assistant (Ambilight + Tavan + Govee)',
     dpCyan: 'Siber Mavi',
     dpWork: 'Çalışma',
+    dpGaming: 'Oyun',
     dpRainbow: 'Rainbow',
     dpAmbience: 'Ekran Ambiyansı',
     dpCinema: 'Sinema',
+    dpAiLoad: 'AI Yükü',
     dpRed: 'Tam Kırmızı',
     dpNight: 'Gece',
-    dpOff: 'Karart',
+    dpOff: 'Kapalı',
+    dpHaToggle: '+ HA Integration',
     demoBri: 'Parlaklık',
-    btnWebShot: 'Web UI Görseli (v0.7.3)',
+    demoSpeed: 'Hız',
+    btnWebShot: 'Web UI Görseli (v0.8.0)',
     shotCaption: 'Tekil rgb4all.exe içinde çerçevesiz Native Windows UI ve görev çubuğundan tek tıkla açılan sıfır-RAM Web UI (:7878).',
     visionEyebrow: 'Vizyon',
     visionTitle: 'Masaüstünden Odaya ve Tüm Eve',
@@ -42,10 +48,10 @@ const I18N = {
     benchTitle: 'GB\'larca Bloatware Yerine ~5 MB Rust',
     benchSub: 'Windows 11 Pro x64 üzerinde 6 fiziksel RGB kontrolcünün tamamı aktifken ölçülen gerçek değerler.',
     bVendors: '4 Üretici RGB Yazılımı (Toplam)',
-    bWinUi: 'rgb4all v0.7.3 Windows UI (yalnızca pencere açıkken)',
-    bWinUiVal: '~55 – 60 MB RAM (kapalıyken 0 MB)',
-    bIdle: 'rgb4all v0.7.3 (Boşta / HW Offload)',
-    benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Tekil rgb4all.exe penceresi kapatıldığında arka planda 0 MB arayüz RAM\'i tüketir; 7/24 çalışan arka plan servisi yalnızca ~4.85–7 MB RAM kullanır.',
+    bWinUi: 'rgb4all v0.8.0 Windows UI (yalnızca pencere açıkken)',
+    bWinUiVal: '~55 – 65 MB RAM (kapalıyken 0 MB)',
+    bIdle: 'rgb4all v0.8.0 (Boşta / HW Offload)',
+    benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Tekil rgb4all.exe penceresi kapatıldığında arka planda 0 MB arayüz RAM\'i tüketir; 7/24 çalışan arka plan servisi (RGB + Pil + Fan + HA MQTT) yalnızca ~6–8 MB RAM kullanır.',
     hwEyebrow: 'Donanım & Yol Haritası',
     hwTitle: 'Desteklenen Markalar ve Gelecek Planı',
     tagActive: 'Aktif',
@@ -72,19 +78,21 @@ const I18N = {
     rm053: 'Razer Bugfix — Cobra Pro (<code>0x00B0</code>) &amp; modern fareler için <code>tx=0x1F</code> ve yanıt doğrulama',
     rm060: 'Tekil <code>rgb4all.exe</code>, markalı <code>.msi</code> kurulum &amp; <code>uninstall.exe</code>, çerçevesiz UI, Kulaklık önizleme, tray auto-updater &amp; G915 uyku düzeltmesi',
     rm063: 'Tray çıkış senkronizasyonu, Windows ile Başlat, 15 efekt / 28 profil (Genel Kontrol açılır menüsü) + 16 global renk, donmayan <code>uninstall.exe</code>, <code>zip 9.10.1</code> &amp; SHA-sabitli CI',
-    rmNext: 'Tam ev destekli Home Assistant entegrasyonu (planlandı) — MQTT, OpenRGB SDK, Nanoleaf, Philips Hue &amp; Govee',
-    rm08: 'Kablosuz Pil &amp; Çevre Birimi Merkezi (planlandı) — tray pil %, 12 saat tahmin &amp; hızlı mouse DPI seçici',
+    rm073: 'Kablosuz Pil Merkezi (Logitech PRO X &amp; DualSense HID dahil), Fan &amp; Pompa Eğrisi Kontrolü (RPM/% + tester + teşhis), kompakt başlık çubuğu, unified pill UI, eksik sürücü uyarıları &amp; Logitech mouse DPI/Polling Rate ayarı',
+    rm080: '<strong>Home Assistant REST + MQTT Auto-Discovery:</strong> PC Online (LWT), CPU/GPU/Tahmini PC Watt &amp; yük/RAM sensörleri, küratörlü Favoriler/Işıklar/Anahtarlar panelleri, Philips Ambilight 2 aşamalı senkron + otomatik video moduna dönüş, tek tık <code>User Hardware Report</code>',
+    rm09: '<strong>Planlandı:</strong> Bug Squash &amp; Kod İmzalı Uygulama (Code-Signed MSI &amp; .exe — SmartScreen uyarısız kurulum)',
+    rm10: '<strong>Planlandı:</strong> Feature-Complete Major Release — tam kararlı genel sürüm',
     archEyebrow: 'Mimari',
     archTitle: 'Modüler ve Sıfır-Şişkinlik Rust Katmanları',
     aLayer1: 'İstemciler & Otomasyon',
-    aLayer2: 'rgb4all v0.7.3 Çekirdek',
-    aLayer3: 'Donanım Sürücüleri (15 Crate)',
+    aLayer2: 'rgb4all v0.8.0 Çekirdek',
+    aLayer3: 'Donanım Sürücüleri (16 Crate)',
     crowdEyebrow: 'Topluluk Desteği',
     crowdTitle: 'rgb4all\'ı Birlikte Evrensel Yapalım',
     crowdSub: 'Piyasadaki her RGB donanıma fiziksel erişimim yok. Kişisel veri içermeyen tek bir JSON raporuyla kendi cihazının desteklenmesine katkı sağlayabilirsin.',
     copyBtn: 'Kopyala',
     copiedBtn: 'Kopyalandı',
-    cs1: '<strong>1.</strong> <code>rgb4all-diag.json</code> üret',
+    cs1: '<strong>1.</strong> Ayarlar → <strong>User Hardware Report</strong> veya CLI ile <code>User Hardware Report.json</code> üret',
     cs2: '<strong>2.</strong> GitHub Issue\'da model adını yaz',
     cs3: '<strong>3.</strong> Yeni sürümde test et veya PR aç',
     crowdCta: 'Donanım Raporu Gönder (Issue)',
@@ -97,27 +105,33 @@ const I18N = {
     navArch: 'Architecture',
     navCrowd: 'Contribute',
     heroBadge: 'Open Source · GPL-2.0-or-later · Windows 10 & 11',
-    heroTitle: 'One ~4 MB native Rust daemon<br><span class="gradient-text">for all your RGB hardware.</span>',
-    heroSub: 'Replace gigabytes of vendor RGB bloatware. Direct USB HID, Logitech HID++ 2.0 (hardware offload), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, and DXGI Screen Ambience — zero Electron, zero WebView2, zero telemetry.',
-    ctaDownload: 'Download Installer (v0.7.3)',
+    heroTitle: 'One ~6 MB native Rust daemon<br><span class="gradient-text">for your PC, fans &amp; whole home.</span>',
+    heroSub: 'Replace gigabytes of vendor bloatware. Direct USB HID, Logitech HID++ 2.0 (HW offload, DPI & battery), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, fan curves, and Home Assistant REST + MQTT bridge — zero Electron, zero WebView2, zero telemetry.',
+    ctaDownload: 'Download Installer (v0.8.0)',
     ctaGithub: 'View on GitHub',
     statRam: 'Idle RAM',
     statCpu: 'Idle CPU',
     statSize: 'Single Portable .exe',
     statLeak: 'Handle / Memory Leak',
-    demoEyebrow: 'v0.7.3 Interactive Engine',
+    demoEyebrow: 'v0.8.0 Interactive Engine',
     demoTitle: 'Try the Interface Live in Your Browser',
-    demoSub: 'Same dark glassmorphism design language as the daemon Web UI with a live offline hardware preview scene.',
+    demoSub: 'Same dark glassmorphism design language — toggle <strong>+ HA Integration</strong> to sync living room lights live.',
+    demoPcLabel: 'PC & Accessories',
+    demoHaLabel: 'Living Room · Home Assistant (Ambilight + Ceiling + Govee)',
     dpCyan: 'Cyber Cyan',
     dpWork: 'Work',
+    dpGaming: 'Gaming',
     dpRainbow: 'Rainbow',
     dpAmbience: 'Screen Ambience',
     dpCinema: 'Cinema',
+    dpAiLoad: 'AI Load',
     dpRed: 'Full Red',
     dpNight: 'Night',
-    dpOff: 'Blackout',
+    dpOff: 'Off',
+    dpHaToggle: '+ HA Integration',
     demoBri: 'Brightness',
-    btnWebShot: 'Web UI Screenshot (v0.7.3)',
+    demoSpeed: 'Speed',
+    btnWebShot: 'Web UI Screenshot (v0.8.0)',
     shotCaption: 'Frameless Native Windows UI inside a single rgb4all.exe plus a zero-RAM on-demand Web UI (:7878).',
     visionEyebrow: 'Vision',
     visionTitle: 'From Your Desk to Your Whole Home',
@@ -132,10 +146,10 @@ const I18N = {
     benchTitle: '~5 MB Native Rust vs. Gigabytes of Bloat',
     benchSub: 'Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously.',
     bVendors: '4 Vendor RGB Suites (Combined)',
-    bWinUi: 'rgb4all v0.7.3 Windows UI (only while window is open)',
-    bWinUiVal: '~55 – 60 MB RAM (0 MB when closed)',
-    bIdle: 'rgb4all v0.7.3 (Idle / HW Offload)',
-    benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further. The unified rgb4all.exe window uses 0 MB UI RAM when closed; the 24/7 background daemon stays at ~4.85–7 MB RAM.',
+    bWinUi: 'rgb4all v0.8.0 Windows UI (only while window is open)',
+    bWinUiVal: '~55 – 65 MB RAM (0 MB when closed)',
+    bIdle: 'rgb4all v0.8.0 (Idle / HW Offload)',
+    benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further. The unified rgb4all.exe window uses 0 MB UI RAM when closed; the 24/7 background daemon (RGB + Battery + Fan + HA MQTT) stays at ~6–8 MB RAM.',
     hwEyebrow: 'Hardware & Roadmap',
     hwTitle: 'Supported Brands & Future Plan',
     tagActive: 'Active',
@@ -162,19 +176,21 @@ const I18N = {
     rm053: 'Razer Bugfix — <code>tx=0x1F</code> &amp; response handshake for Cobra Pro (<code>0x00B0</code>) and modern mice',
     rm060: 'Unified <code>rgb4all.exe</code>, branded <code>.msi</code> installer &amp; <code>uninstall.exe</code>, frameless UI, Headset preview, tray auto-updater &amp; G915 sleep fix',
     rm063: 'Tray quit sync, Start with Windows, 15 effects / 28 presets (Master Control pull-down) + 16 global colors, non-freezing <code>uninstall.exe</code>, <code>zip 9.10.1</code> &amp; SHA-pinned CI',
-    rmNext: 'HA integration with full home support (planned) — MQTT, OpenRGB SDK, Nanoleaf, Philips Hue &amp; Govee',
-    rm08: 'Wireless Battery &amp; Peripheral Hub (planned) — tray battery %, 12h forecast &amp; quick mouse DPI selector',
+    rm073: 'Wireless Battery Hub (Logitech PRO X &amp; DualSense HID included), Fan &amp; Pump Curve Control (RPM/% + tester + diagnostics), compact titlebar, unified pill UI, missing driver warnings &amp; Logitech mouse DPI/Polling Rate',
+    rm080: '<strong>Home Assistant REST + MQTT Auto-Discovery:</strong> PC Online (LWT), CPU/GPU/Estimated PC Watt &amp; load/RAM sensors, curated Favorites/Lights/Switches panels, Philips Ambilight 2-stage sync + auto video-mode restore, one-click <code>User Hardware Report</code>',
+    rm09: '<strong>Planned:</strong> Bug Squash &amp; Code-Signed App (Signed MSI &amp; .exe — SmartScreen-free install)',
+    rm10: '<strong>Planned:</strong> Feature-Complete Major Release',
     archEyebrow: 'Architecture',
     archTitle: 'Modular, Zero-Bloat Rust Layers',
     aLayer1: 'Clients & Automation',
-    aLayer2: 'rgb4all v0.7.3 Core',
-    aLayer3: 'Hardware Drivers (15 Crates)',
+    aLayer2: 'rgb4all v0.8.0 Core',
+    aLayer3: 'Hardware Drivers (16 Crates)',
     crowdEyebrow: 'Community Support',
     crowdTitle: 'Help Make rgb4all Universal',
     crowdSub: 'I don\'t own every RGB device on the market. Share a single zero-PII JSON report to help bring support to your hardware.',
     copyBtn: 'Copy',
     copiedBtn: 'Copied',
-    cs1: '<strong>1.</strong> Generate <code>rgb4all-diag.json</code>',
+    cs1: '<strong>1.</strong> Settings → <strong>User Hardware Report</strong> (or CLI) generates <code>User Hardware Report.json</code>',
     cs2: '<strong>2.</strong> Post your model in a GitHub Issue',
     cs3: '<strong>3.</strong> Test the build or open a PR',
     crowdCta: 'Submit Hardware Report (Issue)',
@@ -198,10 +214,10 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  const shotSrc = lang === 'tr' ? 'assets/hero-v0.7.3-tr.png?v=0.7.3' : 'assets/hero-v0.7.3-en.png?v=0.7.3';
+  const shotSrc = lang === 'tr' ? 'assets/hero-v0.6.3-tr.png?v=0.8.0' : 'assets/hero-v0.6.3-en.png?v=0.8.0';
   document.getElementById('hero-shot').src = shotSrc;
   const webLink = document.getElementById('link-web-shot');
-  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.7.3-tr.png' : 'assets/hero-v0.7.3-en.png';
+  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.6.3-tr.png' : 'assets/hero-v0.6.3-en.png';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];
@@ -223,15 +239,20 @@ document.getElementById('copy-cmd').onclick = async (e) => {
 const PRESETS = {
   cyan: { mode: 'static', r: 0, g: 180, b: 255 },
   work: { mode: 'static', r: 255, g: 240, b: 210 },
+  gaming: { mode: 'breathing', r: 0, g: 255, b: 136 },
   rainbow: { mode: 'rainbow', r: 0, g: 180, b: 255 },
   ambience: { mode: 'ambience', r: 56, g: 189, b: 248 },
   cinema: { mode: 'static', r: 140, g: 40, b: 255 },
+  aiload: { mode: 'breathing', r: 255, g: 120, b: 0 },
   red: { mode: 'static', r: 255, g: 0, b: 0 },
   night: { mode: 'breathing', r: 255, g: 90, b: 20 },
   off: { mode: 'off', r: 22, g: 30, b: 48 },
 };
 let activePreset = 'cyan';
 let siteBrightness = 1;
+let siteSpeed = 1.0;
+let haOpen = false;
+let haUpdateFn = null;
 
 function hslToRgb(h, s, l) {
   h = ((h % 360) + 360) % 360;
@@ -331,7 +352,7 @@ function initSiteRig() {
   const barFill = document.getElementById('site-smooth-bar');
   const t0 = performance.now();
   two.bind('update', () => {
-    const t = (performance.now() - t0) / 1000;
+    const t = ((performance.now() - t0) / 1000) * siteSpeed;
     const p = PRESETS[activePreset] || PRESETS.cyan;
     let target = { r: p.r, g: p.g, b: p.b, a: 1 };
     if (p.mode === 'off') {
@@ -375,22 +396,121 @@ function initSiteRig() {
         ? 'linear-gradient(90deg,#ff595e,#ffca3a,#8ac926,#1982c4,#a78bfa)'
         : rgbCss(smooth, 0.95);
     }
+    if (haOpen && haUpdateFn) haUpdateFn(smooth, p, t);
   });
 }
 
-document.querySelectorAll('.demo-pill').forEach((btn) => {
+function initHaStage() {
+  const stage = document.getElementById('site-ha-stage');
+  if (!stage || !window.Two || haUpdateFn) return;
+  const W = 540;
+  const H = 290;
+  const two = new window.Two({ type: window.Two.Types.svg, width: W, height: H, autostart: true }).appendTo(stage);
+  const svg = stage.querySelector('svg');
+  if (svg) {
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.style.width = '100%';
+    svg.style.height = '100%';
+  }
+
+  // Ceiling Light (Tavan Isigi)
+  const ceilGlow = two.makeCircle(W * 0.5, 34, 92);
+  ceilGlow.noStroke();
+  const ceilFixture = two.makeRoundedRectangle(W * 0.5, 28, 128, 16, 8);
+  ceilFixture.fill = '#0f172a';
+  ceilFixture.stroke = '#00b4ff';
+  ceilFixture.linewidth = 2.6;
+
+  // Philips Ambilight TV
+  const tvGlow = two.makeRoundedRectangle(W * 0.44, 152, 266, 156, 18);
+  tvGlow.noStroke();
+  const tvFrame = two.makeRoundedRectangle(W * 0.44, 152, 240, 134, 10);
+  tvFrame.fill = 'rgba(10, 16, 28, 0.96)';
+  tvFrame.stroke = '#00b4ff';
+  tvFrame.linewidth = 3.2;
+  const tvScreen = two.makeRoundedRectangle(W * 0.44, 152, 224, 118, 6);
+  tvScreen.fill = 'rgba(17, 29, 52, 0.9)';
+  tvScreen.noStroke();
+  const tvStand = two.makeRoundedRectangle(W * 0.44, 229, 76, 8, 4);
+  tvStand.fill = 'rgba(148, 163, 184, 0.35)';
+  tvStand.noStroke();
+
+  // Govee Floor Uplighter
+  const goveeGlow = two.makeRoundedRectangle(430, 152, 54, 186, 24);
+  goveeGlow.noStroke();
+  const goveeBar = two.makeRoundedRectangle(430, 152, 12, 168, 6);
+  goveeBar.noStroke();
+  const goveeBase = two.makeRoundedRectangle(430, 238, 44, 10, 5);
+  goveeBase.fill = 'rgba(148, 163, 184, 0.35)';
+  goveeBase.noStroke();
+
+  // Labels
+  const mkLabel = (txt, x, y) => {
+    const lbl = two.makeText(txt, x, y);
+    lbl.fill = '#94a3b8';
+    lbl.size = 11;
+    lbl.weight = 600;
+    lbl.family = 'Inter, Segoe UI, sans-serif';
+  };
+  mkLabel('Ceiling Light', W * 0.5, 56);
+  mkLabel('Philips Ambilight TV', W * 0.44, 254);
+  mkLabel('Govee Uplighter', 430, 260);
+
+  haUpdateFn = (smooth, p, t) => {
+    const c = p.mode === 'rainbow'
+      ? hslToRgb((t * 70 + 120) % 360, 0.95, 0.56)
+      : smooth;
+    const col = p.mode === 'rainbow'
+      ? { r: c.r * siteBrightness, g: c.g * siteBrightness, b: c.b * siteBrightness }
+      : smooth;
+    const alpha = p.mode === 'off' ? 0.14 : smooth.a;
+    ceilGlow.fill = rgbCss(smooth, 0.22 * alpha);
+    ceilFixture.stroke = rgbCss(smooth, 0.92);
+    tvGlow.fill = rgbCss(smooth, 0.26 * alpha);
+    tvFrame.stroke = rgbCss(smooth, 0.95);
+    tvScreen.fill = p.mode === 'off' ? 'rgba(10, 14, 24, 0.96)' : rgbCss(col, 0.22 * alpha);
+    goveeGlow.fill = rgbCss(col, 0.28 * alpha);
+    goveeBar.fill = rgbCss(col, 0.95);
+  };
+}
+
+document.querySelectorAll('.demo-pill[data-preset]').forEach((btn) => {
   btn.onclick = () => {
     activePreset = btn.dataset.preset;
-    document.querySelectorAll('.demo-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    document.querySelectorAll('.demo-pill[data-preset]').forEach((b) => b.classList.toggle('active', b === btn));
     motionAnim(btn, { scale: [1, 0.92, 1.05, 1] }, { duration: 0.28 });
   };
 });
+
+const haBtn = document.getElementById('btn-ha-toggle');
+if (haBtn) {
+  haBtn.onclick = () => {
+    haOpen = !haOpen;
+    haBtn.classList.toggle('active', haOpen);
+    const panel = document.getElementById('demo-ha-panel');
+    const panels = document.getElementById('demo-panels');
+    if (panel) panel.hidden = !haOpen;
+    if (panels) panels.classList.toggle('ha-open', haOpen);
+    if (haOpen) initHaStage();
+    motionAnim(haBtn, { scale: [1, 0.92, 1.05, 1] }, { duration: 0.25 });
+  };
+}
 
 document.getElementById('site-bri').oninput = (e) => {
   const v = parseInt(e.target.value, 10) || 100;
   siteBrightness = v / 100;
   document.getElementById('site-bri-val').textContent = `${v}%`;
 };
+
+const speedSlider = document.getElementById('site-speed');
+if (speedSlider) {
+  speedSlider.oninput = (e) => {
+    const v = parseInt(e.target.value, 10) || 10;
+    siteSpeed = v / 10;
+    document.getElementById('site-speed-val').textContent = `${siteSpeed.toFixed(1)}x`;
+  };
+}
 
 const observer = new IntersectionObserver((entries) => {
   entries.forEach((entry) => {

@@ -939,6 +939,184 @@ pub fn update_uninstall_display_version(version_tag: &str) {
     }
 }
 
+/// Read system physical RAM utilization (0.0..=100.0) using Win32 `GlobalMemoryStatusEx`.
+pub fn read_ram_usage_pct() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            dw_length: u32,
+            dw_memory_load: u32,
+            ull_total_phys: u64,
+            ull_avail_phys: u64,
+            ull_total_page_file: u64,
+            ull_avail_page_file: u64,
+            ull_total_virtual: u64,
+            ull_avail_virtual: u64,
+            ull_avail_extended_virtual: u64,
+        }
+        extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut status = MemoryStatusEx {
+            dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_extended_virtual: 0,
+        };
+        let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+        if ok != 0 {
+            return Some(status.dw_memory_load.min(100) as f32);
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Read aggregate CPU utilization (0.0..=100.0) using Win32 `GetSystemTimes` delta ticks.
+pub fn read_cpu_load_pct() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        use std::sync::{Mutex, OnceLock};
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct FileTime {
+            low: u32,
+            high: u32,
+        }
+        impl FileTime {
+            fn as_u64(self) -> u64 {
+                ((self.high as u64) << 32) | (self.low as u64)
+            }
+        }
+        extern "system" {
+            fn GetSystemTimes(
+                idle_time: *mut FileTime,
+                kernel_time: *mut FileTime,
+                user_time: *mut FileTime,
+            ) -> i32;
+        }
+        static PREV: OnceLock<Mutex<Option<(u64, u64, u64)>>> = OnceLock::new();
+        let mut idle = FileTime { low: 0, high: 0 };
+        let mut kernel = FileTime { low: 0, high: 0 };
+        let mut user = FileTime { low: 0, high: 0 };
+        if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } == 0 {
+            return None;
+        }
+        let cur = (idle.as_u64(), kernel.as_u64(), user.as_u64());
+        let cell = PREV.get_or_init(|| Mutex::new(None));
+        let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = *guard;
+        *guard = Some(cur);
+        let (p_idle, p_kernel, p_user) = prev?;
+        let d_idle = cur.0.saturating_sub(p_idle);
+        let d_kernel = cur.1.saturating_sub(p_kernel);
+        let d_user = cur.2.saturating_sub(p_user);
+        let total = d_kernel.saturating_add(d_user);
+        if total == 0 {
+            return None;
+        }
+        let busy = total.saturating_sub(d_idle);
+        Some(((busy as f64 / total as f64) * 100.0).clamp(0.0, 100.0) as f32)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Read NVIDIA GPU power draw (Watts) and GPU utilization (%) via dynamic `nvml.dll`.
+/// Returns `(power_w, utilization_pct)`.
+pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::sync::OnceLock;
+
+        #[repr(C)]
+        struct NvmlUtilization {
+            gpu: u32,
+            memory: u32,
+        }
+        type FnInit = unsafe extern "C" fn() -> i32;
+        type FnGetHandle = unsafe extern "C" fn(u32, *mut *mut c_void) -> i32;
+        type FnGetPower = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
+        type FnGetUtil = unsafe extern "C" fn(*mut c_void, *mut NvmlUtilization) -> i32;
+
+        struct NvmlApi {
+            get_handle: FnGetHandle,
+            get_power: FnGetPower,
+            get_util: FnGetUtil,
+        }
+        // Function pointers from loaded nvml.dll are process-lifetime and thread-safe.
+        unsafe impl Send for NvmlApi {}
+        unsafe impl Sync for NvmlApi {}
+
+        extern "system" {
+            fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
+            fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
+        }
+
+        static API: OnceLock<Option<NvmlApi>> = OnceLock::new();
+        let api = API.get_or_init(|| unsafe {
+            let h = LoadLibraryA(b"nvml.dll\0".as_ptr() as *const i8);
+            if h.is_null() {
+                return None;
+            }
+            let init_p = GetProcAddress(h, b"nvmlInit_v2\0".as_ptr() as *const i8);
+            let handle_p = GetProcAddress(h, b"nvmlDeviceGetHandleByIndex_v2\0".as_ptr() as *const i8);
+            let power_p = GetProcAddress(h, b"nvmlDeviceGetPowerUsage\0".as_ptr() as *const i8);
+            let util_p = GetProcAddress(h, b"nvmlDeviceGetUtilizationRates\0".as_ptr() as *const i8);
+            if init_p.is_null() || handle_p.is_null() || power_p.is_null() || util_p.is_null() {
+                return None;
+            }
+            let init_fn: FnInit = std::mem::transmute(init_p);
+            if init_fn() != 0 {
+                return None;
+            }
+            Some(NvmlApi {
+                get_handle: std::mem::transmute(handle_p),
+                get_power: std::mem::transmute(power_p),
+                get_util: std::mem::transmute(util_p),
+            })
+        });
+        let Some(api) = api.as_ref() else {
+            return (None, None);
+        };
+        unsafe {
+            let mut dev: *mut c_void = std::ptr::null_mut();
+            if (api.get_handle)(0, &mut dev) != 0 || dev.is_null() {
+                return (None, None);
+            }
+            let mut mw: u32 = 0;
+            let power_w = if (api.get_power)(dev, &mut mw) == 0 && mw > 0 {
+                Some(mw as f32 / 1000.0)
+            } else {
+                None
+            };
+            let mut util = NvmlUtilization { gpu: 0, memory: 0 };
+            let load_pct = if (api.get_util)(dev, &mut util) == 0 {
+                Some(util.gpu.min(100) as f32)
+            } else {
+                None
+            };
+            (power_w, load_pct)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        (None, None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

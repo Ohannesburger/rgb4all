@@ -16,6 +16,7 @@ pub fn build_discovery_payloads(
     battery_devices: &[(String, String)], // (slug, name)
 ) -> Vec<(String, Value)> {
     let node = cfg.sanitized_node_id();
+    let avail = format!("rgb4all/{node}/availability");
     let device = json!({
         "identifiers": [node],
         "name": cfg.device_name,
@@ -25,6 +26,19 @@ pub fn build_discovery_payloads(
     });
     let mut out = Vec::new();
 
+    out.push((
+        format!("homeassistant/binary_sensor/{node}_status/config"),
+        json!({
+            "name": "PC Online",
+            "unique_id": format!("{node}_status"),
+            "state_topic": avail,
+            "device_class": "connectivity",
+            "payload_on": "online",
+            "payload_off": "offline",
+            "device": device,
+        }),
+    ));
+
     if cfg.expose_rgb {
         out.push((
             format!("homeassistant/light/{node}_rgb/config"),
@@ -32,6 +46,7 @@ pub fn build_discovery_payloads(
                 "name": "RGB Lighting",
                 "unique_id": format!("{node}_rgb"),
                 "schema": "json",
+                "availability_topic": avail,
                 "state_topic": format!("rgb4all/{node}/rgb/state"),
                 "command_topic": format!("rgb4all/{node}/rgb/set"),
                 "brightness": true,
@@ -45,6 +60,7 @@ pub fn build_discovery_payloads(
                 json!({
                     "name": "RGB Profile",
                     "unique_id": format!("{node}_rgb_profile"),
+                    "availability_topic": avail,
                     "state_topic": format!("rgb4all/{node}/profile/state"),
                     "command_topic": format!("rgb4all/{node}/profile/set"),
                     "options": profile_names,
@@ -61,6 +77,7 @@ pub fn build_discovery_payloads(
             json!({
                 "name": "Fan Preset",
                 "unique_id": format!("{node}_fan_preset"),
+                "availability_topic": avail,
                 "state_topic": format!("rgb4all/{node}/fan_preset/state"),
                 "command_topic": format!("rgb4all/{node}/fan_preset/set"),
                 "options": ["Extra Silent", "Silent", "Medium", "High", "BIOS / Auto"],
@@ -73,6 +90,7 @@ pub fn build_discovery_payloads(
             json!({
                 "name": "Fan Active Control",
                 "unique_id": format!("{node}_fan_active"),
+                "availability_topic": avail,
                 "state_topic": format!("rgb4all/{node}/fan_active/state"),
                 "command_topic": format!("rgb4all/{node}/fan_active/set"),
                 "payload_on": "ON",
@@ -94,10 +112,50 @@ pub fn build_discovery_payloads(
                 json!({
                     "name": name,
                     "unique_id": format!("{node}_{key}"),
+                    "availability_topic": avail,
                     "state_topic": format!("rgb4all/{node}/{key}/state"),
                     "device_class": "temperature",
                     "unit_of_measurement": "°C",
                     "state_class": "measurement",
+                    "device": device,
+                }),
+            ));
+        }
+        for (key, name, icon) in [
+            ("cpu_power", "CPU Power", "mdi:flash"),
+            ("gpu_power", "GPU Power", "mdi:flash"),
+            ("pc_power", "Estimated PC Power", "mdi:lightning-bolt"),
+        ] {
+            out.push((
+                format!("homeassistant/sensor/{node}_{key}/config"),
+                json!({
+                    "name": name,
+                    "unique_id": format!("{node}_{key}"),
+                    "availability_topic": avail,
+                    "state_topic": format!("rgb4all/{node}/{key}/state"),
+                    "device_class": "power",
+                    "unit_of_measurement": "W",
+                    "state_class": "measurement",
+                    "icon": icon,
+                    "device": device,
+                }),
+            ));
+        }
+        for (key, name, icon) in [
+            ("cpu_load", "CPU Load", "mdi:cpu-64-bit"),
+            ("gpu_load", "GPU Load", "mdi:expansion-card"),
+            ("ram_usage", "RAM Usage", "mdi:memory"),
+        ] {
+            out.push((
+                format!("homeassistant/sensor/{node}_{key}/config"),
+                json!({
+                    "name": name,
+                    "unique_id": format!("{node}_{key}"),
+                    "availability_topic": avail,
+                    "state_topic": format!("rgb4all/{node}/{key}/state"),
+                    "unit_of_measurement": "%",
+                    "state_class": "measurement",
+                    "icon": icon,
                     "device": device,
                 }),
             ));
@@ -115,6 +173,7 @@ pub fn build_discovery_payloads(
                 json!({
                     "name": name,
                     "unique_id": format!("{node}_{key}"),
+                    "availability_topic": avail,
                     "state_topic": format!("rgb4all/{node}/{key}/state"),
                     "unit_of_measurement": "RPM",
                     "icon": "mdi:fan",
@@ -132,6 +191,7 @@ pub fn build_discovery_payloads(
                 json!({
                     "name": format!("{name} Battery"),
                     "unique_id": format!("{node}_bat_{slug}"),
+                    "availability_topic": avail,
                     "state_topic": format!("rgb4all/{node}/bat_{slug}/state"),
                     "device_class": "battery",
                     "unit_of_measurement": "%",
@@ -201,10 +261,19 @@ mod tests {
             &["Work".into(), "Gaming".into()],
             &[("g903".into(), "G903".into())],
         );
+        assert!(payloads.iter().any(|(t, _)| t == "homeassistant/binary_sensor/hangzhou_status/config"));
         assert!(payloads.iter().any(|(t, _)| t == "homeassistant/light/hangzhou_rgb/config"));
         assert!(payloads.iter().any(|(t, _)| t == "homeassistant/select/hangzhou_fan_preset/config"));
         assert!(payloads.iter().any(|(t, _)| t == "homeassistant/sensor/hangzhou_cpu_temp/config"));
+        assert!(payloads.iter().any(|(t, _)| t == "homeassistant/sensor/hangzhou_pc_power/config"));
+        assert!(payloads.iter().any(|(t, _)| t == "homeassistant/sensor/hangzhou_cpu_load/config"));
+        assert!(payloads.iter().any(|(t, _)| t == "homeassistant/sensor/hangzhou_ram_usage/config"));
         assert!(payloads.iter().any(|(t, _)| t == "homeassistant/sensor/hangzhou_bat_g903/config"));
+        let (_, cpu_payload) = payloads
+            .iter()
+            .find(|(t, _)| t == "homeassistant/sensor/hangzhou_cpu_temp/config")
+            .unwrap();
+        assert_eq!(cpu_payload["availability_topic"], "rgb4all/hangzhou/availability");
 
         let cmd = parse_inbound_command(
             "hangzhou",

@@ -733,6 +733,7 @@ mod tests {
         let lhm = LhmSnapshot {
             cpu_temp_c: Some(40.0),
             gpu_temp_c: Some(80.0),
+            ..Default::default()
         };
         let col = compute_target_color(Some(&dev), RgbColor::WHITE, true, 0.0, &lhm);
         assert!(col.r > 250.0);

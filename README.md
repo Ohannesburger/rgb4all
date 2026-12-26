@@ -19,9 +19,9 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.7.3-00b4ff" alt="Release v0.7.3">
+  <img src="https://img.shields.io/badge/release-v0.8.0-00b4ff" alt="Release v0.8.0">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
-  <img src="https://img.shields.io/badge/Idle%20RAM-4.85%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="4.85 MB Idle RAM, 0% CPU">
+  <img src="https://img.shields.io/badge/Idle%20RAM-~6%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="~6 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
@@ -50,12 +50,14 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 ---
 
-## What you can do (`v0.7.3`)
+## What you can do (`v0.8.0`)
 
 - **Modular Add-on Plugins (0% overhead until installed):**
+  - **Home Assistant (`plugin-ha`):** REST API + `rumqttc` MQTT Auto-Discovery bridge exposing **`PC Online` (LWT)**, **CPU/GPU/Estimated PC Power (W)**, **CPU/GPU Load (%)**, **RAM Usage (%)**, temperatures, RPMs, RGB light/profile select, fan preset/active switch, and wireless battery % sensors. Includes curated **Favorites (vector heart icon)**, **RGB Lights**, **Switches & Fans**, **Scenes**, **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + 150 ms + `hs_color`), and automatic return to `FOLLOW_VIDEO: STANDARD` when PC sync is disabled.
   - **Power & Battery (`plugin-battery`):** Wireless battery monitoring for **Logitech HID++** (G915 TKL, G903, MX Master 3S, **PRO X Wireless Headset**), **Razer**, and **Sony DualSense / DualSense Edge** (USB & Bluetooth) with Smart Sleep retention, 24h drain sparkline, `%/hr` rate, and tray tooltip summary.
   - **Fans & Cooling (`plugin-fan`):** Thermal curve & mix engine across **NVIDIA NVAPI**, **NZXT Kraken USB HID**, and **PawnIO Super I/O & Intel MSR**, featuring a 2D interactive curve editor, 3-way **FanControl `.json` import**, 4 **Zero-RPM presets**, **Pump Safety Floor (`≥40%`)**, **`% PWM` / `RPM` unit toggle**, **Global & Per-Fan Tester**, **Fan Identifier (Δ RPM spike)**, and BIOS/Auto fail-safe.
-- **Always-Live Telemetry (`GPU °C · CPU °C`):** Polls LibreHardwareMonitor in the background with native NVAPI/PawnIO fallback — works even with LHM closed (~52 MB RAM saved).
+- **One-Click `User Hardware Report`:** Generate an anonymized `User Hardware Report.json` (zero PII) straight from **Settings** into the install folder for community hardware support.
+- **Always-Live Telemetry (`GPU °C · CPU °C` + Power/Load/RAM):** Polls LibreHardwareMonitor in the background with native **NVAPI / NVML / Win32 / PawnIO** fallback — works even with LHM closed.
 - **Hardware-Focused Navigation & Unified Experience:** Clean single-exe `rgb4all.exe` with **RGB Studio · Hardware · Profiles · Power & Battery · Fans & Cooling · Automation · Settings**, 60Hz transitions, speed slider, branded `.msi` installer, and self-evacuating `uninstall.exe`.
 
 - **Unified Single-Exe (`rgb4all.exe`) + Dedicated `uninstall.exe` + Web UI (`:7878`)** — Launching `rgb4all.exe` opens the frameless native Rust Windows UI and auto-starts the background daemon; switch to Web UI in Settings for ultra-low `~5 MB` RAM usage (`Use Windows UI` / `Use Web UI` synced between both UIs). Includes a branded WiX `.msi` installer (`rgb4all-v0.7.3-installer-x64.msi`) and non-freezing self-evacuating `uninstall.exe`.
@@ -81,15 +83,15 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously:
 
-| Metric | 4 Vendor RGB Suites *(Combined)* | `rgb4all v0.7.3` *(Native Rust)* |
+| Metric | 4 Vendor RGB Suites *(Combined)* | `rgb4all v0.8.0` *(Native Rust)* |
 | :--- | :--- | :--- |
 | **Background Processes / Services** | 15+ processes & kernel services | **1 silent `.exe`** (`windows_subsystem`) |
 | **Disk / Binary Size** | ~3.5+ GB installed | **~8 MB** unified binary (`.msi` or portable `.zip`) |
-| **Settled Idle RAM (Working Set)** | ~1.5 – 2.5 GB | **`4.85 MB`** *(Private: `6.45 MB`)* |
-| **Warmed Peak RAM (HTTP + WS + 20 FPS)** | ~1.8 – 2.8 GB | **`17.34 MB`** Working Set |
-| **Native Desktop Window (while open)** | Always resident (hundreds of MB) | **`~55–60 MB`** *only while UI window is open* (**`0 MB`** when closed) |
+| **Settled Idle RAM (Working Set)** | ~1.5 – 2.5 GB | **`~6 – 8 MB`** *(RGB + Battery + Fan + HA MQTT)* |
+| **Warmed Peak RAM (HTTP + WS + HA MQTT)** | ~1.8 – 2.8 GB | **`~18 MB`** Working Set |
+| **Native Desktop Window (while open)** | Always resident (hundreds of MB) | **`~55–65 MB`** *only while UI window is open* (**`0 MB`** when closed) |
 | **Idle CPU Usage (Static / Off)** | 1.5% – 6.0% continuous | **`0.0%`** (`tokio::Notify` zero-spin sleep) |
-| **75-Cycle Stress & Handle Leak Test** | — | **`238 → 238` handles (`Δ = 0`, zero leak)** |
+| **75-Cycle Stress & Handle Leak Test** | — | **`Δ = 0` handles (zero leak)** |
 
 <sub>*Note: The vendor footprint above reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM usage and background service overhead even further. In `v0.7.3`, the 24/7 background daemon (`rgb4all.exe serve`) idles at ~5–7 MB RAM; opening the unified `eframe`/`glow` native desktop window allocates ~55–60 MB of OpenGL/font-atlas memory while open and releases it (`0 MB`) as soon as the window is closed.*</sub>
 
@@ -192,7 +194,8 @@ flowchart TD
 | `tray-icon` | `0.19` | MIT / Apache-2.0 | Native Windows System Tray icon & `preferred_ui` dynamic profile menu |
 | `libloading` | `0.8` | ISC | Runtime dynamic loading of `nvapi64.dll` and ProgramFiles-first `PawnIOLib.dll` |
 | `serde` / `serde_json` / `toml` | `1.x` / `0.8` | MIT / Apache-2.0 | `config.toml` profiles, atomic `state.json` persistence, `diag --export`, and JSON API |
-| `reqwest` | `0.12` | MIT / Apache-2.0 | LibreHardwareMonitor polling (`:8085`), GitHub Releases check, and UI ↔ daemon client |
+| `rumqttc` | `0.24` | Apache-2.0 | Home Assistant MQTT Auto-Discovery, LWT `PC Online` status, power/load/temp/fan/battery publishing |
+| `reqwest` | `0.12` | MIT / Apache-2.0 | Home Assistant REST API, LibreHardwareMonitor polling (`:8085`), GitHub Releases check, and UI ↔ daemon client |
 | `tracing` / `tracing-subscriber` | `0.1` / `0.3` | MIT | Structured logging to `rgb4all.log` with `5 MB` rotation (`rgb4all.log.old`) |
 
 ---
@@ -236,11 +239,13 @@ cargo build --release
 - `POST /api/devices/:id/state` — Per-device effect, brightness, and enable toggle
 - `GET /api/profiles` / `POST /api/profiles` / `DELETE /api/profiles/:name` / `POST /api/profiles/:name/apply`
 - `GET /api/profiles/export` / `POST /api/profiles/import` — Backup & restore profiles as JSON
+- `POST /api/hardware/report` — Generates anonymized `User Hardware Report.json` (zero PII) inside the install directory
+- `GET /api/plugins/ha` / `POST /api/plugins/ha/config` / `POST /api/plugins/ha/refresh` / `POST /api/plugins/ha/entity/control` — Home Assistant REST & MQTT bridge endpoints
 - `GET /ws` — Real-time WebSocket state synchronization
 
 ---
 
-## Roadmap (`v0.1.x` → `v0.7.3+`)
+## Roadmap (`v0.1.x` → `v1.0`)
 
 - **`v0.1.0` *(Initial)*:** Core daemon, 4 brands (Logitech, NZXT, Colorful, Corsair), embedded Web UI (`:7878`), System Tray, REST/WS API, LHM `TempReactive`.
 - **`v0.1.1` *(Minor)*:** Atomic `state.json` persistence, dynamic `PawnIO` lookup, anonymized HA template.
@@ -258,9 +263,10 @@ cargo build --release
 - **`v0.6.0` *(MSI & Auto-Updater)*:** Official WiX v5 `.msi` installer wizard, zero `powershell.exe`/`cmd.exe` subprocesses, dual-binary SHA-256 auto-updater with tray **"Check for updates..."**, `BatteryHub`-style **"All done"** screen, left sidebar UI, and **Logitech G915 TKL hardware sleep fix**.
 - **`v0.6.1` *(Unified Single-Exe, Frameless UI, Headset Preview & Branded Installer)*:** Merged desktop UI + daemon into **one `rgb4all.exe`** (Windows UI default, Web UI optional for ~5 MB RAM), strict single-instance focus lock, frameless integrated window controls + full-box lightbulb-cat logo, dedicated **`uninstall.exe`**, **Headset** support & live rig preview, branded `.msi` wizard graphics, and `installer` / `portable` release naming.
 - **`v0.6.2` *(Tray Quit Sync, Startup Toggles, 15 Effects / 28 Presets & Non-Freezing Uninstaller)*:** Fixed Tray Quit leaving UI open / resurrecting daemon, fixed `pill_toggle_switch` responsiveness + added **"Start with Windows"** (`HKCU\...\Run` / Task Scheduler), made `uninstall.exe` self-evacuate to `%TEMP%` & run asynchronously without freezing when *"Keep my settings"* is checked, capped top Quick Profiles at **10**, and added **16 Global Color swatches + 15 effects + 18 extra presets** in the **Master Control pull-down**.
-- **`v0.7.3` *(Current — Security Hardening & Supply-Chain Update)*:** Upgraded `zip` (`2.6.1` → `9.10.1`, resolving 9 OSV/RustSec advisories), pinned all GitHub Actions in `release.yml` to immutable commit SHAs (`attest-build-provenance@v4.2.2`), replaced `innerHTML` clears with `replaceChildren()` in Web UI, and added KVKK/GDPR `/aydinlatma-metni` & `/cerez-politikasi` pages to `rgb4all.com`.
-- **`v0.7.0` *(Planned)*:** **HA integration with full home support** — MQTT Auto-Discovery, built-in OpenRGB SDK server (`:6742`), and whole-room/whole-home lighting sync (Nanoleaf, Philips Hue, Govee, and more). REST + WebSocket APIs are already available today.
-- **`v0.8.0` *(Planned)*:** **Wireless Battery & Peripheral Hub** — taskbar/tray battery percentages, 12h drain forecast graph, quick mouse DPI selector, and HA battery sensors.
+- **`v0.7.0–v0.7.3` *(Battery, Fan & Compact UI)*:** Modular **Power & Battery** (`plugin-battery`, incl. Logitech PRO X Wireless Headset & DualSense) and **Fans & Cooling** (`plugin-fan`, 2D curve editor, FanControl `.json` import, RPM/% toggle, Pump Safety Floor, Global/Per-Fan Tester & Identifier), compact frameless titlebar, unified pill UI, missing driver warnings with official download links, and Logitech HID++ 2.0 **mouse DPI & Polling Rate** tuning.
+- **`v0.8.0` *(Current — Home Assistant Integration & Power Telemetry)*:** Optional `plugin-ha` (16th workspace crate) with **REST + MQTT Auto-Discovery**, **LWT `PC Online`**, **CPU / GPU / Estimated PC Power (W)**, **CPU / GPU Load (%)**, **RAM Usage (%)**, curated **Favorites (vector heart icon)** / **RGB Lights** / **Switches & Fans** / **Scenes** + searchable **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + auto-restore to `FOLLOW_VIDEO: STANDARD`), Win32 `Ctrl+V` paste buttons, and one-click **`User Hardware Report`** button in Settings.
+- **`v0.9` *(Planned)*:** **Bug Squash & Code-Signed App** — stability polish and signed MSI / `.exe` releases for SmartScreen-free installation.
+- **`v1.0` *(Planned)*:** **Feature-Complete Major Release** — full stable public release.
 
 ---
 
@@ -268,7 +274,7 @@ cargo build --release
 
 `rgb4all` is a solo open-source project and I don't own every RGB device on the market — **your hardware reports directly help expand support for everyone.**
 
-1. **Scan your devices (zero personal data):** Run `.\rgb4all.exe scan --probe` or `.\rgb4all.exe diag --export` in PowerShell to generate a zero-PII `rgb4all-diag.json` report.
+1. **Generate a hardware report (zero personal data):** Click **Settings → User Hardware Report** in the app (saves `User Hardware Report.json` into the install folder) or run `.\rgb4all.exe diag --export` in PowerShell.
 2. **Open a GitHub Issue:** Go to [**Issues → New Issue**](https://github.com/Ohannesburger/rgb4all/issues/new) and share your exact **brand/model**, the `scan --probe` output (VID/PID & UsagePage), and whether it is wired or wireless.
 3. **Test or submit a PR:** If you're a Rust developer, feel free to open a Pull Request — even simple "works / doesn't work" test confirmations on new models are hugely helpful!
 

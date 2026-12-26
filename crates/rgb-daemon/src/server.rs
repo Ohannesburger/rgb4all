@@ -234,6 +234,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/ha/config", post(post_ha_config))
         .route("/api/plugins/ha/refresh", post(post_ha_refresh))
         .route("/api/plugins/ha/entity/control", post(post_ha_entity_control))
+        .route("/api/hardware/report", post(post_hardware_report))
         .route("/ws", get(ws_handler))
         .merge(profile_mut)
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
@@ -795,6 +796,20 @@ async fn post_ha_entity_control(
         .await
         .map(Json)
         .map_err(|_| StatusCode::BAD_GATEWAY)
+}
+
+async fn post_hardware_report(
+    State(st): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let cfg = st.engine.config();
+    match tokio::task::spawn_blocking(move || crate::write_user_hardware_report(&cfg)).await {
+        Ok(Ok(path)) => Ok(Json(serde_json::json!({
+            "ok": true,
+            "path": path.display().to_string(),
+        }))),
+        Ok(Err(e)) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
 }
 
 async fn handle_ws(mut socket: WebSocket, st: AppState) {
