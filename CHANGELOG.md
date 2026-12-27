@@ -6,7 +6,7 @@
 - **Tauri v2 + React 19 + Tailwind CSS (`crates/rgb-ui-tauri`, `ui-web/`):** Replaced the main `egui` window (`--ui`, `--settings`, `--setup`) with a refined matte Tauri v2 WebView2 interface embedded directly inside `rgb4all.exe` (keeping single-binary distribution and zero background overhead when closed).
 - **Theme & Bilingual Support:** Added **System / Dark / Light** matte charcoal/off-white themes with cobalt blue accents and instant **English / Türkçe** switching.
 - **Clean Top-Tab Navigation & Parametric Vector Devices:** Top tab bar (`RGB`, `Devices`, `Battery`, `Fan`, `Home`, `Settings`) with a grid-to-3-column device drill-down featuring live-glow parametric technical SVG silhouettes and interactive leader-line button callouts.
-- **Full Module Parity:** Master RGB control + 10 quick presets + profiles, Battery Hub, Fan Control with interactive draggable SVG multi-point curve editor + drag-and-drop FanControl `.json` import + 4 presets, Home Assistant optimistic toggles, and Settings (tray icon style, autostart, updates, diagnostics, Trademark Disclaimer).
+- **Full Module Parity:** Master RGB control + 10 quick presets + profiles, Power & Battery, Fan Control with interactive draggable SVG multi-point curve editor + drag-and-drop FanControl `.json` import + 4 presets, Home Assistant optimistic toggles, and Settings (tray icon style, autostart, updates, diagnostics, Trademark Disclaimer).
 
 ## [v0.8.3] - 2026-12-27
 
