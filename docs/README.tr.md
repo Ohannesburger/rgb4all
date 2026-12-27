@@ -126,7 +126,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ## Hızlı Başlangıç
 
-1. [**Releases**](../../releases) sayfasından en güncel **`rgb4all-v0.8.2-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.8.2-portable-windows-x86_64.zip`** paketini indirin.
+1. [**En Güncel Kararlı Sürüm (v0.8.3)**](https://github.com/Ohannesburger/rgb4all/releases/latest) sayfasından **`rgb4all-v0.8.3-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.8.3-portable-windows-x86_64.zip`** paketini indirin.
 2. *(İsteğe Bağlı — Intel Corsair & AMD AM4/AM5 SMBus DRAM için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, **Intel** için `SmbusI801.bin` ve/veya **AMD** için `SmbusPIIX4.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde ilgili `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın. Her iki platform birlikte aktiftir.
 3. `rgb4all.exe` dosyasını çalıştırdığınızda çerçevesiz Windows arayüzü açılır ve arka plan servisi otomatik başlar. **Sistem & Güncelleme** sekmesinden **"Windows açılışında rgb4all'u otomatik başlat"** seçeneğini açabilir, güncellemeler için tray veya UI üzerinden **Güncelleme Kontrol** kullanabilirsiniz.
 
