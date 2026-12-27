@@ -165,6 +165,18 @@ pub struct RgbUiApp {
     update_applying: bool,
     update_status_msg: Option<String>,
     hw_report_status: Option<(bool, String)>,
+    run_as_admin_compat: bool,
+    settings_backup_status: Option<(bool, String)>,
+    show_settings_import_modal: bool,
+    settings_import_buf: String,
+    pub(crate) ha_export_status: Option<(bool, String)>,
+    pub(crate) fan_export_status: Option<(bool, String)>,
+    // RGB Studio Device Grouping
+    active_group_idx: Option<usize>,
+    show_group_modal: bool,
+    group_draft_name: String,
+    group_draft_pc_ids: Vec<String>,
+    group_draft_ha_ids: Vec<String>,
     pub(crate) battery_snap: Option<BatteryDashboardSnapshot>,
     pub(crate) fan_snap: Option<FanDashboardSnapshot>,
     pub(crate) show_fan_import_modal: bool,
@@ -179,8 +191,31 @@ pub struct RgbUiApp {
     mouse_tuning: HashMap<String, rgb_core::MouseTuningInfo>,
     mouse_dpi_draft: HashMap<String, u16>,
     mouse_hz_draft: HashMap<String, u16>,
-    mouse_tuning_requested: std::collections::HashSet<String>,
+    mouse_ss_thresh_draft: HashMap<String, u8>,
+    mouse_tuning_requested: HashMap<String, Instant>,
+    mouse_sidetone_draft: HashMap<String, u8>,
+    button_actions: HashMap<String, HashMap<u16, rgb_core::ButtonAction>>,
+    button_actions_gshift: HashMap<String, HashMap<u16, rgb_core::ButtonAction>>,
+    button_layer_active: HashMap<String, u8>,
+    shortcut_modal_target: Option<(String, u16)>,
+    shortcut_modal_layer: u8,
+    shortcut_ctrl: bool,
+    shortcut_alt: bool,
+    shortcut_shift: bool,
+    shortcut_win: bool,
+    shortcut_vk: u16,
+    macro_modal_target: Option<(String, u16)>,
+    macro_modal_layer: u8,
+    macro_name_buf: String,
+    macro_recording: bool,
+    macro_last_ts: Option<Instant>,
+    macro_steps_buf: Vec<rgb_core::MacroStep>,
+    show_external_import_modal: bool,
+    external_import_format: String,
+    external_import_buf: String,
+    external_import_msg: Option<String>,
     pub(crate) ha_snap: Option<crate::api::HaDashboardSnapshot>,
+    pub(crate) last_ha_poll: Option<Instant>,
     pub(crate) ha_url_input: String,
     pub(crate) ha_token_input: String,
     pub(crate) ha_mqtt_enabled_draft: bool,
@@ -225,7 +260,9 @@ impl RgbUiApp {
         let open_setup_tab = matches!(mode, LaunchMode::OpenSetup | LaunchMode::OpenUninstall);
         let worker = ApiWorker::spawn(base_url.clone(), token.clone());
         worker.send(ApiCommand::FetchStatus);
-        worker.send(ApiCommand::CheckUpdates);
+        worker.send(ApiCommand::CheckUpdates {
+            include_beta: settings.include_beta_releases,
+        });
         worker.send(ApiCommand::ProbeSetup(setup_plan.target_dir.clone()));
 
         let now = Instant::now();
@@ -286,6 +323,17 @@ impl RgbUiApp {
             update_applying: false,
             update_status_msg: None,
             hw_report_status: None,
+            run_as_admin_compat: rgb_core::win_os::get_run_as_admin_compat(),
+            settings_backup_status: None,
+            show_settings_import_modal: false,
+            settings_import_buf: String::new(),
+            ha_export_status: None,
+            fan_export_status: None,
+            active_group_idx: None,
+            show_group_modal: false,
+            group_draft_name: String::new(),
+            group_draft_pc_ids: Vec::new(),
+            group_draft_ha_ids: Vec::new(),
             battery_snap: None,
             fan_snap: None,
             show_fan_import_modal: false,
@@ -300,8 +348,31 @@ impl RgbUiApp {
             mouse_tuning: HashMap::new(),
             mouse_dpi_draft: HashMap::new(),
             mouse_hz_draft: HashMap::new(),
-            mouse_tuning_requested: std::collections::HashSet::new(),
+            mouse_ss_thresh_draft: HashMap::new(),
+            mouse_tuning_requested: HashMap::new(),
+            mouse_sidetone_draft: HashMap::new(),
+            button_actions: HashMap::new(),
+            button_actions_gshift: HashMap::new(),
+            button_layer_active: HashMap::new(),
+            shortcut_modal_target: None,
+            shortcut_modal_layer: 0,
+            shortcut_ctrl: true,
+            shortcut_alt: false,
+            shortcut_shift: false,
+            shortcut_win: false,
+            shortcut_vk: b'C' as u16,
+            macro_modal_target: None,
+            macro_modal_layer: 0,
+            macro_name_buf: "My Macro".into(),
+            macro_recording: false,
+            macro_last_ts: None,
+            macro_steps_buf: Vec::new(),
+            show_external_import_modal: false,
+            external_import_format: "json".into(),
+            external_import_buf: String::new(),
+            external_import_msg: None,
             ha_snap: None,
+            last_ha_poll: None,
             ha_url_input: "http://192.168.31.17:8123".to_string(),
             ha_token_input: String::new(),
             ha_mqtt_enabled_draft: false,
@@ -464,7 +535,24 @@ impl RgbUiApp {
                     if let Some(hz) = info.polling_hz {
                         self.mouse_hz_draft.insert(device_id.clone(), hz);
                     }
+                    if let Some(t) = info.smartshift_threshold {
+                        self.mouse_ss_thresh_draft.insert(device_id.clone(), t);
+                    }
                     self.mouse_tuning.insert(device_id, info);
+                }
+                ApiEvent::ButtonActions {
+                    device_id,
+                    layer,
+                    actions,
+                } => {
+                    if layer == 1 {
+                        self.button_actions_gshift.insert(device_id, actions);
+                    } else {
+                        self.button_actions.insert(device_id, actions);
+                    }
+                }
+                ApiEvent::ExternalImportResult { message, .. } => {
+                    self.external_import_msg = Some(message);
                 }
                 ApiEvent::HaSnapshot(snap) => {
                     self.ha_url_input = snap.config.ha_url.clone();
@@ -480,6 +568,48 @@ impl RgbUiApp {
                     }
                     Err(e) => {
                         self.hw_report_status = Some((false, e));
+                    }
+                },
+                ApiEvent::SettingsBackupSaved(res) => match res {
+                    Ok(path) => {
+                        self.settings_backup_status = Some((true, path));
+                    }
+                    Err(e) => {
+                        self.settings_backup_status = Some((false, e));
+                    }
+                },
+                ApiEvent::SettingsBackupImported(res) => match res {
+                    Ok(restored) => {
+                        let msg = if restored.is_empty() {
+                            "No matching sections found in backup.".to_string()
+                        } else {
+                            format!("Restored: {}", restored.join(", "))
+                        };
+                        self.settings_backup_status = Some((true, msg));
+                        self.show_settings_import_modal = false;
+                        self.worker.send(ApiCommand::FetchStatus);
+                        self.worker.send(ApiCommand::FetchFan);
+                        self.worker.send(ApiCommand::FetchBattery);
+                        self.worker.send(ApiCommand::FetchHa);
+                    }
+                    Err(e) => {
+                        self.settings_backup_status = Some((false, e));
+                    }
+                },
+                ApiEvent::HaExportSaved(res) => match res {
+                    Ok(path) => {
+                        self.ha_export_status = Some((true, path));
+                    }
+                    Err(e) => {
+                        self.ha_export_status = Some((false, e));
+                    }
+                },
+                ApiEvent::FanExportSaved(res) => match res {
+                    Ok(path) => {
+                        self.fan_export_status = Some((true, path));
+                    }
+                    Err(e) => {
+                        self.fan_export_status = Some((false, e));
                     }
                 },
             }
@@ -643,7 +773,7 @@ impl RgbUiApp {
                 self.master_color[1],
                 self.master_color[2],
             );
-            if let Some(clicked_kind) = self.rig.update_and_draw(
+            let (clicked_opt, dbl_opt) = self.rig.update_and_draw(
                 ui,
                 self.status.as_ref(),
                 mc,
@@ -652,13 +782,37 @@ impl RgbUiApp {
                 lang,
                 min_stage_h,
                 self.highlighted_kind,
-            ) {
+            );
+            if let Some(clicked_kind) = clicked_opt {
                 if self.highlighted_kind == Some(clicked_kind) {
                     self.highlighted_kind = None;
                 } else {
                     self.highlighted_kind = Some(clicked_kind);
                     self.brand_filter = BrandFilter::All;
                 }
+            }
+            if let Some(dk) = dbl_opt {
+                let matching: Vec<String> = self
+                    .status
+                    .as_ref()
+                    .map(|s| {
+                        s.devices
+                            .iter()
+                            .filter(|d| d.info.kind == dk)
+                            .map(|d| d.info.id.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let first_name = self
+                    .status
+                    .as_ref()
+                    .and_then(|s| s.devices.iter().find(|d| d.info.kind == dk))
+                    .map(|d| d.info.name.clone())
+                    .unwrap_or_else(|| format!("{dk:?}"));
+                self.group_draft_name = format!("{first_name} Group");
+                self.group_draft_pc_ids = matching;
+                self.group_draft_ha_ids.clear();
+                self.show_group_modal = true;
             }
         });
     }
@@ -677,6 +831,22 @@ impl RgbUiApp {
                         .color(TEXT_MUTED),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui
+                        .small_button(if lang == Lang::Tr {
+                            "Dışa İçe Aktar"
+                        } else {
+                            "Import External"
+                        })
+                        .on_hover_text(if lang == Lang::Tr {
+                            "Razer Synapse (XML), Logitech G HUB veya Corsair iCUE profil/makro içe aktar"
+                        } else {
+                            "Import profiles/macros from Razer Synapse (XML), Logitech G HUB, or Corsair iCUE"
+                        })
+                        .clicked()
+                    {
+                        self.external_import_msg = None;
+                        self.show_external_import_modal = true;
+                    }
                     if ui.small_button(tr(lang, "btn_import")).clicked() {
                         self.json_modal_buf = self
                             .status
@@ -698,9 +868,88 @@ impl RgbUiApp {
                     if ui.small_button(tr(lang, "btn_new_profile")).clicked() {
                         self.show_new_profile = !self.show_new_profile;
                     }
+                    if ui
+                        .small_button(if lang == Lang::Tr {
+                            "+ Grup"
+                        } else {
+                            "+ Group"
+                        })
+                        .on_hover_text(if lang == Lang::Tr {
+                            "PC ve Home Assistant cihazları için yeni RGB grubu oluştur"
+                        } else {
+                            "Create a new RGB group with PC and Home Assistant devices"
+                        })
+                        .clicked()
+                    {
+                        self.group_draft_name = if lang == Lang::Tr {
+                            "Yeni Grup".into()
+                        } else {
+                            "New Group".into()
+                        };
+                        self.group_draft_pc_ids = self
+                            .status
+                            .as_ref()
+                            .and_then(|s| s.devices.first())
+                            .map(|d| vec![d.info.id.clone()])
+                            .unwrap_or_default();
+                        self.group_draft_ha_ids.clear();
+                        self.show_group_modal = true;
+                    }
                 });
             });
             ui.add_space(6.0);
+
+            if !self.settings.device_groups.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
+                    ui.label(
+                        RichText::new(if lang == Lang::Tr { "GRUPLAR:" } else { "GROUPS:" })
+                            .size(10.5)
+                            .strong()
+                            .color(CYAN_SOFT),
+                    );
+                    let mut remove_idx: Option<usize> = None;
+                    for (idx, grp) in self.settings.device_groups.iter().enumerate() {
+                        let selected = self.active_group_idx == Some(idx);
+                        let label = format!(
+                            "{} ({})",
+                            grp.name,
+                            grp.device_ids.len() + grp.ha_entity_ids.len()
+                        );
+                        let btn = egui::Button::new(
+                            RichText::new(label).size(11.0).strong().color(if selected {
+                                Color32::from_rgb(5, 17, 29)
+                            } else {
+                                TEXT_PRIMARY
+                            }),
+                        )
+                        .fill(if selected { CYAN } else { SURFACE_ELEVATED })
+                        .corner_radius(CornerRadius::same(255));
+                        if ui.add(btn).clicked() {
+                            self.active_group_idx = if selected { None } else { Some(idx) };
+                        }
+                        if ui
+                            .small_button("×")
+                            .on_hover_text(if lang == Lang::Tr {
+                                "Grubu sil"
+                            } else {
+                                "Delete group"
+                            })
+                            .clicked()
+                        {
+                            remove_idx = Some(idx);
+                        }
+                    }
+                    if let Some(rm) = remove_idx {
+                        self.settings.device_groups.remove(rm);
+                        if self.active_group_idx == Some(rm) {
+                            self.active_group_idx = None;
+                        }
+                        self.settings.save();
+                    }
+                });
+                ui.add_space(4.0);
+            }
 
             let profiles: Vec<Profile> = self
                 .status
@@ -883,14 +1132,42 @@ impl RgbUiApp {
                         }
                         if self.daemon_online {
                             let col = RgbColor::new(rgb[0], rgb[1], rgb[2]);
-                            self.worker.send(ApiCommand::SetAllEffect {
-                                effect: build_effect_with_speed(
-                                    self.master_effect,
-                                    col,
-                                    self.master_speed,
-                                ),
-                                brightness: self.master_brightness,
-                            });
+                            let eff = build_effect_with_speed(
+                                self.master_effect,
+                                col,
+                                self.master_speed,
+                            );
+                            if let Some(grp) = self
+                                .active_group_idx
+                                .and_then(|i| self.settings.device_groups.get(i))
+                                .cloned()
+                            {
+                                let ha_bri = (self.master_brightness as f32 * 2.55).round() as u8;
+                                for dev_id in grp.device_ids {
+                                    self.worker.send(ApiCommand::SetDeviceState {
+                                        id: dev_id,
+                                        state: DeviceState {
+                                            enabled: self.master_effect != EffectKind::Off,
+                                            brightness: self.master_brightness,
+                                            effect: eff.clone(),
+                                        },
+                                    });
+                                }
+                                for ent_id in grp.ha_entity_ids {
+                                    self.worker.send(ApiCommand::ControlHaEntity {
+                                        entity_id: ent_id,
+                                        domain: "light".into(),
+                                        turn_on: self.master_effect != EffectKind::Off,
+                                        rgb_color: Some(rgb),
+                                        brightness: Some(ha_bri),
+                                    });
+                                }
+                            } else {
+                                self.worker.send(ApiCommand::SetAllEffect {
+                                    effect: eff,
+                                    brightness: self.master_brightness,
+                                });
+                            }
                         }
                     }
                 }
@@ -1054,13 +1331,26 @@ impl RgbUiApp {
 
     fn draw_master_apply_group(&mut self, ui: &mut Ui) {
         let lang = self.lang;
+        let active_grp = self
+            .active_group_idx
+            .and_then(|i| self.settings.device_groups.get(i))
+            .cloned();
+        let apply_label = if let Some(ref g) = active_grp {
+            if lang == Lang::Tr {
+                format!("Gruba Uygula: {}", g.name)
+            } else {
+                format!("Apply to Group: {}", g.name)
+            }
+        } else {
+            tr(lang, "apply_all").to_string()
+        };
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.label(RichText::new(" ").size(11.5));
             if styled_icon_button(
                 ui,
                 None,
-                tr(lang, "apply_all"),
+                &apply_label,
                 BtnStyle::PrimaryGradient,
                 self.daemon_online,
             )
@@ -1071,14 +1361,38 @@ impl RgbUiApp {
                     self.master_color[1],
                     self.master_color[2],
                 );
-                self.worker.send(ApiCommand::SetAllEffect {
-                    effect: build_effect_with_speed(
-                        self.master_effect,
-                        col,
-                        self.master_speed,
-                    ),
-                    brightness: self.master_brightness,
-                });
+                let eff = build_effect_with_speed(
+                    self.master_effect,
+                    col,
+                    self.master_speed,
+                );
+                if let Some(grp) = active_grp {
+                    let ha_bri = (self.master_brightness as f32 * 2.55).round() as u8;
+                    for dev_id in grp.device_ids {
+                        self.worker.send(ApiCommand::SetDeviceState {
+                            id: dev_id,
+                            state: DeviceState {
+                                enabled: self.master_effect != EffectKind::Off,
+                                brightness: self.master_brightness,
+                                effect: eff.clone(),
+                            },
+                        });
+                    }
+                    for ent_id in grp.ha_entity_ids {
+                        self.worker.send(ApiCommand::ControlHaEntity {
+                            entity_id: ent_id,
+                            domain: "light".into(),
+                            turn_on: self.master_effect != EffectKind::Off,
+                            rgb_color: Some(self.master_color),
+                            brightness: Some(ha_bri),
+                        });
+                    }
+                } else {
+                    self.worker.send(ApiCommand::SetAllEffect {
+                        effect: eff,
+                        brightness: self.master_brightness,
+                    });
+                }
             }
         });
     }
@@ -1195,6 +1509,134 @@ impl RgbUiApp {
                         ..Default::default()
                     }));
             }
+
+            ui.add_space(6.0);
+            ui.separator();
+            ui.add_space(4.0);
+
+            let mut fs_boost = self
+                .status
+                .as_ref()
+                .map(|s| s.fullscreen_polling_boost)
+                .unwrap_or(false);
+            let desktop_hz = self
+                .status
+                .as_ref()
+                .map(|s| s.desktop_polling_hz)
+                .unwrap_or(250);
+            let fs_hz = self
+                .status
+                .as_ref()
+                .map(|s| s.fullscreen_polling_hz)
+                .unwrap_or(1000);
+            let mut openrgb_on = self
+                .status
+                .as_ref()
+                .map(|s| s.openrgb_sdk_enabled)
+                .unwrap_or(true);
+            let openrgb_clients = self
+                .status
+                .as_ref()
+                .map(|s| s.openrgb_sdk_clients.len())
+                .unwrap_or(0);
+
+            if draw_auto_row(
+                ui,
+                &mut fs_boost,
+                if lang == Lang::Tr {
+                    "Tam Ekranda Otomatik Polling Boost"
+                } else {
+                    "Fullscreen Auto Polling Boost"
+                },
+                if lang == Lang::Tr {
+                    "Masaüstünde düşük Hz ile pil tasarrufu, tam ekran oyun açılınca yüksek Hz'e otomatik geçer"
+                } else {
+                    "Saves wireless battery on desktop and boosts mouse polling rate in fullscreen apps/games"
+                },
+                lang,
+                online,
+            ) {
+                self.worker
+                    .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                        fullscreen_polling_boost: Some(fs_boost),
+                        ..Default::default()
+                    }));
+            }
+            if fs_boost {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    ui.label(
+                        RichText::new(if lang == Lang::Tr { "Masaüstü:" } else { "Desktop:" })
+                            .size(11.0)
+                            .color(TEXT_MUTED),
+                    );
+                    for hz in [125u16, 250, 500] {
+                        if pill_button(ui, &format!("{hz} Hz"), desktop_hz == hz, None).clicked() {
+                            self.worker
+                                .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                                    desktop_polling_hz: Some(hz),
+                                    ..Default::default()
+                                }));
+                        }
+                    }
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(if lang == Lang::Tr { "Tam Ekran:" } else { "Fullscreen:" })
+                            .size(11.0)
+                            .color(TEXT_MUTED),
+                    );
+                    for hz in [500u16, 1000] {
+                        if pill_button(ui, &format!("{hz} Hz"), fs_hz == hz, None).clicked() {
+                            self.worker
+                                .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                                    fullscreen_polling_hz: Some(hz),
+                                    ..Default::default()
+                                }));
+                        }
+                    }
+                });
+            }
+
+            if draw_auto_row(
+                ui,
+                &mut openrgb_on,
+                if lang == Lang::Tr {
+                    "OpenRGB SDK Sunucusu (127.0.0.1:6742)"
+                } else {
+                    "OpenRGB SDK Server (127.0.0.1:6742)"
+                },
+                if lang == Lang::Tr {
+                    "Artemis, Aurora, Wallpaper Engine ve oyun RGB entegrasyonlarının cihazları sürmesine izin verir"
+                } else {
+                    "Allows Artemis, Aurora, Wallpaper Engine, and games to drive rgb4all devices via OpenRGB protocol"
+                },
+                lang,
+                online,
+            ) {
+                self.worker
+                    .send(ApiCommand::UpdateAutomation(AutomationPatch {
+                        openrgb_sdk_enabled: Some(openrgb_on),
+                        ..Default::default()
+                    }));
+            }
+            ui.horizontal(|ui| {
+                let badge = if openrgb_on {
+                    if lang == Lang::Tr {
+                        format!("Bağlı istemci: {openrgb_clients}")
+                    } else {
+                        format!("Connected clients: {openrgb_clients}")
+                    }
+                } else if lang == Lang::Tr {
+                    "Devre dışı".into()
+                } else {
+                    "Disabled".into()
+                };
+                ui.label(
+                    RichText::new(badge)
+                        .size(11.0)
+                        .color(if openrgb_on { EMERALD_SOFT } else { TEXT_MUTED }),
+                );
+            });
         });
     }
 
@@ -1321,24 +1763,76 @@ impl RgbUiApp {
             let spacing = 10.0;
             let card_w = ((avail_w - spacing * ((cols - 1) as f32)) / (cols as f32)).max(240.0);
 
-            for (row_idx, chunk) in filtered.chunks(cols).enumerate() {
-                if row_idx > 0 {
-                    ui.add_space(spacing);
+            let (rgb_devs, non_rgb_devs): (Vec<&DeviceSnapshot>, Vec<&DeviceSnapshot>) =
+                filtered.into_iter().partition(|d| !d.info.zones.is_empty());
+
+            if !rgb_devs.is_empty() {
+                self.draw_devices_masonry(ui, &rgb_devs, master_on, cols, card_w, spacing);
+            }
+            if !non_rgb_devs.is_empty() {
+                if !rgb_devs.is_empty() {
+                    ui.add_space(14.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({})",
+                            tr(lang, "hdr_non_rgb_devices"),
+                            non_rgb_devs.len()
+                        ))
+                        .size(11.5)
+                        .strong()
+                        .color(TEXT_MUTED),
+                    );
+                    ui.add_space(6.0);
                 }
-                // CRITICAL: horizontal_top keeps every card in the row aligned to the exact same top Y!
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = spacing;
-                    for d in chunk {
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(card_w, 0.0),
-                            Layout::top_down(Align::Min),
-                            |ui| {
-                                ui.set_width(card_w);
-                                self.draw_device_card(ui, d, master_on, card_w);
-                            },
-                        );
-                    }
-                });
+                self.draw_devices_masonry(ui, &non_rgb_devs, master_on, cols, card_w, spacing);
+            }
+        });
+    }
+
+    fn draw_devices_masonry(
+        &mut self,
+        ui: &mut Ui,
+        devs: &[&DeviceSnapshot],
+        master_on: bool,
+        cols: usize,
+        card_w: f32,
+        spacing: f32,
+    ) {
+        let mut col_items: Vec<Vec<&DeviceSnapshot>> = vec![Vec::new(); cols];
+        let mut col_weights = vec![0usize; cols];
+        for &d in devs {
+            let weight = if d.info.brand == DeviceBrand::Logitech
+                && d.info.kind == DeviceKind::Mouse
+            {
+                2
+            } else {
+                1
+            };
+            let target_col = col_weights
+                .iter()
+                .enumerate()
+                .min_by_key(|&(_, w)| *w)
+                .map(|(idx, _)| idx)
+                .unwrap_or(0);
+            col_items[target_col].push(d);
+            col_weights[target_col] += weight;
+        }
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = spacing;
+            for list in col_items {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(card_w, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(card_w);
+                        for (idx, d) in list.into_iter().enumerate() {
+                            if idx > 0 {
+                                ui.add_space(spacing);
+                            }
+                            self.draw_device_card(ui, d, master_on, card_w);
+                        }
+                    },
+                );
             }
         });
     }
@@ -1449,44 +1943,91 @@ impl RgbUiApp {
             }
             ui.add_space(5.0);
 
-            // Header row: Swatch + Name
-            ui.horizontal(|ui| {
+            let is_non_rgb = d.info.zones.is_empty();
+            // Header row: Swatch + Name + visible "+ Group" action (also supports double-click)
+            let title_resp = ui.horizontal(|ui| {
                 let (sw_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
-                ui.painter().circle_filled(
-                    sw_rect.center(),
-                    5.0,
-                    Color32::from_rgb(d.current_color.r, d.current_color.g, d.current_color.b),
+                let dot_col = if is_non_rgb {
+                    CYAN_SOFT
+                } else {
+                    Color32::from_rgb(d.current_color.r, d.current_color.g, d.current_color.b)
+                };
+                ui.painter().circle_filled(sw_rect.center(), 5.0, dot_col);
+                let name_resp = ui.add(
+                    egui::Label::new(
+                        RichText::new(&d.info.name)
+                            .size(13.5)
+                            .strong()
+                            .color(TEXT_PRIMARY),
+                    )
+                    .sense(Sense::click()),
                 );
-                ui.label(
-                    RichText::new(&d.info.name)
-                        .size(13.5)
-                        .strong()
-                        .color(TEXT_PRIMARY),
-                );
+                if !is_non_rgb {
+                    if name_resp
+                        .on_hover_text(if lang == Lang::Tr {
+                            "Grup oluşturmak için çift tıklayın"
+                        } else {
+                            "Double-click to create a group"
+                        })
+                        .double_clicked()
+                    {
+                        self.group_draft_name = format!("{} Group", d.info.name);
+                        self.group_draft_pc_ids = vec![id.clone()];
+                        self.group_draft_ha_ids.clear();
+                        self.show_group_modal = true;
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .small_button(if lang == Lang::Tr { "+ Grup" } else { "+ Group" })
+                            .on_hover_text(if lang == Lang::Tr {
+                                "Bu cihazla yeni grup oluştur"
+                            } else {
+                                "Create a device group starting with this device"
+                            })
+                            .clicked()
+                        {
+                            self.group_draft_name = format!("{} Group", d.info.name);
+                            self.group_draft_pc_ids = vec![id.clone()];
+                            self.group_draft_ha_ids.clear();
+                            self.show_group_modal = true;
+                        }
+                    });
+                }
             });
+            let _ = title_resp;
 
             let note_str = d.info.note.as_deref().unwrap_or(" ");
             ui.label(RichText::new(note_str).size(11.0).color(TEXT_MUTED));
 
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.0;
-                if d.offloaded {
+                if is_non_rgb {
                     pill_badge(
                         ui,
-                        tr(lang, "hw_offload_badge"),
-                        EMERALD_SOFT,
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 40),
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 95),
+                        "Non-RGB",
+                        CYAN_SOFT,
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 28),
+                        Color32::from_rgba_unmultiplied(56, 189, 248, 80),
+                    );
+                } else {
+                    if d.offloaded {
+                        pill_badge(
+                            ui,
+                            tr(lang, "hw_offload_badge"),
+                            EMERALD_SOFT,
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 40),
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 95),
+                        );
+                    }
+                    let zones = d.info.zones.len().max(1);
+                    pill_badge(
+                        ui,
+                        &format!("{zones} {}", tr(lang, "zones")),
+                        Color32::from_rgb(165, 180, 252),
+                        Color32::from_rgba_unmultiplied(99, 102, 241, 36),
+                        Color32::from_rgba_unmultiplied(99, 102, 241, 80),
                     );
                 }
-                let zones = d.info.zones.len().max(1);
-                pill_badge(
-                    ui,
-                    &format!("{zones} {}", tr(lang, "zones")),
-                    Color32::from_rgb(165, 180, 252),
-                    Color32::from_rgba_unmultiplied(99, 102, 241, 36),
-                    Color32::from_rgba_unmultiplied(99, 102, 241, 80),
-                );
                 pill_badge(
                     ui,
                     &format!("{:?}", d.info.brand),
@@ -1496,154 +2037,201 @@ impl RgbUiApp {
                 );
             });
 
-            ui.add_space(4.0);
+            if !is_non_rgb {
+                ui.add_space(4.0);
 
-            // Controls: Color + Effect + On/Off
-            let mut push_needed = false;
-            ui.horizontal(|ui| {
-                if ui.color_edit_button_srgb(&mut color_rgb).changed() {
-                    push_needed = true;
-                }
-                let prev_eff = eff_kind;
-                let cb_w = (inner_w - 118.0).clamp(95.0, 210.0);
-                ComboBox::from_id_salt(("dev_eff", &id))
-                    .width(cb_w)
-                    .selected_text(tr(lang, eff_kind.i18n_key()))
-                    .show_ui(ui, |ui| {
-                        for k in EffectKind::ALL {
-                            ui.selectable_value(&mut eff_kind, k, tr(lang, k.i18n_key()));
-                        }
-                    });
-                if eff_kind != prev_eff {
-                    push_needed = true;
-                }
+                // Controls: Color + Effect + On/Off
+                let mut push_needed = false;
+                ui.horizontal(|ui| {
+                    if ui.color_edit_button_srgb(&mut color_rgb).changed() {
+                        push_needed = true;
+                    }
+                    let prev_eff = eff_kind;
+                    let cb_w = (inner_w - 118.0).clamp(95.0, 210.0);
+                    ComboBox::from_id_salt(("dev_eff", &id))
+                        .width(cb_w)
+                        .selected_text(tr(lang, eff_kind.i18n_key()))
+                        .show_ui(ui, |ui| {
+                            for k in EffectKind::ALL {
+                                ui.selectable_value(&mut eff_kind, k, tr(lang, k.i18n_key()));
+                            }
+                        });
+                    if eff_kind != prev_eff {
+                        push_needed = true;
+                    }
 
-                let toggle_lbl = if d.state.enabled {
-                    tr(lang, "dev_on")
-                } else {
-                    tr(lang, "dev_off")
-                };
-                let toggle_btn = egui::Button::new(
-                    RichText::new(toggle_lbl)
-                        .size(12.0)
-                        .strong()
-                        .color(if d.state.enabled {
-                            EMERALD_SOFT
-                        } else {
-                            TEXT_MUTED
-                        }),
-                )
-                .fill(if d.state.enabled {
-                    Color32::from_rgba_unmultiplied(34, 197, 94, 30)
-                } else {
-                    SURFACE_DEEP
-                })
-                .stroke(Stroke::new(
-                    1.0,
-                    if d.state.enabled {
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 90)
+                    let toggle_lbl = if d.state.enabled {
+                        tr(lang, "dev_on")
                     } else {
-                        BORDER_SUBTLE
-                    },
-                ));
-                if ui.add(toggle_btn).clicked() && self.daemon_online {
-                    let mut next = d.state.clone();
-                    next.enabled = !d.state.enabled;
+                        tr(lang, "dev_off")
+                    };
+                    let toggle_btn = egui::Button::new(
+                        RichText::new(toggle_lbl)
+                            .size(12.0)
+                            .strong()
+                            .color(if d.state.enabled {
+                                EMERALD_SOFT
+                            } else {
+                                TEXT_MUTED
+                            }),
+                    )
+                    .fill(if d.state.enabled {
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 30)
+                    } else {
+                        SURFACE_DEEP
+                    })
+                    .stroke(Stroke::new(
+                        1.0,
+                        if d.state.enabled {
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 90)
+                        } else {
+                            BORDER_SUBTLE
+                        },
+                    ));
+                    if ui.add(toggle_btn).clicked() && self.daemon_online {
+                        let mut next = d.state.clone();
+                        next.enabled = !d.state.enabled;
+                        self.worker.send(ApiCommand::SetDeviceState {
+                            id: id.clone(),
+                            state: next,
+                        });
+                    }
+                });
+
+                // Brightness row (stretches cleanly across the card)
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(tr(lang, "lbl_brightness"))
+                            .size(11.5)
+                            .color(TEXT_MUTED),
+                    );
+                    let slider_w = (inner_w - 118.0).max(80.0);
+                    ui.spacing_mut().slider_width = slider_w;
+                    let slider_resp = ui.add(
+                        egui::Slider::new(&mut bri, 0..=100)
+                            .show_value(false)
+                            .suffix("%"),
+                    );
+                    ui.label(RichText::new(format!("{bri}%")).size(11.5).strong());
+                    if slider_resp.drag_stopped()
+                        || (slider_resp.changed() && !slider_resp.dragged())
+                    {
+                        push_needed = true;
+                    }
+                });
+
+                if let Some(slot) = self.device_drafts.get_mut(&id) {
+                    slot.color = color_rgb;
+                    slot.effect = eff_kind;
+                    slot.brightness = bri;
+                }
+
+                if push_needed && self.daemon_online {
+                    let c = RgbColor::new(color_rgb[0], color_rgb[1], color_rgb[2]);
                     self.worker.send(ApiCommand::SetDeviceState {
                         id: id.clone(),
-                        state: next,
+                        state: DeviceState {
+                            enabled: d.state.enabled,
+                            brightness: bri,
+                            effect: build_effect(eff_kind, c),
+                        },
                     });
                 }
-            });
-
-            // Brightness row (stretches cleanly across the card)
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(tr(lang, "lbl_brightness"))
-                        .size(11.5)
-                        .color(TEXT_MUTED),
-                );
-                let slider_w = (inner_w - 118.0).max(80.0);
-                ui.spacing_mut().slider_width = slider_w;
-                let slider_resp = ui.add(
-                    egui::Slider::new(&mut bri, 0..=100)
-                        .show_value(false)
-                        .suffix("%"),
-                );
-                ui.label(RichText::new(format!("{bri}%")).size(11.5).strong());
-                if slider_resp.drag_stopped()
-                    || (slider_resp.changed() && !slider_resp.dragged())
-                {
-                    push_needed = true;
-                }
-            });
-
-            if let Some(slot) = self.device_drafts.get_mut(&id) {
-                slot.color = color_rgb;
-                slot.effect = eff_kind;
-                slot.brightness = bri;
             }
 
-            if push_needed && self.daemon_online {
-                let c = RgbColor::new(color_rgb[0], color_rgb[1], color_rgb[2]);
-                self.worker.send(ApiCommand::SetDeviceState {
-                    id: id.clone(),
-                    state: DeviceState {
-                        enabled: d.state.enabled,
-                        brightness: bri,
-                        effect: build_effect(eff_kind, c),
-                    },
-                });
-            }
-
-            // Mouse DPI & Polling Rate Tuning (Logitech HID++ 2.0)
-            if d.info.kind == DeviceKind::Mouse && self.daemon_online {
-                if self.mouse_tuning_requested.insert(id.clone()) {
+            // Logitech HID++ 2.0 Peripheral Tuning (DPI, Polling Rate, SmartShift, Sidetone, Programmable Buttons)
+            if matches!(d.info.kind, DeviceKind::Mouse | DeviceKind::Keyboard | DeviceKind::Headset)
+                && d.info.brand == DeviceBrand::Logitech
+                && self.daemon_online
+            {
+                let should_fetch = !self.mouse_tuning.contains_key(&id)
+                    && self
+                        .mouse_tuning_requested
+                        .get(&id)
+                        .is_none_or(|t| t.elapsed() >= Duration::from_secs(10));
+                if should_fetch {
+                    self.mouse_tuning_requested.insert(id.clone(), Instant::now());
                     self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
+                    self.worker.send(ApiCommand::FetchButtonActions {
+                        device_id: id.clone(),
+                        layer: 0,
+                    });
+                    self.worker.send(ApiCommand::FetchButtonActions {
+                        device_id: id.clone(),
+                        layer: 1,
+                    });
+                }
+                if !self.mouse_tuning.contains_key(&id) {
+                    let is_tr = matches!(lang, Lang::Tr);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if styled_icon_button(
+                            ui,
+                            Some(VectorIcon::Refresh { spin_angle: 0 }),
+                            if is_tr { "Kontrolleri Algıla" } else { "Detect Controls" },
+                            BtnStyle::Ghost,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.mouse_tuning_requested.insert(id.clone(), Instant::now());
+                            self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
+                            self.worker.send(ApiCommand::FetchButtonActions {
+                                device_id: id.clone(),
+                                layer: 0,
+                            });
+                            self.worker.send(ApiCommand::FetchButtonActions {
+                                device_id: id.clone(),
+                                layer: 1,
+                            });
+                        }
+                    });
                 }
                 if let Some(mt) = self.mouse_tuning.get(&id).cloned() {
                     let is_tr = matches!(lang, Lang::Tr);
                     ui.separator();
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                        ui.label(
-                            RichText::new(if is_tr { "DPI:" } else { "DPI:" })
-                                .size(11.5)
-                                .strong()
-                                .color(CYAN_SOFT),
-                        );
-                        let dpi_val = self
-                            .mouse_dpi_draft
-                            .entry(id.clone())
-                            .or_insert_with(|| mt.dpi.unwrap_or(800));
-                        let dpi_min = mt.dpi_min.max(100);
-                        let dpi_max = mt.dpi_max.max(dpi_min + 100);
-                        ui.add(
-                            egui::Slider::new(dpi_val, dpi_min..=dpi_max)
-                                .step_by(mt.dpi_step.max(50) as f64)
-                                .suffix(" DPI"),
-                        )
-                        .on_hover_text(if is_tr {
-                            "Fare hassasiyeti (HID++ 0x2201 Adjustable DPI)."
-                        } else {
-                            "Mouse sensor sensitivity (HID++ 0x2201 Adjustable DPI)."
-                        });
-                        for preset_dpi in [400u16, 800, 1600, 3200] {
-                            let active = *dpi_val == preset_dpi;
-                            let pbtn = egui::Button::new(
-                                RichText::new(format!("{preset_dpi}")).size(10.5).color(if active {
-                                    Color32::from_rgb(5, 17, 29)
-                                } else {
-                                    TEXT_MUTED
-                                }),
+                    if mt.dpi.is_some() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            ui.label(
+                                RichText::new("DPI:")
+                                    .size(11.5)
+                                    .strong()
+                                    .color(CYAN_SOFT),
+                            );
+                            let dpi_val = self
+                                .mouse_dpi_draft
+                                .entry(id.clone())
+                                .or_insert_with(|| mt.dpi.unwrap_or(800));
+                            let dpi_min = mt.dpi_min.max(100);
+                            let dpi_max = mt.dpi_max.max(dpi_min + 100);
+                            ui.add(
+                                egui::Slider::new(dpi_val, dpi_min..=dpi_max)
+                                    .step_by(mt.dpi_step.max(50) as f64)
+                                    .suffix(" DPI"),
                             )
-                            .fill(if active { CYAN } else { SURFACE_ELEVATED })
-                            .corner_radius(CornerRadius::same(255));
-                            if ui.add(pbtn).clicked() {
-                                *dpi_val = preset_dpi;
+                            .on_hover_text(if is_tr {
+                                "Fare hassasiyeti (HID++ 0x2201 Adjustable DPI)."
+                            } else {
+                                "Mouse sensor sensitivity (HID++ 0x2201 Adjustable DPI)."
+                            });
+                            for preset_dpi in [400u16, 800, 1600, 3200] {
+                                let active = *dpi_val == preset_dpi;
+                                let pbtn = egui::Button::new(
+                                    RichText::new(format!("{preset_dpi}")).size(10.5).color(if active {
+                                        Color32::from_rgb(5, 17, 29)
+                                    } else {
+                                        TEXT_MUTED
+                                    }),
+                                )
+                                .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                                .corner_radius(CornerRadius::same(255));
+                                if ui.add(pbtn).clicked() {
+                                    *dpi_val = preset_dpi;
+                                }
                             }
-                        }
-                    });
+                        });
+                    }
                     if !mt.supported_polling_hz.is_empty() {
                         let mut hz_val = *self
                             .mouse_hz_draft
@@ -1702,7 +2290,388 @@ impl RgbUiApp {
                                 polling_hz: Some(hz_val),
                             });
                         }
+                    } else if mt.dpi.is_some() {
+                        if let Some(d_val) = self.mouse_dpi_draft.get(&id).copied() {
+                            if styled_icon_button(
+                                ui,
+                                None,
+                                if is_tr { "DPI Uygula" } else { "Apply DPI" },
+                                BtnStyle::SubtleCyan,
+                                true,
+                            )
+                            .clicked()
+                            {
+                                self.worker.send(ApiCommand::SetMouseTuning {
+                                    device_id: id.clone(),
+                                    dpi: Some(d_val),
+                                    polling_hz: None,
+                                });
+                            }
+                        }
                     }
+                    if let Some(info) = self.mouse_tuning.get(&id).cloned() {
+                        if info.smartshift_supported {
+                            let cur_mode = info.smartshift_mode.unwrap_or(2);
+                            let mut thresh = *self
+                                .mouse_ss_thresh_draft
+                                .entry(id.clone())
+                                .or_insert_with(|| info.smartshift_threshold.unwrap_or(20));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                let mode_lbl = match cur_mode {
+                                    1 => if is_tr { "SmartShift: Serbest" } else { "SmartShift: Free-Spin" },
+                                    _ => if is_tr { "SmartShift: Kademeli" } else { "SmartShift: Ratchet" },
+                                };
+                                ui.label(RichText::new(mode_lbl).size(10.5).color(CYAN_SOFT));
+                                for (lbl, target_mode) in [
+                                    (if is_tr { "Serbest" } else { "Free" }, 1u8),
+                                    (if is_tr { "Kademeli" } else { "Ratchet" }, 2u8),
+                                ] {
+                                    let active = cur_mode == target_mode;
+                                    let sbtn = egui::Button::new(
+                                        RichText::new(lbl).size(10.5).strong().color(if active {
+                                            Color32::from_rgb(5, 17, 29)
+                                        } else {
+                                            TEXT_MUTED
+                                        }),
+                                    )
+                                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                                    .corner_radius(CornerRadius::same(255));
+                                    if ui.add(sbtn).clicked() {
+                                        self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                            device_id: id.clone(),
+                                            patch: rgb_core::MouseTuningPatch {
+                                                smartshift_mode: Some(target_mode),
+                                                smartshift_threshold: Some(thresh),
+                                                ..Default::default()
+                                            },
+                                        });
+                                    }
+                                }
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(if is_tr { "Hassasiyet:" } else { "Sensitivity:" })
+                                        .size(10.5)
+                                        .color(TEXT_MUTED),
+                                );
+                                let sl = ui.add(egui::Slider::new(&mut thresh, 1..=255));
+                                if sl.drag_stopped() || (sl.changed() && !sl.dragged()) {
+                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                        device_id: id.clone(),
+                                        patch: rgb_core::MouseTuningPatch {
+                                            smartshift_mode: Some(cur_mode),
+                                            smartshift_threshold: Some(thresh),
+                                            ..Default::default()
+                                        },
+                                    });
+                                }
+                            });
+                            self.mouse_ss_thresh_draft.insert(id.clone(), thresh);
+                        }
+                        if info.hires_scroll_supported {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                                let mut hr = info.hires_scroll_enabled;
+                                let mut inv = info.scroll_inverted;
+                                if ui
+                                    .checkbox(
+                                        &mut hr,
+                                        if is_tr { "Yüksek Çöz. Kaydırma" } else { "Hi-Res Scroll" },
+                                    )
+                                    .changed()
+                                {
+                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                        device_id: id.clone(),
+                                        patch: rgb_core::MouseTuningPatch {
+                                            hires_scroll: Some(hr),
+                                            ..Default::default()
+                                        },
+                                    });
+                                }
+                                if ui
+                                    .checkbox(
+                                        &mut inv,
+                                        if is_tr { "Ters Kaydırma" } else { "Invert Scroll" },
+                                    )
+                                    .changed()
+                                {
+                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                        device_id: id.clone(),
+                                        patch: rgb_core::MouseTuningPatch {
+                                            scroll_inverted: Some(inv),
+                                            ..Default::default()
+                                        },
+                                    });
+                                }
+                            });
+                        }
+                        if info.host_count > 1 {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                ui.label(RichText::new("Easy-Switch:").size(10.5).color(CYAN_SOFT));
+                                for h in 0..info.host_count {
+                                    let active = info.current_host == Some(h);
+                                    let btn = egui::Button::new(
+                                        RichText::new(format!("PC {}", h + 1))
+                                            .size(10.5)
+                                            .strong()
+                                            .color(if active {
+                                                Color32::from_rgb(5, 17, 29)
+                                            } else {
+                                                TEXT_MUTED
+                                            }),
+                                    )
+                                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                                    .corner_radius(CornerRadius::same(255));
+                                    if ui.add(btn).clicked() {
+                                        self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                            device_id: id.clone(),
+                                            patch: rgb_core::MouseTuningPatch {
+                                                switch_host: Some(h),
+                                                ..Default::default()
+                                            },
+                                        });
+                                    }
+                                }
+                            });
+                        }
+                        if info.sidetone_supported {
+                            let st_val = self
+                                .mouse_sidetone_draft
+                                .entry(id.clone())
+                                .or_insert_with(|| info.sidetone_level.unwrap_or(30));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                ui.label(
+                                    RichText::new(if is_tr { "Sidetone (Mikrofon):" } else { "Sidetone:" })
+                                        .size(11.0)
+                                        .strong()
+                                        .color(CYAN_SOFT),
+                                );
+                                let s_resp = ui.add(
+                                    egui::Slider::new(st_val, 0..=100).suffix("%"),
+                                );
+                                let next_st = *st_val;
+                                if s_resp.drag_stopped()
+                                    || (s_resp.changed() && !s_resp.dragged())
+                                {
+                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                        device_id: id.clone(),
+                                        patch: rgb_core::MouseTuningPatch {
+                                            sidetone_level: Some(next_st),
+                                            ..Default::default()
+                                        },
+                                    });
+                                }
+                            });
+                        }
+                        if !info.programmable_buttons.is_empty() {
+                            let active_layer = *self.button_layer_active.get(&id).unwrap_or(&0);
+                            let dev_actions = if active_layer == 1 {
+                                self.button_actions_gshift
+                                    .get(&id)
+                                    .cloned()
+                                    .unwrap_or_default()
+                            } else {
+                                self.button_actions
+                                    .get(&id)
+                                    .cloned()
+                                    .unwrap_or_default()
+                            };
+                            ui.collapsing(
+                                RichText::new(if is_tr {
+                                    format!("Programlanabilir Tuşlar ({})", info.programmable_buttons.len())
+                                } else {
+                                    format!("Programmable Buttons ({})", info.programmable_buttons.len())
+                                })
+                                .size(10.5)
+                                .color(CYAN_SOFT),
+                                |ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                        if pill_button(
+                                            ui,
+                                            "Normal",
+                                            active_layer == 0,
+                                            None,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.button_layer_active.insert(id.clone(), 0);
+                                            self.worker.send(ApiCommand::FetchButtonActions {
+                                                device_id: id.clone(),
+                                                layer: 0,
+                                            });
+                                        }
+                                        if pill_button(
+                                            ui,
+                                            if is_tr { "G-Shift Katmanı" } else { "G-Shift Layer" },
+                                            active_layer == 1,
+                                            None,
+                                        )
+                                        .clicked()
+                                        {
+                                            self.button_layer_active.insert(id.clone(), 1);
+                                            self.worker.send(ApiCommand::FetchButtonActions {
+                                                device_id: id.clone(),
+                                                layer: 1,
+                                            });
+                                        }
+                                    });
+                                    let mut pending_action: Option<(u16, rgb_core::ButtonAction)> = None;
+                                    for b in info.programmable_buttons.iter().take(12) {
+                                        let cur_act = dev_actions
+                                            .get(&b.cid)
+                                            .cloned()
+                                            .unwrap_or({
+                                                if active_layer == 0 {
+                                                    if let Some(rm) = b.remapped_to_cid {
+                                                        rgb_core::ButtonAction::HardwareRemap { target_cid: rm }
+                                                    } else {
+                                                        rgb_core::ButtonAction::Default
+                                                    }
+                                                } else {
+                                                    rgb_core::ButtonAction::Default
+                                                }
+                                            });
+                                        let is_custom = !matches!(cur_act, rgb_core::ButtonAction::Default);
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                            ui.label(
+                                                RichText::new(cid_label(b.cid, is_tr))
+                                                    .size(10.5)
+                                                    .strong()
+                                                    .color(TEXT_PRIMARY),
+                                            )
+                                            .on_hover_text(format!("CID 0x{:04X}", b.cid));
+                                            ComboBox::from_id_salt(("btn_act", &id, b.cid, active_layer))
+                                                .width(165.0)
+                                                .selected_text(action_summary(&cur_act, is_tr))
+                                                .show_ui(ui, |ui| {
+                                                    if ui
+                                                        .selectable_label(
+                                                            matches!(cur_act, rgb_core::ButtonAction::Default),
+                                                            if is_tr { "Varsayılan" } else { "Default" },
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        pending_action = Some((b.cid, rgb_core::ButtonAction::Default));
+                                                    }
+                                                    if active_layer == 0
+                                                        && ui
+                                                            .selectable_label(
+                                                                matches!(cur_act, rgb_core::ButtonAction::GShiftHold),
+                                                                if is_tr {
+                                                                    "G-Shift (Basılı Tut -> Katman 2)"
+                                                                } else {
+                                                                    "G-Shift (Hold for Layer 2)"
+                                                                },
+                                                            )
+                                                            .clicked()
+                                                    {
+                                                        pending_action = Some((b.cid, rgb_core::ButtonAction::GShiftHold));
+                                                    }
+                                                    ui.separator();
+                                                    for &(pid, en, tr_lbl) in PRESET_BUTTON_ACTIONS {
+                                                        let lbl = if is_tr { tr_lbl } else { en };
+                                                        let sel = matches!(&cur_act, rgb_core::ButtonAction::Preset { id: x } if x == pid);
+                                                        if ui.selectable_label(sel, lbl).clicked() {
+                                                            pending_action = Some((
+                                                                b.cid,
+                                                                rgb_core::ButtonAction::Preset { id: pid.to_string() },
+                                                            ));
+                                                        }
+                                                    }
+                                                    if active_layer == 0 {
+                                                        ui.separator();
+                                                        for &(tcid, en, tr_lbl) in HW_REMAP_TARGETS {
+                                                            let lbl = if is_tr { tr_lbl } else { en };
+                                                            let sel = matches!(cur_act, rgb_core::ButtonAction::HardwareRemap { target_cid } if target_cid == tcid);
+                                                            if ui.selectable_label(sel, lbl).clicked() {
+                                                                pending_action = Some((
+                                                                    b.cid,
+                                                                    rgb_core::ButtonAction::HardwareRemap { target_cid: tcid },
+                                                                ));
+                                                            }
+                                                        }
+                                                    }
+                                                    ui.separator();
+                                                    if ui
+                                                        .selectable_label(
+                                                            false,
+                                                            if is_tr { "Özel Kısayol..." } else { "Custom Shortcut..." },
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        self.shortcut_modal_target = Some((id.clone(), b.cid));
+                                                        self.shortcut_modal_layer = active_layer;
+                                                    }
+                                                    if ui
+                                                        .selectable_label(
+                                                            false,
+                                                            if is_tr { "Makro Kaydet..." } else { "Record Macro..." },
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        self.macro_modal_target = Some((id.clone(), b.cid));
+                                                        self.macro_modal_layer = active_layer;
+                                                        self.macro_steps_buf.clear();
+                                                        self.macro_recording = false;
+                                                        self.macro_last_ts = None;
+                                                    }
+                                                });
+                                            if is_custom
+                                                && ui
+                                                    .small_button(if is_tr { "Sıfırla" } else { "Reset" })
+                                                    .clicked()
+                                            {
+                                                pending_action = Some((b.cid, rgb_core::ButtonAction::Default));
+                                            }
+                                        });
+                                    }
+                                    if let Some((cid, action)) = pending_action {
+                                        self.worker.send(ApiCommand::SetButtonAction {
+                                            device_id: id.clone(),
+                                            cid,
+                                            layer: active_layer,
+                                            action,
+                                        });
+                                    }
+                                },
+                            );
+                        }
+                    }
+                } else {
+                    let is_tr = matches!(lang, Lang::Tr);
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                        ui.label(
+                            RichText::new(if is_tr {
+                                "HID++ ayarları alınamadı (cihaz uykuda olabilir)."
+                            } else {
+                                "HID++ tuning unavailable (device may be asleep)."
+                            })
+                            .size(10.5)
+                            .color(TEXT_MUTED),
+                        );
+                        if ui
+                            .small_button(if is_tr {
+                                "Ayarları Algıla"
+                            } else {
+                                "Detect Tuning"
+                            })
+                            .on_hover_text(if is_tr {
+                                "Fare/klavyeyi uyandırıp DPI, Polling Rate, SmartShift ve tuşları tekrar sorgula."
+                            } else {
+                                "Wake device and re-query DPI, Polling Rate, SmartShift, and programmable buttons."
+                            })
+                            .clicked()
+                        {
+                            self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
+                        }
+                    });
                 }
             }
         });
@@ -1821,6 +2790,12 @@ impl RgbUiApp {
                     self.draw_footer_actions(ui);
                 });
             }
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(tr(self.lang, "trademark_disclaimer"))
+                    .size(10.0)
+                    .color(TEXT_MUTED),
+            );
         });
     }
 
@@ -1871,7 +2846,10 @@ impl RgbUiApp {
                         .clicked()
                         {
                             self.update_applying = true;
-                            self.worker.send(ApiCommand::ApplyUpdate);
+                            self.worker.send(ApiCommand::ApplyUpdate {
+                                include_beta: self.settings.include_beta_releases,
+                                force_stable: false,
+                            });
                         }
                     } else {
                         icon_pill_badge(
@@ -1884,7 +2862,19 @@ impl RgbUiApp {
                         );
                     }
                 }
-                if let Some(ref msg) = self.update_status_msg {
+                if self.update_applying {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::ProgressBar::new(0.65)
+                        .animate(true)
+                        .text(if lang == Lang::Tr {
+                            "Güncelleme indiriliyor ve doğrulanıyor..."
+                        } else {
+                            "Downloading & verifying update..."
+                        }),
+                );
+            }
+            if let Some(ref msg) = self.update_status_msg {
                     ui.label(RichText::new(msg).size(11.5).color(WARN_SOFT));
                 }
             });
@@ -1921,7 +2911,9 @@ impl RgbUiApp {
         {
             self.update_checking = true;
             self.update_status_msg = None;
-            self.worker.send(ApiCommand::CheckUpdates);
+            self.worker.send(ApiCommand::CheckUpdates {
+                include_beta: self.settings.include_beta_releases,
+            });
         }
     }
 
@@ -2073,6 +3065,62 @@ impl RgbUiApp {
                                         .color(TEXT_MUTED),
                                 );
 
+                                // 1c) System Tray Icon Style (Mono White / Mono Cyan / Color Mascot)
+                                let current_tray = self
+                                    .status
+                                    .as_ref()
+                                    .map(|s| s.tray_icon_style)
+                                    .unwrap_or(rgb_core::TrayIconStyle::MonoWhite);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                                    ui.label(
+                                        RichText::new(tr(lang, "settings_lbl_tray_icon"))
+                                            .size(12.0)
+                                            .strong(),
+                                    );
+                                    Frame::NONE
+                                        .fill(SURFACE_ELEVATED)
+                                        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                                        .corner_radius(CornerRadius::same(255))
+                                        .inner_margin(Margin::symmetric(3, 2))
+                                        .show(ui, |ui| {
+                                            ui.spacing_mut().item_spacing.x = 2.0;
+                                            for (lbl_key, target) in [
+                                                ("tray_style_white", rgb_core::TrayIconStyle::MonoWhite),
+                                                ("tray_style_cyan", rgb_core::TrayIconStyle::MonoCyan),
+                                                ("tray_style_color", rgb_core::TrayIconStyle::ColorMascot),
+                                            ] {
+                                                let active = current_tray == target;
+                                                let btn = egui::Button::new(
+                                                    RichText::new(tr(lang, lbl_key))
+                                                        .size(11.0)
+                                                        .strong()
+                                                        .color(if active {
+                                                            Color32::from_rgb(5, 17, 29)
+                                                        } else {
+                                                            TEXT_MUTED
+                                                        }),
+                                                )
+                                                .fill(if active {
+                                                    CYAN
+                                                } else {
+                                                    Color32::TRANSPARENT
+                                                })
+                                                .stroke(Stroke::NONE)
+                                                .corner_radius(CornerRadius::same(255))
+                                                .min_size(Vec2::new(84.0, 22.0));
+                                                if ui.add(btn).clicked() && !active {
+                                                    self.worker.send(ApiCommand::UpdateAutomation(
+                                                        AutomationPatch {
+                                                            tray_icon_style: Some(target),
+                                                            ..Default::default()
+                                                        },
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                });
+
                                 // 2) Network, LAN/Auth status, Daemon URL & API Token
                                 let sec_lbl = if let Some(ref st) = self.status {
                                     if st.auth_required {
@@ -2186,6 +3234,12 @@ impl RgbUiApp {
                                         );
                                     }
                                 });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(tr(lang, "trademark_disclaimer"))
+                                        .size(10.0)
+                                        .color(TEXT_MUTED),
+                                );
                             });
 
                         ui.add_space(10.0);
@@ -2644,6 +3698,7 @@ impl RgbUiApp {
                     .map(|h| h.config.installed)
                     .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.ha_installed));
 
+                #[allow(clippy::type_complexity)]
                 let tabs: [(NavTab, VectorIcon, &str, Option<&str>, Option<String>); 8] = [
                     (NavTab::Dashboard, VectorIcon::Dashboard, tr(lang, "nav_dashboard"), None, None),
                     (
@@ -3125,6 +4180,57 @@ impl RgbUiApp {
                     self.worker.send(ApiCommand::StartLocalDaemon);
                 }
             }
+            ui.add_space(6.0);
+            let mut always_admin = self.run_as_admin_compat;
+            if draw_auto_row(
+                ui,
+                &mut always_admin,
+                if lang == Lang::Tr {
+                    "Her Zaman Yönetici Olarak Çalıştır"
+                } else {
+                    "Always Run as Administrator"
+                },
+                if lang == Lang::Tr {
+                    "PawnIO (Corsair/AMD SMBus RAM RGB ve anakart Super I/O fan/CPU telemetrisi) için gereklidir."
+                } else {
+                    "Required for PawnIO (Corsair/AMD SMBus RAM RGB & motherboard Super I/O fan/CPU telemetry)."
+                },
+                lang,
+                true,
+            ) {
+                match rgb_core::win_os::set_run_as_admin_compat(always_admin) {
+                    Ok(()) => {
+                        self.run_as_admin_compat = always_admin;
+                    }
+                    Err(e) => {
+                        self.setup_msg = Some((false, e.to_string()));
+                    }
+                }
+            }
+            if !self.setup_status.is_elevated {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        Some(VectorIcon::Power),
+                        if lang == Lang::Tr {
+                            "Yönetici Olarak Yeniden Başlat"
+                        } else {
+                            "Relaunch as Admin"
+                        },
+                        BtnStyle::SubtleCyan,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        if let Err(e) = rgb_core::win_os::relaunch_elevated() {
+                            self.setup_msg = Some((false, e.to_string()));
+                        } else {
+                            std::process::exit(0);
+                        }
+                    }
+                });
+            }
             ui.add_space(8.0);
             let current_mode = self
                 .status
@@ -3157,6 +4263,38 @@ impl RgbUiApp {
                 }
             });
             ui.label(RichText::new(tr(lang, "settings_uimode_hint")).size(11.0).color(TEXT_MUTED));
+            ui.add_space(6.0);
+            let current_tray = self
+                .status
+                .as_ref()
+                .map(|s| s.tray_icon_style)
+                .unwrap_or(rgb_core::TrayIconStyle::MonoWhite);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                ui.label(RichText::new(tr(lang, "settings_lbl_tray_icon")).size(12.0).strong());
+                for (lbl_key, target) in [
+                    ("tray_style_white", rgb_core::TrayIconStyle::MonoWhite),
+                    ("tray_style_cyan", rgb_core::TrayIconStyle::MonoCyan),
+                    ("tray_style_color", rgb_core::TrayIconStyle::ColorMascot),
+                ] {
+                    let active = current_tray == target;
+                    let btn = egui::Button::new(
+                        RichText::new(tr(lang, lbl_key)).size(11.5).strong().color(if active {
+                            Color32::from_rgb(5, 17, 29)
+                        } else {
+                            TEXT_MUTED
+                        }),
+                    )
+                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                    .corner_radius(CornerRadius::same(255));
+                    if ui.add(btn).clicked() && !active {
+                        self.worker.send(ApiCommand::UpdateAutomation(AutomationPatch {
+                            tray_icon_style: Some(target),
+                            ..Default::default()
+                        }));
+                    }
+                }
+            });
             ui.label(RichText::new(tr(lang, "setup_ram_note")).size(11.0).color(TEXT_MUTED));
         });
 
@@ -3206,7 +4344,10 @@ impl RgbUiApp {
                         .clicked()
                         {
                             self.update_applying = true;
-                            self.worker.send(ApiCommand::ApplyUpdate);
+                            self.worker.send(ApiCommand::ApplyUpdate {
+                                include_beta: self.settings.include_beta_releases,
+                                force_stable: false,
+                            });
                         }
                         if let Some(ref msi_url) = info.msi_url {
                             if styled_icon_button(
@@ -3220,6 +4361,37 @@ impl RgbUiApp {
                             {
                                 open_external_url(msi_url);
                             }
+                        }
+                    } else if info.is_beta_ahead_of_stable {
+                        icon_pill_badge(
+                            ui,
+                            VectorIcon::Warn,
+                            &format!(
+                                "Beta {} > Stable {}",
+                                info.current_version, info.latest_version
+                            ),
+                            WARN_SOFT,
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 28),
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 115),
+                        );
+                        if styled_icon_button(
+                            ui,
+                            None,
+                            if lang == Lang::Tr {
+                                "Kararlı Sürüme Geç"
+                            } else {
+                                "Switch to Stable"
+                            },
+                            BtnStyle::Ghost,
+                            self.daemon_online && !self.update_applying,
+                        )
+                        .clicked()
+                        {
+                            self.update_applying = true;
+                            self.worker.send(ApiCommand::ApplyUpdate {
+                                include_beta: false,
+                                force_stable: true,
+                            });
                         }
                     } else {
                         icon_pill_badge(
@@ -3243,9 +4415,46 @@ impl RgbUiApp {
                 {
                     self.update_checking = true;
                     self.update_status_msg = None;
-                    self.worker.send(ApiCommand::CheckUpdates);
+                    self.worker.send(ApiCommand::CheckUpdates {
+                        include_beta: self.settings.include_beta_releases,
+                    });
+                }
+                if ui
+                    .checkbox(
+                        &mut self.settings.include_beta_releases,
+                        if lang == Lang::Tr {
+                            "Beta sürümleri dahil et"
+                        } else {
+                            "Include Beta Releases"
+                        },
+                    )
+                    .on_hover_text(if lang == Lang::Tr {
+                        "İşaretlendiğinde GitHub'daki ön-sürüm (beta) güncellemelerini de kontrol eder."
+                    } else {
+                        "When enabled, checks GitHub pre-release (beta) builds in addition to stable releases."
+                    })
+                    .changed()
+                {
+                    self.settings.save();
+                    self.update_checking = true;
+                    self.update_status_msg = None;
+                    self.worker.send(ApiCommand::CheckUpdates {
+                        include_beta: self.settings.include_beta_releases,
+                    });
                 }
             });
+            if self.update_applying {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::ProgressBar::new(0.65)
+                        .animate(true)
+                        .text(if lang == Lang::Tr {
+                            "Güncelleme indiriliyor ve doğrulanıyor..."
+                        } else {
+                            "Downloading & verifying update..."
+                        }),
+                );
+            }
             if let Some(ref msg) = self.update_status_msg {
                 ui.add_space(4.0);
                 ui.label(RichText::new(msg).size(11.5).color(WARN_SOFT));
@@ -3324,7 +4533,53 @@ impl RgbUiApp {
                     self.worker
                         .send(ApiCommand::StopVendorConflicts(self.setup_plan.target_dir.clone()));
                 }
+                if styled_icon_button(
+                    ui,
+                    None,
+                    if lang == Lang::Tr {
+                        "Tüm Ayarları Dışa Aktar"
+                    } else {
+                        "Export All Settings"
+                    },
+                    BtnStyle::SubtleCyan,
+                    self.daemon_online,
+                )
+                .on_hover_text(if lang == Lang::Tr {
+                    "config.toml, state.json, fan.json, battery.json ve ha.json (tokenlar gizlenerek) tek dosyaya kaydedilir."
+                } else {
+                    "Bundles config.toml, state.json, fan.json, battery.json and ha.json (secrets redacted) into one JSON backup."
+                })
+                .clicked()
+                {
+                    self.worker.send(ApiCommand::ExportAllSettingsFile);
+                }
+                if styled_icon_button(
+                    ui,
+                    None,
+                    if lang == Lang::Tr {
+                        "Ayarları İçe Aktar"
+                    } else {
+                        "Import Settings"
+                    },
+                    BtnStyle::Ghost,
+                    self.daemon_online,
+                )
+                .clicked()
+                {
+                    self.settings_import_buf.clear();
+                    self.show_settings_import_modal = true;
+                }
             });
+            if let Some((ok, ref msg)) = self.settings_backup_status {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(msg).size(11.0).color(if ok {
+                        EMERALD_SOFT
+                    } else {
+                        Color32::from_rgb(248, 113, 113)
+                    }),
+                );
+            }
             if let Some((ok, ref m)) = self.setup_msg {
                 ui.add_space(6.0);
                 icon_pill_badge(
@@ -3450,11 +4705,435 @@ impl RgbUiApp {
 
         self.draw_battery_settings_card(ui);
         self.draw_fan_settings_card(ui);
+
+        ui.add_space(10.0);
+        glass_frame().show(ui, |ui| {
+            let w = ui.available_width();
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            ui.label(
+                RichText::new(tr(lang, "trademark_disclaimer"))
+                    .size(10.5)
+                    .color(TEXT_MUTED),
+            );
+        });
     }
 
     fn draw_modals(&mut self, ctx: &egui::Context) {
         self.draw_setup_modal(ctx);
         self.draw_fan_import_modal(ctx);
+
+        if let Some((dev_id, cid)) = self.shortcut_modal_target.clone() {
+            let is_tr = matches!(self.lang, Lang::Tr);
+            egui::Window::new(if is_tr {
+                "Özel Kısayol Ata"
+            } else {
+                "Assign Custom Shortcut"
+            })
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(cid_label(cid, is_tr))
+                        .size(12.0)
+                        .strong()
+                        .color(CYAN_SOFT),
+                );
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.shortcut_ctrl, "Ctrl");
+                    ui.checkbox(&mut self.shortcut_alt, "Alt");
+                    ui.checkbox(&mut self.shortcut_shift, "Shift");
+                    ui.checkbox(&mut self.shortcut_win, "Win");
+                });
+                let cur_key_name = SHORTCUT_KEYS
+                    .iter()
+                    .find(|(vk, _)| *vk == self.shortcut_vk)
+                    .map(|(_, n)| *n)
+                    .unwrap_or("Key");
+                ComboBox::from_id_salt("shortcut_vk_combo")
+                    .selected_text(cur_key_name)
+                    .show_ui(ui, |ui| {
+                        for &(vk, name) in SHORTCUT_KEYS {
+                            ui.selectable_value(&mut self.shortcut_vk, vk, name);
+                        }
+                    });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(self.lang, "btn_save"),
+                        BtnStyle::PrimaryGradient,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.worker.send(ApiCommand::SetButtonAction {
+                            device_id: dev_id,
+                            cid,
+                            layer: self.shortcut_modal_layer,
+                            action: rgb_core::ButtonAction::Shortcut {
+                                ctrl: self.shortcut_ctrl,
+                                alt: self.shortcut_alt,
+                                shift: self.shortcut_shift,
+                                win: self.shortcut_win,
+                                vk: self.shortcut_vk,
+                            },
+                        });
+                        self.shortcut_modal_target = None;
+                    }
+                    if ui.button(tr(self.lang, "btn_cancel")).clicked() {
+                        self.shortcut_modal_target = None;
+                    }
+                });
+            });
+        }
+
+        if let Some((dev_id, cid)) = self.macro_modal_target.clone() {
+            let is_tr = matches!(self.lang, Lang::Tr);
+            if self.macro_recording {
+                let events = ctx.input(|i| i.events.clone());
+                for ev in events {
+                    if let egui::Event::Key { key, pressed, repeat: false, .. } = ev {
+                        if let Some(vk) = egui_key_to_vk(key) {
+                            let now = Instant::now();
+                            let delay_ms = self
+                                .macro_last_ts
+                                .map(|prev| now.duration_since(prev).as_millis().min(5000) as u32)
+                                .unwrap_or(0);
+                            self.macro_last_ts = Some(now);
+                            self.macro_steps_buf.push(rgb_core::MacroStep {
+                                vk,
+                                down: pressed,
+                                delay_ms,
+                            });
+                        }
+                    }
+                }
+            }
+            egui::Window::new(if is_tr {
+                "Makro Kaydedici"
+            } else {
+                "Macro Recorder"
+            })
+            .collapsible(false)
+            .resizable(false)
+            .default_width(380.0)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(if is_tr { "Ad:" } else { "Name:" });
+                    ui.add(egui::TextEdit::singleline(&mut self.macro_name_buf).desired_width(200.0));
+                });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        if self.macro_recording {
+                            if is_tr { "Kaydı Durdur" } else { "Stop Recording" }
+                        } else if is_tr {
+                            "Kaydı Başlat"
+                        } else {
+                            "Start Recording"
+                        },
+                        if self.macro_recording {
+                            BtnStyle::Danger
+                        } else {
+                            BtnStyle::PrimaryGradient
+                        },
+                        true,
+                    )
+                    .clicked()
+                    {
+                        self.macro_recording = !self.macro_recording;
+                        if self.macro_recording {
+                            self.macro_last_ts = Some(Instant::now());
+                        }
+                    }
+                    if ui.button(if is_tr { "Temizle" } else { "Clear" }).clicked() {
+                        self.macro_steps_buf.clear();
+                    }
+                });
+                ui.add_space(4.0);
+                ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                    if self.macro_steps_buf.is_empty() {
+                        ui.label(
+                            RichText::new(if is_tr {
+                                "Kayıt başlatıp klavye tuşlarına basın..."
+                            } else {
+                                "Start recording and press keyboard keys..."
+                            })
+                            .size(11.0)
+                            .color(TEXT_MUTED),
+                        );
+                    } else {
+                        for st in &self.macro_steps_buf {
+                            let dir = if st.down { "↓" } else { "↑" };
+                            ui.label(
+                                RichText::new(format!("+{}ms  VK 0x{:02X} {}", st.delay_ms, st.vk, dir))
+                                    .size(10.5)
+                                    .color(TEXT_PRIMARY),
+                            );
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(self.lang, "btn_save"),
+                        BtnStyle::PrimaryGradient,
+                        !self.macro_steps_buf.is_empty(),
+                    )
+                    .clicked()
+                    {
+                        self.macro_recording = false;
+                        self.worker.send(ApiCommand::SetButtonAction {
+                            device_id: dev_id,
+                            cid,
+                            layer: self.macro_modal_layer,
+                            action: rgb_core::ButtonAction::Macro {
+                                name: self.macro_name_buf.trim().to_string(),
+                                steps: self.macro_steps_buf.clone(),
+                            },
+                        });
+                        self.macro_modal_target = None;
+                    }
+                    if ui.button(tr(self.lang, "btn_cancel")).clicked() {
+                        self.macro_recording = false;
+                        self.macro_modal_target = None;
+                    }
+                });
+            });
+        }
+
+        if self.show_external_import_modal {
+            let is_tr = matches!(self.lang, Lang::Tr);
+            egui::Window::new(if is_tr {
+                "Harici Profil / Makro İçe Aktar"
+            } else {
+                "Import External (Synapse / G HUB / iCUE)"
+            })
+            .collapsible(false)
+            .resizable(true)
+            .default_size(Vec2::new(480.0, 320.0))
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Format:");
+                    if pill_button(ui, "JSON", self.external_import_format == "json", None).clicked() {
+                        self.external_import_format = "json".into();
+                    }
+                    if pill_button(ui, "Synapse XML", self.external_import_format == "xml", None).clicked() {
+                        self.external_import_format = "xml".into();
+                    }
+                });
+                ui.add_space(4.0);
+                egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.external_import_buf)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(8)
+                            .hint_text(r##"{"profiles":[{"name":"Neon","color":"#00FFAA","brightness":90}]}"##),
+                    );
+                });
+                if let Some(msg) = &self.external_import_msg {
+                    ui.label(RichText::new(msg).size(11.0).color(EMERALD_SOFT));
+                }
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        if is_tr { "İçe Aktar" } else { "Import" },
+                        BtnStyle::PrimaryGradient,
+                        !self.external_import_buf.trim().is_empty(),
+                    )
+                    .clicked()
+                    {
+                        self.worker.send(ApiCommand::ImportExternal {
+                            format: self.external_import_format.clone(),
+                            content: self.external_import_buf.clone(),
+                        });
+                    }
+                    if ui.button(tr(self.lang, "btn_close")).clicked() {
+                        self.show_external_import_modal = false;
+                    }
+                });
+            });
+        }
+
+        if self.show_settings_import_modal {
+            let lang = self.lang;
+            egui::Window::new(if lang == Lang::Tr {
+                "Ayar Yedeğini İçe Aktar"
+            } else {
+                "Import Settings Backup"
+            })
+            .collapsible(false)
+            .resizable(true)
+            .default_size(Vec2::new(480.0, 320.0))
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(if lang == Lang::Tr {
+                        "rgb4all-settings-backup.json içeriğini yapıştırın (mevcut HA/MQTT tokenlarınız korunur)."
+                    } else {
+                        "Paste rgb4all-settings-backup.json contents (existing local HA/MQTT secrets are preserved)."
+                    })
+                    .size(11.5)
+                    .color(TEXT_MUTED),
+                );
+                ui.add_space(6.0);
+                ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.settings_import_buf)
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(10),
+                    );
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "btn_import"),
+                        BtnStyle::PrimaryGradient,
+                        !self.settings_import_buf.trim().is_empty(),
+                    )
+                    .clicked()
+                    {
+                        self.worker
+                            .send(ApiCommand::ImportAllSettingsJson(self.settings_import_buf.clone()));
+                    }
+                    if ui.button(tr(lang, "btn_cancel")).clicked() {
+                        self.show_settings_import_modal = false;
+                    }
+                });
+            });
+        }
+
+        if self.show_group_modal {
+            let lang = self.lang;
+            let pc_devices: Vec<(String, String)> = self
+                .status
+                .as_ref()
+                .map(|s| {
+                    s.devices
+                        .iter()
+                        .filter(|d| !d.info.zones.is_empty())
+                        .map(|d| (d.info.id.clone(), d.info.name.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let ha_lights: Vec<(String, String)> = self
+                .ha_snap
+                .as_ref()
+                .filter(|h| h.config.installed)
+                .map(|h| {
+                    h.entities
+                        .iter()
+                        .filter(|e| e.domain == "light")
+                        .map(|e| (e.entity_id.clone(), e.friendly_name.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            egui::Window::new(if lang == Lang::Tr {
+                "Cihaz Grubu Oluştur"
+            } else {
+                "Create Device Group"
+            })
+            .collapsible(false)
+            .resizable(false)
+            .default_width(420.0)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(if lang == Lang::Tr { "Grup Adı:" } else { "Group Name:" });
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.group_draft_name).desired_width(240.0),
+                    );
+                });
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(if lang == Lang::Tr {
+                        "Başka PC cihazı eklemek ister misiniz?"
+                    } else {
+                        "Add other PC devices?"
+                    })
+                    .size(11.5)
+                    .strong()
+                    .color(CYAN_SOFT),
+                );
+                for (dev_id, dev_name) in &pc_devices {
+                    let mut checked = self.group_draft_pc_ids.contains(dev_id);
+                    if ui.checkbox(&mut checked, dev_name).changed() {
+                        if checked {
+                            if !self.group_draft_pc_ids.contains(dev_id) {
+                                self.group_draft_pc_ids.push(dev_id.clone());
+                            }
+                        } else {
+                            self.group_draft_pc_ids.retain(|x| x != dev_id);
+                        }
+                    }
+                }
+                if !ha_lights.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(if lang == Lang::Tr {
+                            "Home Assistant cihazı eklemek ister misiniz?"
+                        } else {
+                            "Add Home Assistant devices?"
+                        })
+                        .size(11.5)
+                        .strong()
+                        .color(CYAN_SOFT),
+                    );
+                    ScrollArea::vertical().max_height(130.0).show(ui, |ui| {
+                        for (ent_id, ent_name) in &ha_lights {
+                            let mut checked = self.group_draft_ha_ids.contains(ent_id);
+                            if ui.checkbox(&mut checked, ent_name).changed() {
+                                if checked {
+                                    if !self.group_draft_ha_ids.contains(ent_id) {
+                                        self.group_draft_ha_ids.push(ent_id.clone());
+                                    }
+                                } else {
+                                    self.group_draft_ha_ids.retain(|x| x != ent_id);
+                                }
+                            }
+                        }
+                    });
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if styled_icon_button(
+                        ui,
+                        None,
+                        tr(lang, "btn_save"),
+                        BtnStyle::PrimaryGradient,
+                        !self.group_draft_name.trim().is_empty()
+                            && (!self.group_draft_pc_ids.is_empty()
+                                || !self.group_draft_ha_ids.is_empty()),
+                    )
+                    .clicked()
+                    {
+                        self.settings.device_groups.push(crate::api::RgbDeviceGroup {
+                            name: self.group_draft_name.trim().to_string(),
+                            device_ids: self.group_draft_pc_ids.clone(),
+                            ha_entity_ids: self.group_draft_ha_ids.clone(),
+                        });
+                        self.active_group_idx = Some(self.settings.device_groups.len() - 1);
+                        self.settings.save();
+                        self.show_group_modal = false;
+                    }
+                    if ui.button(tr(lang, "btn_cancel")).clicked() {
+                        self.show_group_modal = false;
+                    }
+                });
+            });
+        }
 
         let lang = self.lang;
         if self.show_token_modal {
@@ -3960,11 +5639,9 @@ fn draw_auto_row(
                     ui.set_min_width(inner_w);
                     ui.set_max_width(inner_w);
                     ui.spacing_mut().item_spacing.x = 12.0;
-                    ui.add_enabled_ui(enabled, |ui| {
-                        if pill_toggle_switch(ui, val, enabled).changed() {
-                            changed = true;
-                        }
-                    });
+                    if pill_toggle_switch(ui, val, enabled).changed() {
+                        changed = true;
+                    }
                     let text_max_w = (inner_w - 114.0).max(100.0);
                     ui.allocate_ui_with_layout(
                         Vec2::new(text_max_w, 0.0),
@@ -4094,6 +5771,22 @@ fn history_kind_colors(kind: &str) -> (Color32, Color32) {
     }
 }
 
+fn pill_button(ui: &mut Ui, label: &str, active: bool, _icon: Option<VectorIcon>) -> egui::Response {
+    let btn = egui::Button::new(
+        RichText::new(label)
+            .size(10.5)
+            .strong()
+            .color(if active {
+                Color32::from_rgb(5, 17, 29)
+            } else {
+                TEXT_MUTED
+            }),
+    )
+    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+    .corner_radius(CornerRadius::same(255));
+    ui.add(btn)
+}
+
 fn brand_sort_key(b: DeviceBrand) -> u8 {
     match b {
         DeviceBrand::Logitech => 0,
@@ -4105,6 +5798,8 @@ fn brand_sort_key(b: DeviceBrand) -> u8 {
         DeviceBrand::Razer => 6,
         DeviceBrand::SteelSeries => 7,
         DeviceBrand::Sony => 8,
+        DeviceBrand::QmkVia => 9,
+        DeviceBrand::Microsoft => 10,
     }
 }
 
@@ -4119,6 +5814,8 @@ fn brand_from_sort_key(k: u8) -> Option<DeviceBrand> {
         6 => Some(DeviceBrand::Razer),
         7 => Some(DeviceBrand::SteelSeries),
         8 => Some(DeviceBrand::Sony),
+        9 => Some(DeviceBrand::QmkVia),
+        10 => Some(DeviceBrand::Microsoft),
         _ => None,
     }
 }
@@ -4146,6 +5843,131 @@ pub fn parse_profiles_json(raw: &str) -> std::result::Result<Vec<Profile>, Strin
 
 fn default_offline_profiles() -> Vec<Profile> {
     rgb_core::AppConfig::default().profiles
+}
+
+const PRESET_BUTTON_ACTIONS: &[(&str, &str, &str)] = &[
+    ("copy", "Copy (Ctrl+C)", "Kopyala (Ctrl+C)"),
+    ("cut", "Cut (Ctrl+X)", "Kes (Ctrl+X)"),
+    ("paste", "Paste (Ctrl+V)", "Yapıştır (Ctrl+V)"),
+    ("undo", "Undo (Ctrl+Z)", "Geri Al (Ctrl+Z)"),
+    ("redo", "Redo (Ctrl+Y)", "Yinele (Ctrl+Y)"),
+    ("select_all", "Select All (Ctrl+A)", "Tümünü Seç (Ctrl+A)"),
+    ("find", "Find (Ctrl+F)", "Bul (Ctrl+F)"),
+    ("refresh_f5", "Refresh (F5)", "Sayfa Yenile (F5)"),
+    ("new_tab", "New Tab (Ctrl+T)", "Yeni Sekme (Ctrl+T)"),
+    ("close_tab", "Close Tab (Ctrl+W)", "Sekme Kapat (Ctrl+W)"),
+    ("alt_tab", "Switch App (Alt+Tab)", "Uygulama Değiştir (Alt+Tab)"),
+    ("win_tab", "Task View (Win+Tab)", "Görev Görünümü (Win+Tab)"),
+    ("show_desktop", "Show Desktop (Win+D)", "Masaüstü (Win+D)"),
+    ("screenshot", "Screenshot (Win+Shift+S)", "Ekran Görüntüsü (Win+Shift+S)"),
+    ("lock_screen", "Lock PC (Win+L)", "Kilitle (Win+L)"),
+    ("vol_mute", "Mute Audio", "Sesi Kapat"),
+    ("vol_up", "Volume Up", "Ses Aç"),
+    ("vol_down", "Volume Down", "Ses Kıs"),
+    ("media_play_pause", "Play / Pause", "Oynat / Duraklat"),
+    ("media_next", "Next Track", "Sonraki Parça"),
+    ("media_prev", "Previous Track", "Önceki Parça"),
+    ("cycle_audio", "Switch Audio Device", "Ses Cihazı Değiştir"),
+    ("rgb_toggle_power", "RGB On / Off", "RGB Aç / Kapa"),
+    ("rgb_next_profile", "Next RGB Profile", "Sonraki RGB Profili"),
+];
+
+const HW_REMAP_TARGETS: &[(u16, &str, &str)] = &[
+    (0x0052, "HW: Middle Click", "Donanım: Orta Tık"),
+    (0x0053, "HW: Back", "Donanım: Geri"),
+    (0x0056, "HW: Forward", "Donanım: İleri"),
+    (0x00C4, "HW: SmartShift Toggle", "Donanım: SmartShift Modu"),
+];
+
+const SHORTCUT_KEYS: &[(u16, &str)] = &[
+    (b'A' as u16, "A"), (b'B' as u16, "B"), (b'C' as u16, "C"), (b'D' as u16, "D"),
+    (b'E' as u16, "E"), (b'F' as u16, "F"), (b'G' as u16, "G"), (b'H' as u16, "H"),
+    (b'I' as u16, "I"), (b'J' as u16, "J"), (b'K' as u16, "K"), (b'L' as u16, "L"),
+    (b'M' as u16, "M"), (b'N' as u16, "N"), (b'O' as u16, "O"), (b'P' as u16, "P"),
+    (b'Q' as u16, "Q"), (b'R' as u16, "R"), (b'S' as u16, "S"), (b'T' as u16, "T"),
+    (b'U' as u16, "U"), (b'V' as u16, "V"), (b'W' as u16, "W"), (b'X' as u16, "X"),
+    (b'Y' as u16, "Y"), (b'Z' as u16, "Z"),
+    (0x70, "F1"), (0x71, "F2"), (0x72, "F3"), (0x73, "F4"),
+    (0x74, "F5"), (0x75, "F6"), (0x76, "F7"), (0x77, "F8"),
+    (0x78, "F9"), (0x79, "F10"), (0x7A, "F11"), (0x7B, "F12"),
+    (0x0D, "Enter"), (0x1B, "Esc"), (0x09, "Tab"), (0x20, "Space"),
+    (0x2E, "Delete"), (0x08, "Backspace"),
+    (0x26, "Up"), (0x28, "Down"), (0x25, "Left"), (0x27, "Right"),
+];
+
+fn cid_label(cid: u16, is_tr: bool) -> String {
+    match cid {
+        0x0050 => if is_tr { "Sol Tık" } else { "Left Click" }.into(),
+        0x0051 => if is_tr { "Sağ Tık" } else { "Right Click" }.into(),
+        0x0052 => if is_tr { "Orta Tık" } else { "Middle Click" }.into(),
+        0x0053 => if is_tr { "Geri Tuşu" } else { "Back" }.into(),
+        0x0056 => if is_tr { "İleri Tuşu" } else { "Forward" }.into(),
+        0x00C3 => if is_tr { "Başparmak (Gesture)" } else { "Thumb (Gesture)" }.into(),
+        0x00C4 => if is_tr { "SmartShift Mod Tuşu" } else { "Mode Shift" }.into(),
+        0x00D7 => if is_tr { "Yatay Teker / Kanal" } else { "Thumb Wheel / Host" }.into(),
+        0x00FD => if is_tr { "DPI Döngüsü" } else { "DPI Cycle" }.into(),
+        _ => if is_tr { format!("Tuş 0x{cid:04X}") } else { format!("Button 0x{cid:04X}") },
+    }
+}
+
+fn action_summary(act: &rgb_core::ButtonAction, is_tr: bool) -> String {
+    match act {
+        rgb_core::ButtonAction::Default => if is_tr { "Varsayılan".into() } else { "Default".into() },
+        rgb_core::ButtonAction::HardwareRemap { target_cid } => {
+            HW_REMAP_TARGETS
+                .iter()
+                .find(|(c, _, _)| *c == *target_cid)
+                .map(|(_, en, tr_l)| if is_tr { (*tr_l).into() } else { (*en).into() })
+                .unwrap_or_else(|| format!("HW 0x{target_cid:04X}"))
+        }
+        rgb_core::ButtonAction::Preset { id } => {
+            PRESET_BUTTON_ACTIONS
+                .iter()
+                .find(|(p, _, _)| *p == id.as_str())
+                .map(|(_, en, tr_l)| if is_tr { (*tr_l).into() } else { (*en).into() })
+                .unwrap_or_else(|| id.clone())
+        }
+        rgb_core::ButtonAction::Shortcut { ctrl, alt, shift, win, vk } => {
+            let mut parts = Vec::new();
+            if *ctrl { parts.push("Ctrl".to_string()); }
+            if *alt { parts.push("Alt".to_string()); }
+            if *shift { parts.push("Shift".to_string()); }
+            if *win { parts.push("Win".to_string()); }
+            let key = SHORTCUT_KEYS.iter().find(|(k, _)| *k == *vk).map(|(_, n)| *n).unwrap_or("Key");
+            parts.push(key.to_string());
+            parts.join("+")
+        }
+        rgb_core::ButtonAction::GShiftHold => {
+            if is_tr { "G-Shift (Katman 2)".into() } else { "G-Shift (Layer 2)".into() }
+        }
+        rgb_core::ButtonAction::Macro { name, steps } => {
+            let label = if name.is_empty() { "Macro" } else { name.as_str() };
+            format!("{} ({})", label, steps.len())
+        }
+    }
+}
+
+fn egui_key_to_vk(key: egui::Key) -> Option<u16> {
+    use egui::Key;
+    Some(match key {
+        Key::A => b'A' as u16, Key::B => b'B' as u16, Key::C => b'C' as u16, Key::D => b'D' as u16,
+        Key::E => b'E' as u16, Key::F => b'F' as u16, Key::G => b'G' as u16, Key::H => b'H' as u16,
+        Key::I => b'I' as u16, Key::J => b'J' as u16, Key::K => b'K' as u16, Key::L => b'L' as u16,
+        Key::M => b'M' as u16, Key::N => b'N' as u16, Key::O => b'O' as u16, Key::P => b'P' as u16,
+        Key::Q => b'Q' as u16, Key::R => b'R' as u16, Key::S => b'S' as u16, Key::T => b'T' as u16,
+        Key::U => b'U' as u16, Key::V => b'V' as u16, Key::W => b'W' as u16, Key::X => b'X' as u16,
+        Key::Y => b'Y' as u16, Key::Z => b'Z' as u16,
+        Key::Num0 => b'0' as u16, Key::Num1 => b'1' as u16, Key::Num2 => b'2' as u16, Key::Num3 => b'3' as u16,
+        Key::Num4 => b'4' as u16, Key::Num5 => b'5' as u16, Key::Num6 => b'6' as u16, Key::Num7 => b'7' as u16,
+        Key::Num8 => b'8' as u16, Key::Num9 => b'9' as u16,
+        Key::F1 => 0x70, Key::F2 => 0x71, Key::F3 => 0x72, Key::F4 => 0x73,
+        Key::F5 => 0x74, Key::F6 => 0x75, Key::F7 => 0x76, Key::F8 => 0x77,
+        Key::F9 => 0x78, Key::F10 => 0x79, Key::F11 => 0x7A, Key::F12 => 0x7B,
+        Key::Enter => 0x0D, Key::Escape => 0x1B, Key::Tab => 0x09, Key::Space => 0x20,
+        Key::Delete => 0x2E, Key::Backspace => 0x08,
+        Key::ArrowUp => 0x26, Key::ArrowDown => 0x28, Key::ArrowLeft => 0x25, Key::ArrowRight => 0x27,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

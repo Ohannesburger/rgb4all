@@ -126,10 +126,8 @@ impl SetupOptions {
 
 pub fn run_setup_cli(args: &[String]) -> Result<()> {
     let opts = SetupOptions::parse(args);
-    if opts.gui {
-        if try_launch_gui_setup(opts.uninstall) {
-            return Ok(());
-        }
+    if opts.gui && try_launch_gui_setup(opts.uninstall) {
+        return Ok(());
     }
     if opts.wizard {
         return run_wizard(&opts);

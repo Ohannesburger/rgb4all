@@ -1,5 +1,47 @@
 # Changelog
 
+## [v0.8.3] - 2026-12-27
+
+### Native PC Telemetry, Wireless Headsets & Gamepads, Universal Button Remapper, HA Auto-Refresh & Bold Tray Icons
+- **Headsets & Gamepads (`driver-logitech`, `plugin-battery`):** Added **Logitech G733 (`046D:0AB5`)** 2-zone RGB, **Logitech PRO X Wireless (`046D:0ABA`)** Non-RGB Peripheral with HID++ `0x8310` Sidetone (`0–100%`), **F710 / Xbox** XInput battery polling, and pure-HID **DualShock 4 / DualShock 3** battery decoders, plus battery card deduplication (`PRO X Wireless`, `G733`, `MX Master 3S`).
+- **Universal Button Remapper & G903 Tuning Cache (`driver-logitech`, `rgb-ui`):** Added HID++ wake-ping retry (`0x1B04`), `cached_tuning` retention for sleeping wireless mice, and G903 Lightspeed default CID fallback.
+- **Native PC Telemetry (`GET /api/telemetry`, `lhm.rs`, `pawnio.rs`):** Zero-external-LHM Win32 + NVML + PawnIO RAPL/MSR (`cpu_power_w`, `cpu_clock_mhz`, `cpu_core_voltage_v`, GPU & RAM metrics) for PhoneBox & Home Assistant.
+- **Home Assistant & Updater Polish (`plugins.rs`, `updater.rs`, `app.rs`):** Startup auto-refresh, 15s background polling, optimistic toggle UI, MSI-style Win32 GDI progress bar during updates, "Service/Servis" wording, bold full-bleed 64×64 tray icons (`Mono White`, `Mono Cyan`, `Color Mascot`), and EN/TR Trademark Disclaimer.
+
+## [v0.8.3-beta.9] - 2026-12-27
+
+### G903 Programmable Buttons + Tuning Cache, PRO X Wireless Dedupe, Bold Full-Bleed Tray Icons & Hero-Only README
+- **G903 Programmable Buttons & Tuning Cache (`driver-logitech`):** Added `cached_tuning` preservation so sleeping wireless mice retain DPI/button configuration in the UI, plus standard G903 Lightspeed programmable CIDs (`Middle`, `Back`, `Forward`, `Tilt L/R`, `DPI Cycle`) fallback when `0x1B04` is asleep.
+- **PRO X Wireless & G733 Battery Deduplication (`plugin-battery`):** Added `0x0ABA` (`PRO X Wireless`) and `0x0AB5` (`G733`) to `skip_logi_pids` and normalized `logitech-prox-wireless` / `logitech-bat-0aba-*` slot keys so only one battery card appears.
+- **Dedicated Bold Full-Bleed Tray Icons (`crates/rgb-daemon/assets/tray_*_64.rgba`):** Replaced thin-line mono/color tray icons with high-contrast, solid-filled 64×64 silhouettes scaled to match standard Windows 16×16/24×24 tray icons.
+- **GitHub README Cleanup (`README.md`, `docs/README.tr.md`):** Kept only the clean UI preview and `01-website-hero-16x9.mp4` link on GitHub, removing the multi-video strip and Brand Kit showcase clutter.
+
+## [v0.8.3-beta.8] - 2026-12-27
+
+### G733 RGB, PRO X Wireless Non-RGB & Sidetone, F710/Xbox/DS3/DS4 Gamepads, Universal Button Remapper & Service Naming
+- **Logitech `UP=0xFF43` Headset Support (`driver-logitech`, `rgb-core`):** Added **Logitech G733 (`046D:0AB5`)** 2-zone RGB headset discovery and **Logitech PRO X Wireless (`046D:0ABA`)** as a Non-RGB Peripheral with HID++ `0x8310` **Sidetone (0–100%)** slider in the UI.
+- **Gamepad Battery Support (`plugin-battery`):** Added Windows `xinput1_4.dll` (`XInputGetBatteryInformation`) polling for **Logitech Wireless Gamepad F710 (`046D:C21F`)** and **Xbox 360/One/Series X|S** controllers, plus pure-HID decoders for **Sony DualShock 4 (`054C:05C4`/`09CC`)** and **DualShock 3 (`054C:0268`)**.
+- **Universal Button Remapping & Wake Retry (`driver-logitech`, `rgb-ui`):** Added HID++ wake-ping retry for `0x1B04` on sleeping mice (e.g. G903), expanded UI tuning & button remapper to all supported Mouse/Keyboard/Headset cards with 10s auto-retry and a manual **Detect Controls** button.
+- **"Service / Servis" Naming & GitHub Media Refresh (`i18n.rs`, `README.md`, `docs/README.tr.md`):** Renamed user-facing `"Daemon"` labels to `"Service"` / `"Servis"` and embedded the new Brand Kit logo showcase + 5 × 10s video showcase strip directly into both READMEs.
+
+## [v0.8.3-beta.7] - 2026-12-27
+
+### Crisp Large Tray Icons, HA Startup Auto-Refresh & Optimistic Toggle, Update Progress Bar & Native CPU Vcore/Power/Clock
+- **Larger Crisp Tray Icons (`crates/rgb-daemon/assets/tray_*_64.rgba`):** Tight-cropped transparent padding and thickened monochrome stencil strokes (`MaxFilter`) so `Mono White`, `Mono Cyan`, and `Color Mascot` match standard Windows 16×16/24×24 tray icon scale.
+- **Home Assistant Startup Auto-Refresh & Optimistic Control (`plugins.rs`, `server.rs`, `ha_page.rs`):** Automatically fetches HA entity states on daemon startup and every 15s in the background; immediately reflects `on`/`off` state in the UI after clicking a control button, followed by a 600ms background state reconciliation.
+- **MSI-Style Update Progress Bar (`updater.rs`, `server.rs`, `app.rs`):** Displays a live topmost Win32 GDI progress bar (`rgb4all Updater` — Checking → Downloading → SHA-256 Verifying → Installing → Restarting) during both elevated and non-elevated updates, plus an inline `egui::ProgressBar` while applying.
+- **Native CPU Power, Clock & Core Voltage (`lhm.rs`, `pawnio.rs`, `plugins.rs`):** Added PawnIO Intel `MSR_PERF_STATUS (0x198)` `cpu_core_voltage_v` (Vcore) and fed live `cpu_power_w`, `cpu_clock_mhz`, and `cpu_core_voltage_v` into both `GET /api/telemetry` and `GET /api/status` (`lhm`) inside the existing 2s loop (zero extra threads).
+- **UI Visibility (`app.rs`):** Added the 3-mode Tray Icon selector to the Setup modal and made the EN/TR Trademark & Non-Affiliation Disclaimer visible in both the Setup modal and the main footer.
+
+## [v0.8.3-beta.6] - 2026-12-27
+
+### Native PC Telemetry API, MX Master 3S Dedupe, Masonry Layout, LAN/PawnIO Hardening & Brand Kit
+- **Native PC Telemetry (`GET /api/telemetry`, zero external LHM required):** Added unified PC telemetry JSON combining Win32 CPU load/clock/uptime & `GlobalMemoryStatusEx` RAM GB, full `nvml.dll` GPU metrics (temp, power, power limit, core/mem clocks, VRAM used/total, fan %), PawnIO Intel RAPL MSR (`0x611`) real CPU Watts, and `plugin-fan` RPM/% + NZXT liquid temperature.
+- **Power & Battery Duplicate MX Master 3S Fix (`plugin-battery`):** Deduplicated engine non-RGB discovery (`logitech-c548-02`) vs standalone Bolt/Unifying battery probes (`logitech-bat-c548-02`) by `PID + dev_idx`, keeping one live `%` card.
+- **Hardware Panel Ordering & Dynamic Masonry (`rgb-ui`):** Placed Non-RGB peripherals below RGB devices in a dedicated section and replaced rigid row chunks with balanced dynamic column masonry so cards of varying heights leave zero vertical gaps.
+- **Security Hardening (`rgb-core`, `plugin-fan`, `plugin-ha`):** Defaulted `lan_enabled = false` in `config.example.toml` and forced loopback fallback when `lan_enabled = true` without `api_token`; pinned SHA-256 hashes for `IntelMSR.bin` and `LpcIO.bin` downloads; blocked cloud metadata hosts (`169.254.169.254`, `metadata.google.internal`) in HA URL validation while preserving local `http://` and LAN IPs.
+- **Brand Kit, 3-Mode Tray Icon & Legal Trademark Disclaimer:** Set monochrome white tray icon as default with a 3-option Settings selector (`Mono White`, `Mono Cyan`, `Color Mascot`), applied the refreshed icon/header/video kit across app, website, and READMEs, and added EN/TR trademark & non-affiliation disclaimers across UI Settings, `site/index.html`, `README.md`, `docs/README.tr.md`, and `THIRD_PARTY_NOTICES.md`.
+
 ## [v0.8.0] - 2026-12-26
 
 ### Home Assistant Integration, Power/Load Telemetry, Ambilight 2-Stage Sync, Vector Heart Icons & User Hardware Report

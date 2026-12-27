@@ -444,11 +444,9 @@ pub fn terminate_rgb4all_processes(only_in_dir: Option<&Path>, include_ui: bool)
                                         should_kill = false;
                                     }
                                 }
-                                if should_kill {
-                                    if TerminateProcess(h, 0) != 0 {
-                                        let _ = WaitForSingleObject(h, 3000);
-                                        killed += 1;
-                                    }
+                                if should_kill && TerminateProcess(h, 0) != 0 {
+                                    let _ = WaitForSingleObject(h, 3000);
+                                    killed += 1;
                                 }
                                 CloseHandle(h);
                             }
@@ -779,7 +777,7 @@ pub fn read_clipboard_text() -> Option<String> {
         }
         #[link(name = "kernel32")]
         extern "system" {
-            fn GlobalLock(hmem: *mut c_void) -> *const u16;
+            fn GlobalLock(hmem: *mut c_void) -> *mut c_void;
             fn GlobalUnlock(hmem: *mut c_void) -> i32;
         }
 
@@ -789,7 +787,7 @@ pub fn read_clipboard_text() -> Option<String> {
             }
             let h = GetClipboardData(CF_UNICODETEXT);
             let out = if !h.is_null() {
-                let ptr = GlobalLock(h);
+                let ptr = GlobalLock(h) as *const u16;
                 if !ptr.is_null() {
                     let mut len = 0usize;
                     while *ptr.add(len) != 0 && len < 4 * 1024 * 1024 {
@@ -833,7 +831,7 @@ pub fn write_clipboard_text(text: &str) -> bool {
         #[link(name = "kernel32")]
         extern "system" {
             fn GlobalAlloc(flags: u32, bytes: usize) -> *mut c_void;
-            fn GlobalLock(hmem: *mut c_void) -> *mut u16;
+            fn GlobalLock(hmem: *mut c_void) -> *mut c_void;
             fn GlobalUnlock(hmem: *mut c_void) -> i32;
             fn GlobalFree(hmem: *mut c_void) -> *mut c_void;
         }
@@ -850,7 +848,7 @@ pub fn write_clipboard_text(text: &str) -> bool {
                 CloseClipboard();
                 return false;
             }
-            let ptr = GlobalLock(h);
+            let ptr = GlobalLock(h) as *mut u16;
             if ptr.is_null() {
                 GlobalFree(h);
                 CloseClipboard();
@@ -997,8 +995,8 @@ pub fn update_uninstall_display_version(version_tag: &str) {
     }
 }
 
-/// Read system physical RAM utilization (0.0..=100.0) using Win32 `GlobalMemoryStatusEx`.
-pub fn read_ram_usage_pct() -> Option<f32> {
+/// Read system physical RAM details `(used_gb, total_gb, used_pct)` using Win32 `GlobalMemoryStatusEx`.
+pub fn read_ram_details() -> Option<(f32, f32, f32)> {
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -1028,10 +1026,104 @@ pub fn read_ram_usage_pct() -> Option<f32> {
             ull_avail_extended_virtual: 0,
         };
         let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
-        if ok != 0 {
-            return Some(status.dw_memory_load.min(100) as f32);
+        if ok != 0 && status.ull_total_phys > 0 {
+            let total_gb = status.ull_total_phys as f64 / (1024.0 * 1024.0 * 1024.0);
+            let avail_gb = status.ull_avail_phys as f64 / (1024.0 * 1024.0 * 1024.0);
+            let used_gb = (total_gb - avail_gb).max(0.0);
+            return Some((
+                used_gb as f32,
+                total_gb as f32,
+                status.dw_memory_load.min(100) as f32,
+            ));
         }
         None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Read system physical RAM utilization (0.0..=100.0) using Win32 `GlobalMemoryStatusEx`.
+pub fn read_ram_usage_pct() -> Option<f32> {
+    read_ram_details().map(|(_, _, pct)| pct)
+}
+
+/// Read Windows system uptime in seconds via `GetTickCount64`.
+pub fn read_uptime_sec() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetTickCount64() -> u64;
+        }
+        Some(unsafe { GetTickCount64() } / 1000)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Read current CPU clock speed (MHz) via `powrprof.dll!CallNtPowerInformation(ProcessorInformation)`.
+pub fn read_cpu_clock_mhz() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::sync::OnceLock;
+
+        #[repr(C)]
+        #[derive(Clone, Copy, Default)]
+        struct ProcessorPowerInformation {
+            number: u32,
+            max_mhz: u32,
+            current_mhz: u32,
+            mhz_limit: u32,
+            max_idle_state: u32,
+            current_idle_state: u32,
+        }
+        type FnCallNtPower =
+            unsafe extern "system" fn(u32, *const c_void, u32, *mut c_void, u32) -> i32;
+        extern "system" {
+            fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
+            fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
+        }
+        struct PowrApi(FnCallNtPower);
+        unsafe impl Send for PowrApi {}
+        unsafe impl Sync for PowrApi {}
+
+        static API: OnceLock<Option<PowrApi>> = OnceLock::new();
+        let api = API.get_or_init(|| unsafe {
+            let h = LoadLibraryA(c"powrprof.dll".as_ptr());
+            if h.is_null() {
+                return None;
+            }
+            let p = GetProcAddress(h, c"CallNtPowerInformation".as_ptr());
+            if p.is_null() {
+                return None;
+            }
+            Some(PowrApi(std::mem::transmute::<*mut c_void, FnCallNtPower>(p)))
+        });
+        let call = api.as_ref()?.0;
+        let count = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(16)
+            .clamp(1, 256);
+        let mut buf = vec![ProcessorPowerInformation::default(); count];
+        let bytes = (buf.len() * std::mem::size_of::<ProcessorPowerInformation>()) as u32;
+        let rc = unsafe {
+            call(
+                11, // ProcessorInformation
+                std::ptr::null(),
+                0,
+                buf.as_mut_ptr().cast(),
+                bytes,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let max_mhz = buf.iter().map(|p| p.current_mhz).max().unwrap_or(0);
+        (max_mhz > 0).then_some(max_mhz as f32)
     }
     #[cfg(not(windows))]
     {
@@ -1091,9 +1183,22 @@ pub fn read_cpu_load_pct() -> Option<f32> {
     }
 }
 
-/// Read NVIDIA GPU power draw (Watts) and GPU utilization (%) via dynamic `nvml.dll`.
-/// Returns `(power_w, utilization_pct)`.
-pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
+#[derive(Debug, Clone, Default)]
+pub struct NvmlMetrics {
+    pub name: Option<String>,
+    pub power_w: Option<f32>,
+    pub power_limit_w: Option<f32>,
+    pub load_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+    pub clock_mhz: Option<f32>,
+    pub mem_clock_mhz: Option<f32>,
+    pub vram_used_gb: Option<f32>,
+    pub vram_total_gb: Option<f32>,
+    pub fan_pct: Option<f32>,
+}
+
+/// Read NVIDIA GPU telemetry via dynamic `nvml.dll`.
+pub fn read_nvml_metrics() -> NvmlMetrics {
     #[cfg(windows)]
     {
         use std::ffi::c_void;
@@ -1104,15 +1209,31 @@ pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
             gpu: u32,
             memory: u32,
         }
+        #[repr(C)]
+        struct NvmlMemory {
+            total: u64,
+            free: u64,
+            used: u64,
+        }
         type FnInit = unsafe extern "C" fn() -> i32;
         type FnGetHandle = unsafe extern "C" fn(u32, *mut *mut c_void) -> i32;
+        type FnGetName = unsafe extern "C" fn(*mut c_void, *mut i8, u32) -> i32;
         type FnGetPower = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
         type FnGetUtil = unsafe extern "C" fn(*mut c_void, *mut NvmlUtilization) -> i32;
+        type FnGetTemp = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+        type FnGetClock = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+        type FnGetMem = unsafe extern "C" fn(*mut c_void, *mut NvmlMemory) -> i32;
 
         struct NvmlApi {
             get_handle: FnGetHandle,
+            get_name: Option<FnGetName>,
             get_power: FnGetPower,
+            get_power_limit: Option<FnGetPower>,
             get_util: FnGetUtil,
+            get_temp: Option<FnGetTemp>,
+            get_clock: Option<FnGetClock>,
+            get_mem: Option<FnGetMem>,
+            get_fan: Option<FnGetPower>,
         }
         // Function pointers from loaded nvml.dll are process-lifetime and thread-safe.
         unsafe impl Send for NvmlApi {}
@@ -1125,53 +1246,837 @@ pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
 
         static API: OnceLock<Option<NvmlApi>> = OnceLock::new();
         let api = API.get_or_init(|| unsafe {
-            let h = LoadLibraryA(b"nvml.dll\0".as_ptr() as *const i8);
+            let h = LoadLibraryA(c"nvml.dll".as_ptr());
             if h.is_null() {
                 return None;
             }
-            let init_p = GetProcAddress(h, b"nvmlInit_v2\0".as_ptr() as *const i8);
-            let handle_p = GetProcAddress(h, b"nvmlDeviceGetHandleByIndex_v2\0".as_ptr() as *const i8);
-            let power_p = GetProcAddress(h, b"nvmlDeviceGetPowerUsage\0".as_ptr() as *const i8);
-            let util_p = GetProcAddress(h, b"nvmlDeviceGetUtilizationRates\0".as_ptr() as *const i8);
+            let init_p = GetProcAddress(h, c"nvmlInit_v2".as_ptr());
+            let handle_p = GetProcAddress(h, c"nvmlDeviceGetHandleByIndex_v2".as_ptr());
+            let power_p = GetProcAddress(h, c"nvmlDeviceGetPowerUsage".as_ptr());
+            let util_p = GetProcAddress(h, c"nvmlDeviceGetUtilizationRates".as_ptr());
             if init_p.is_null() || handle_p.is_null() || power_p.is_null() || util_p.is_null() {
                 return None;
             }
-            let init_fn: FnInit = std::mem::transmute(init_p);
+            let init_fn: FnInit = std::mem::transmute::<*mut c_void, FnInit>(init_p);
             if init_fn() != 0 {
                 return None;
             }
+            let opt = |sym: *mut c_void| (!sym.is_null()).then_some(sym);
             Some(NvmlApi {
-                get_handle: std::mem::transmute(handle_p),
-                get_power: std::mem::transmute(power_p),
-                get_util: std::mem::transmute(util_p),
+                get_handle: std::mem::transmute::<*mut c_void, FnGetHandle>(handle_p),
+                get_name: opt(GetProcAddress(h, c"nvmlDeviceGetName".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetName>(p)),
+                get_power: std::mem::transmute::<*mut c_void, FnGetPower>(power_p),
+                get_power_limit: opt(GetProcAddress(h, c"nvmlDeviceGetEnforcedPowerLimit".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetPower>(p)),
+                get_util: std::mem::transmute::<*mut c_void, FnGetUtil>(util_p),
+                get_temp: opt(GetProcAddress(h, c"nvmlDeviceGetTemperature".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetTemp>(p)),
+                get_clock: opt(GetProcAddress(h, c"nvmlDeviceGetClockInfo".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetClock>(p)),
+                get_mem: opt(GetProcAddress(h, c"nvmlDeviceGetMemoryInfo".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetMem>(p)),
+                get_fan: opt(GetProcAddress(h, c"nvmlDeviceGetFanSpeed".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetPower>(p)),
             })
         });
         let Some(api) = api.as_ref() else {
-            return (None, None);
+            return NvmlMetrics::default();
         };
         unsafe {
             let mut dev: *mut c_void = std::ptr::null_mut();
             if (api.get_handle)(0, &mut dev) != 0 || dev.is_null() {
-                return (None, None);
+                return NvmlMetrics::default();
             }
+            let name = api.get_name.and_then(|f| {
+                let mut buf = [0u8; 96];
+                if f(dev, buf.as_mut_ptr().cast(), buf.len() as u32) == 0 {
+                    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                    let s = String::from_utf8_lossy(&buf[..len]).trim().to_string();
+                    (!s.is_empty()).then_some(s)
+                } else {
+                    None
+                }
+            });
             let mut mw: u32 = 0;
-            let power_w = if (api.get_power)(dev, &mut mw) == 0 && mw > 0 {
-                Some(mw as f32 / 1000.0)
-            } else {
-                None
-            };
+            let power_w = ((api.get_power)(dev, &mut mw) == 0 && mw > 0)
+                .then_some(mw as f32 / 1000.0);
+            let power_limit_w = api.get_power_limit.and_then(|f| {
+                let mut lmw: u32 = 0;
+                (f(dev, &mut lmw) == 0 && lmw > 0).then_some(lmw as f32 / 1000.0)
+            });
             let mut util = NvmlUtilization { gpu: 0, memory: 0 };
-            let load_pct = if (api.get_util)(dev, &mut util) == 0 {
-                Some(util.gpu.min(100) as f32)
-            } else {
-                None
-            };
-            (power_w, load_pct)
+            let load_pct = ((api.get_util)(dev, &mut util) == 0)
+                .then_some(util.gpu.min(100) as f32);
+            let temp_c = api.get_temp.and_then(|f| {
+                let mut t: u32 = 0;
+                (f(dev, 0, &mut t) == 0 && t > 0).then_some(t as f32)
+            });
+            let clock_mhz = api.get_clock.and_then(|f| {
+                let mut c: u32 = 0;
+                (f(dev, 0, &mut c) == 0 && c > 0).then_some(c as f32)
+            });
+            let mem_clock_mhz = api.get_clock.and_then(|f| {
+                let mut c: u32 = 0;
+                (f(dev, 2, &mut c) == 0 && c > 0).then_some(c as f32)
+            });
+            let (vram_used_gb, vram_total_gb) = api
+                .get_mem
+                .and_then(|f| {
+                    let mut m = NvmlMemory { total: 0, free: 0, used: 0 };
+                    (f(dev, &mut m) == 0 && m.total > 0).then_some((
+                        Some((m.used as f64 / (1024.0 * 1024.0 * 1024.0)) as f32),
+                        Some((m.total as f64 / (1024.0 * 1024.0 * 1024.0)) as f32),
+                    ))
+                })
+                .unwrap_or((None, None));
+            let fan_pct = api.get_fan.and_then(|f| {
+                let mut s: u32 = 0;
+                (f(dev, &mut s) == 0).then_some(s.min(100) as f32)
+            });
+            NvmlMetrics {
+                name,
+                power_w,
+                power_limit_w,
+                load_pct,
+                temp_c,
+                clock_mhz,
+                mem_clock_mhz,
+                vram_used_gb,
+                vram_total_gb,
+                fan_pct,
+            }
         }
     }
     #[cfg(not(windows))]
     {
-        (None, None)
+        NvmlMetrics::default()
+    }
+}
+
+/// Read NVIDIA GPU power draw (Watts) and GPU utilization (%) via dynamic `nvml.dll`.
+/// Returns `(power_w, utilization_pct)`.
+pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
+    let m = read_nvml_metrics();
+    (m.power_w, m.load_pct)
+}
+
+/// Prefix used for Windows DPAPI-encrypted secret strings stored on disk.
+pub const DPAPI_PREFIX: &str = "dpapi:";
+
+const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn b64_encode(input: &[u8]) -> String {
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(B64_TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(B64_TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            B64_TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            B64_TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn b64_val(b: u8) -> Option<u32> {
+    match b {
+        b'A'..=b'Z' => Some((b - b'A') as u32),
+        b'a'..=b'z' => Some((b - b'a' + 26) as u32),
+        b'0'..=b'9' => Some((b - b'0' + 52) as u32),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    }
+}
+
+fn b64_decode(input: &str) -> Option<Vec<u8>> {
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity((bytes.len() / 4) * 3);
+    for chunk in bytes.as_chunks::<4>().0 {
+        let a = b64_val(chunk[0])?;
+        let b = b64_val(chunk[1])?;
+        let c = if chunk[2] == b'=' { None } else { Some(b64_val(chunk[2])?) };
+        let d = if chunk[3] == b'=' { None } else { Some(b64_val(chunk[3])?) };
+        let n = (a << 18) | (b << 12) | (c.unwrap_or(0) << 6) | d.unwrap_or(0);
+        out.push(((n >> 16) & 0xff) as u8);
+        if c.is_some() {
+            out.push(((n >> 8) & 0xff) as u8);
+        }
+        if d.is_some() {
+            out.push((n & 0xff) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Encrypt a secret string using Windows DPAPI (`CryptProtectData`, CurrentUser scope).
+/// Returns `"dpapi:<base64>"` on Windows; passes through unchanged on non-Windows or empty strings.
+pub fn dpapi_protect_str(plain: &str) -> String {
+    if plain.is_empty() || plain.starts_with(DPAPI_PREFIX) {
+        return plain.to_string();
+    }
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        struct DataBlob {
+            cb_data: u32,
+            pb_data: *mut u8,
+        }
+        const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+
+        #[link(name = "crypt32")]
+        extern "system" {
+            fn CryptProtectData(
+                p_data_in: *const DataBlob,
+                sz_data_descr: *const u16,
+                p_optional_entropy: *const DataBlob,
+                pv_reserved: *mut c_void,
+                p_prompt_struct: *mut c_void,
+                dw_flags: u32,
+                p_data_out: *mut DataBlob,
+            ) -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
+        }
+
+        let input_bytes = plain.as_bytes();
+        let data_in = DataBlob {
+            cb_data: input_bytes.len() as u32,
+            pb_data: input_bytes.as_ptr() as *mut u8,
+        };
+        let mut data_out = DataBlob {
+            cb_data: 0,
+            pb_data: null_mut(),
+        };
+        let ok = unsafe {
+            CryptProtectData(
+                &data_in,
+                null(),
+                null(),
+                null_mut(),
+                null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut data_out,
+            )
+        };
+        if ok != 0 && !data_out.pb_data.is_null() {
+            let enc = unsafe {
+                let slice = std::slice::from_raw_parts(data_out.pb_data, data_out.cb_data as usize);
+                let s = format!("{}{}", DPAPI_PREFIX, b64_encode(slice));
+                let _ = LocalFree(data_out.pb_data as *mut c_void);
+                s
+            };
+            return enc;
+        }
+    }
+    plain.to_string()
+}
+
+/// Decrypt a string previously encrypted with [`dpapi_protect_str`].
+/// If it does not start with `"dpapi:"`, returns it as-is (for seamless plaintext migration).
+pub fn dpapi_unprotect_str(stored: &str) -> String {
+    let Some(b64) = stored.strip_prefix(DPAPI_PREFIX) else {
+        return stored.to_string();
+    };
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        struct DataBlob {
+            cb_data: u32,
+            pb_data: *mut u8,
+        }
+        const CRYPTPROTECT_UI_FORBIDDEN: u32 = 0x1;
+
+        #[link(name = "crypt32")]
+        extern "system" {
+            fn CryptUnprotectData(
+                p_data_in: *const DataBlob,
+                ppsz_data_descr: *mut *mut u16,
+                p_optional_entropy: *const DataBlob,
+                pv_reserved: *mut c_void,
+                p_prompt_struct: *mut c_void,
+                dw_flags: u32,
+                p_data_out: *mut DataBlob,
+            ) -> i32;
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn LocalFree(h_mem: *mut c_void) -> *mut c_void;
+        }
+
+        let Some(cipher) = b64_decode(b64) else {
+            return String::new();
+        };
+        let data_in = DataBlob {
+            cb_data: cipher.len() as u32,
+            pb_data: cipher.as_ptr() as *mut u8,
+        };
+        let mut data_out = DataBlob {
+            cb_data: 0,
+            pb_data: null_mut(),
+        };
+        let ok = unsafe {
+            CryptUnprotectData(
+                &data_in,
+                null_mut(),
+                null(),
+                null_mut(),
+                null_mut(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut data_out,
+            )
+        };
+        if ok != 0 && !data_out.pb_data.is_null() {
+            let dec = unsafe {
+                let slice = std::slice::from_raw_parts(data_out.pb_data, data_out.cb_data as usize);
+                let s = String::from_utf8_lossy(slice).into_owned();
+                let _ = LocalFree(data_out.pb_data as *mut c_void);
+                s
+            };
+            return dec;
+        }
+        String::new()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = b64;
+        String::new()
+    }
+}
+
+/// Check whether Windows AppCompat `RUNASADMIN` flag is set for the current executable.
+pub fn get_run_as_admin_compat() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        let exe_s = exe.to_string_lossy();
+        let out = std::process::Command::new("reg")
+            .args(["query", KEY, "/v", exe_s.as_ref()])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        if let Ok(o) = out {
+            let stdout = String::from_utf8_lossy(&o.stdout);
+            return stdout.to_ascii_uppercase().contains("RUNASADMIN");
+        }
+        false
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Set or clear the Windows AppCompat `RUNASADMIN` flag for the current executable in HKCU.
+pub fn set_run_as_admin_compat(enabled: bool) -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const KEY: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
+
+        let exe = std::env::current_exe()?;
+        let exe_s = exe.to_string_lossy();
+        if enabled {
+            let status = std::process::Command::new("reg")
+                .args([
+                    "add",
+                    KEY,
+                    "/v",
+                    exe_s.as_ref(),
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    "~ RUNASADMIN",
+                    "/f",
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status()?;
+            if !status.success() {
+                anyhow::bail!("Failed to set RUNASADMIN AppCompat layer");
+            }
+        } else {
+            let _ = std::process::Command::new("reg")
+                .args(["delete", KEY, "/v", exe_s.as_ref(), "/f"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Ok(())
+    }
+}
+
+/// Trigger a UAC-elevated relaunch of the current executable (`ShellExecuteW` with `"runas"`).
+pub fn relaunch_elevated() -> Result<()> {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut c_void,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+        const SW_SHOWNORMAL: i32 = 1;
+
+        let exe = std::env::current_exe()?;
+        let verb: Vec<u16> = "runas\0".encode_utf16().collect();
+        let file: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let params_str = args
+            .iter()
+            .map(|a| {
+                if a.contains(' ') {
+                    format!("\"{a}\"")
+                } else {
+                    a.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let params: Vec<u16> = params_str.encode_utf16().chain(Some(0)).collect();
+
+        let rc = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                if params_str.is_empty() {
+                    null()
+                } else {
+                    params.as_ptr()
+                },
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if rc <= 32 {
+            anyhow::bail!("UAC relaunch cancelled or failed (code {rc})");
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        anyhow::bail!("Elevated relaunch is only supported on Windows")
+    }
+}
+
+/// Returns true if `vk` requires `KEYEVENTF_EXTENDEDKEY` in Win32 `SendInput`.
+#[cfg(windows)]
+fn is_extended_vk(vk: u16) -> bool {
+    matches!(
+        vk,
+        0x21..=0x28 // PgUp, PgDn, End, Home, Left, Up, Right, Down
+            | 0x2D..=0x2E // Insert, Delete
+            | 0x5B..=0x5C // LWin, RWin
+            | 0xA3 | 0xA5 // RCtrl, RAlt
+            | 0xAD..=0xB3 // Volume Mute/Down/Up, Media Next/Prev/Stop/PlayPause
+    )
+}
+
+/// Send a single keyboard down/up event via Win32 `SendInput`.
+pub fn send_key_event(vk: u16, is_down: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use std::mem::size_of;
+        const INPUT_KEYBOARD: u32 = 1;
+        const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
+        const KEYEVENTF_KEYUP: u32 = 0x0002;
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct KeybdInput {
+            w_vk: u16,
+            w_scan: u16,
+            dw_flags: u32,
+            time: u32,
+            dw_extra_info: usize,
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct MouseInputPad {
+            dx: i32,
+            dy: i32,
+            mouse_data: u32,
+            dw_flags: u32,
+            time: u32,
+            dw_extra_info: usize,
+        }
+        #[repr(C)]
+        union InputUnion {
+            ki: KeybdInput,
+            _mi: MouseInputPad,
+        }
+        #[repr(C)]
+        struct Input {
+            input_type: u32,
+            u: InputUnion,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
+        }
+
+        let mut flags = if is_down { 0 } else { KEYEVENTF_KEYUP };
+        if is_extended_vk(vk) {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        let inp = Input {
+            input_type: INPUT_KEYBOARD,
+            u: InputUnion {
+                ki: KeybdInput {
+                    w_vk: vk,
+                    w_scan: 0,
+                    dw_flags: flags,
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        };
+        unsafe { SendInput(1, &inp, size_of::<Input>() as i32) == 1 }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (vk, is_down);
+        false
+    }
+}
+
+/// Send a modifier chord (e.g., `&[VK_CONTROL]`, `b'C' as u16`) via Win32 `SendInput`.
+pub fn send_key_chord(modifiers: &[u16], vk: u16) -> bool {
+    let mut ok = true;
+    for &m in modifiers {
+        ok &= send_key_event(m, true);
+    }
+    ok &= send_key_event(vk, true);
+    ok &= send_key_event(vk, false);
+    for &m in modifiers.iter().rev() {
+        ok &= send_key_event(m, false);
+    }
+    ok
+}
+
+/// Lock the Windows desktop session (`Win+L`).
+pub fn lock_workstation() -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        extern "system" {
+            fn LockWorkStation() -> i32;
+        }
+        unsafe { LockWorkStation() != 0 }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Cycle the default Windows audio output (render) endpoint via CoreAudio COM + `IPolicyConfig`.
+/// Returns the ID of the newly selected default endpoint.
+pub fn cycle_default_audio_output() -> Result<String> {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::ptr::{null, null_mut};
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Guid {
+            data1: u32,
+            data2: u16,
+            data3: u16,
+            data4: [u8; 8],
+        }
+
+        const CLSID_MM_DEVICE_ENUMERATOR: Guid = Guid {
+            data1: 0xBCDE_0395,
+            data2: 0xE52F,
+            data3: 0x467C,
+            data4: [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E],
+        };
+        const IID_IMM_DEVICE_ENUMERATOR: Guid = Guid {
+            data1: 0xA956_64D2,
+            data2: 0x9614,
+            data3: 0x4F35,
+            data4: [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6],
+        };
+        const CLSID_POLICY_CONFIG: Guid = Guid {
+            data1: 0x870A_F99C,
+            data2: 0x171D,
+            data3: 0x4F9E,
+            data4: [0xAF, 0x0D, 0xE6, 0x3D, 0xF4, 0x0C, 0x2B, 0xC9],
+        };
+        const IID_IPOLICY_CONFIG: Guid = Guid {
+            data1: 0xF867_9F50,
+            data2: 0x850A,
+            data3: 0x41CF,
+            data4: [0x9C, 0x72, 0x43, 0x0F, 0x29, 0x02, 0x90, 0xC8],
+        };
+
+        const CLSCTX_ALL: u32 = 23;
+        const COINIT_APARTMENTTHREADED: u32 = 0x2;
+        const E_RENDER: u32 = 0;
+        const E_CONSOLE: u32 = 0;
+        const DEVICE_STATE_ACTIVE: u32 = 1;
+
+        #[link(name = "ole32")]
+        extern "system" {
+            fn CoInitializeEx(pv_reserved: *const c_void, dw_co_init: u32) -> i32;
+            fn CoUninitialize();
+            fn CoCreateInstance(
+                rclsid: *const Guid,
+                p_unk_outer: *mut c_void,
+                dw_cls_context: u32,
+                riid: *const Guid,
+                ppv: *mut *mut c_void,
+            ) -> i32;
+            fn CoTaskMemFree(pv: *const c_void);
+        }
+
+        unsafe fn vtbl_fn(obj: *mut c_void, idx: usize) -> *const c_void {
+            let vtbl = *(obj as *const *const *const c_void);
+            *vtbl.add(idx)
+        }
+        unsafe fn release_com(obj: *mut c_void) {
+            if !obj.is_null() {
+                let f: extern "system" fn(*mut c_void) -> u32 =
+                    std::mem::transmute::<*const c_void, _>(vtbl_fn(obj, 2));
+                let _ = f(obj);
+            }
+        }
+        unsafe fn read_pwstr_and_free(pwstr: *mut u16) -> String {
+            if pwstr.is_null() {
+                return String::new();
+            }
+            let mut len = 0usize;
+            while *pwstr.add(len) != 0 && len < 1024 {
+                len += 1;
+            }
+            let s = String::from_utf16_lossy(std::slice::from_raw_parts(pwstr, len));
+            CoTaskMemFree(pwstr as *const c_void);
+            s
+        }
+
+        unsafe {
+            let hr_init = CoInitializeEx(null(), COINIT_APARTMENTTHREADED);
+            let need_uninit = hr_init == 0 || hr_init == 1;
+
+            let mut enumerator: *mut c_void = null_mut();
+            let hr = CoCreateInstance(
+                &CLSID_MM_DEVICE_ENUMERATOR,
+                null_mut(),
+                CLSCTX_ALL,
+                &IID_IMM_DEVICE_ENUMERATOR,
+                &mut enumerator,
+            );
+            if hr < 0 || enumerator.is_null() {
+                if need_uninit {
+                    CoUninitialize();
+                }
+                anyhow::bail!("IMMDeviceEnumerator creation failed (0x{:08X})", hr as u32);
+            }
+
+            // GetDefaultAudioEndpoint (vtbl slot 4)
+            let get_default: extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32 =
+                std::mem::transmute::<*const c_void, _>(vtbl_fn(enumerator, 4));
+            let mut cur_dev: *mut c_void = null_mut();
+            let mut cur_id = String::new();
+            if get_default(enumerator, E_RENDER, E_CONSOLE, &mut cur_dev) >= 0 && !cur_dev.is_null()
+            {
+                let get_id: extern "system" fn(*mut c_void, *mut *mut u16) -> i32 =
+                    std::mem::transmute::<*const c_void, _>(vtbl_fn(cur_dev, 5));
+                let mut pw: *mut u16 = null_mut();
+                if get_id(cur_dev, &mut pw) >= 0 {
+                    cur_id = read_pwstr_and_free(pw);
+                }
+                release_com(cur_dev);
+            }
+
+            // EnumAudioEndpoints (vtbl slot 3)
+            let enum_ep: extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32 =
+                std::mem::transmute::<*const c_void, _>(vtbl_fn(enumerator, 3));
+            let mut col: *mut c_void = null_mut();
+            let mut ids: Vec<String> = Vec::new();
+            if enum_ep(enumerator, E_RENDER, DEVICE_STATE_ACTIVE, &mut col) >= 0 && !col.is_null() {
+                let get_count: extern "system" fn(*mut c_void, *mut u32) -> i32 =
+                    std::mem::transmute::<*const c_void, _>(vtbl_fn(col, 3));
+                let item_fn: extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+                    std::mem::transmute::<*const c_void, _>(vtbl_fn(col, 4));
+                let mut count = 0u32;
+                if get_count(col, &mut count) >= 0 {
+                    for i in 0..count {
+                        let mut dev: *mut c_void = null_mut();
+                        if item_fn(col, i, &mut dev) >= 0 && !dev.is_null() {
+                            let get_id: extern "system" fn(*mut c_void, *mut *mut u16) -> i32 =
+                                std::mem::transmute::<*const c_void, _>(vtbl_fn(dev, 5));
+                            let mut pw: *mut u16 = null_mut();
+                            if get_id(dev, &mut pw) >= 0 {
+                                let s = read_pwstr_and_free(pw);
+                                if !s.is_empty() {
+                                    ids.push(s);
+                                }
+                            }
+                            release_com(dev);
+                        }
+                    }
+                }
+                release_com(col);
+            }
+            release_com(enumerator);
+
+            if ids.len() < 2 {
+                if need_uninit {
+                    CoUninitialize();
+                }
+                anyhow::bail!("Need at least 2 active audio output devices to cycle");
+            }
+            let cur_pos = ids.iter().position(|id| id == &cur_id).unwrap_or(0);
+            let next_id = ids[(cur_pos + 1) % ids.len()].clone();
+
+            let mut policy: *mut c_void = null_mut();
+            let hr_pol = CoCreateInstance(
+                &CLSID_POLICY_CONFIG,
+                null_mut(),
+                CLSCTX_ALL,
+                &IID_IPOLICY_CONFIG,
+                &mut policy,
+            );
+            if hr_pol < 0 || policy.is_null() {
+                if need_uninit {
+                    CoUninitialize();
+                }
+                anyhow::bail!("IPolicyConfig creation failed (0x{:08X})", hr_pol as u32);
+            }
+
+            // IPolicyConfig::SetDefaultEndpoint is vtbl slot 13
+            let set_def: extern "system" fn(*mut c_void, *const u16, u32) -> i32 =
+                std::mem::transmute::<*const c_void, _>(vtbl_fn(policy, 13));
+            let next_w: Vec<u16> = next_id.encode_utf16().chain(Some(0)).collect();
+            for role in [0u32, 1u32, 2u32] {
+                let _ = set_def(policy, next_w.as_ptr(), role);
+            }
+            release_com(policy);
+            let _ = null::<u16>();
+
+            if need_uninit {
+                CoUninitialize();
+            }
+            Ok(next_id)
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        anyhow::bail!("Audio output switching is only supported on Windows")
+    }
+}
+
+/// Returns true when the foreground Windows window covers its entire monitor (fullscreen app/game).
+pub fn is_foreground_fullscreen() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetClassNameW, GetForegroundWindow, GetWindowRect,
+        };
+
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() {
+                return false;
+            }
+            let mut cls_buf = [0u16; 64];
+            let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+            if cls_len > 0 {
+                let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+                if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+                    return false;
+                }
+            }
+            let mut rc = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetWindowRect(hwnd, &mut rc) == 0 {
+                return false;
+            }
+            let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            if hmon.is_null() {
+                return false;
+            }
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                rcMonitor: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                rcWork: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                dwFlags: 0,
+            };
+            if GetMonitorInfoW(hmon, &mut mi) == 0 {
+                return false;
+            }
+            let mon = mi.rcMonitor;
+            rc.left <= mon.left
+                && rc.top <= mon.top
+                && rc.right >= mon.right
+                && rc.bottom >= mon.bottom
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
     }
 }
 

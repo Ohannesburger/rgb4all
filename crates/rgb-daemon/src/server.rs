@@ -5,7 +5,7 @@ use plugin_fan::{FanDashboardSnapshot, FanPluginConfigPatch, FanPreset};
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        DefaultBodyLimit, Path, Request, State,
+        DefaultBodyLimit, Path, Query, Request, State,
     },
     http::{header, HeaderValue, StatusCode},
     middleware::{self, Next},
@@ -14,8 +14,8 @@ use axum::{
     Json, Router,
 };
 use rgb_core::{
-    BoxedDevice, DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule,
-    Profile, RgbColor, RgbEngine, UiMode,
+    BoxedDevice, DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot,
+    PcTelemetrySnapshot, ProcessRule, Profile, RgbColor, RgbEngine, TrayIconStyle, UiMode,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -38,6 +38,8 @@ pub struct AppState {
     pub discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync>,
     pub automation: Arc<AutomationManager>,
     pub plugins: Arc<PluginManager>,
+    pub actions: Arc<crate::actions::ButtonActionManager>,
+    pub openrgb_sdk: Arc<crate::openrgb_sdk::OpenRgbSdkManager>,
     pub lan_enabled: bool,
     pub api_token: Option<String>,
     pub no_tray: bool,
@@ -57,10 +59,16 @@ struct StatusResponse {
     process_auto_switch_enabled: bool,
     global_hotkeys_enabled: bool,
     lock_screen_blackout_enabled: bool,
+    fullscreen_polling_boost: bool,
+    desktop_polling_hz: u16,
+    fullscreen_polling_hz: u16,
+    openrgb_sdk_enabled: bool,
+    openrgb_sdk_clients: Vec<String>,
     hardware_offload: bool,
     process_rules: Vec<ProcessRule>,
     language: Option<String>,
     preferred_ui: UiMode,
+    tray_icon_style: TrayIconStyle,
     lan_enabled: bool,
     auth_required: bool,
     plugins: PluginsSummary,
@@ -90,9 +98,14 @@ struct AutomationReq {
     process_auto_switch_enabled: Option<bool>,
     global_hotkeys_enabled: Option<bool>,
     lock_screen_blackout_enabled: Option<bool>,
+    fullscreen_polling_boost: Option<bool>,
+    desktop_polling_hz: Option<u16>,
+    fullscreen_polling_hz: Option<u16>,
+    openrgb_sdk_enabled: Option<bool>,
     hardware_offload: Option<bool>,
     language: Option<String>,
     preferred_ui: Option<UiMode>,
+    tray_icon_style: Option<TrayIconStyle>,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +220,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/all/effect", post(post_all_effect))
         .route("/api/devices/:id/state", post(post_device_state))
         .route("/api/devices/:id/mouse-tuning", get(get_mouse_tuning).post(post_mouse_tuning))
+        .route("/api/devices/:id/button-actions", get(get_button_actions).post(post_button_action))
         .route("/api/automation", post(post_automation))
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles/export", get(get_export_profiles))
@@ -235,6 +249,12 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/ha/refresh", post(post_ha_refresh))
         .route("/api/plugins/ha/entity/control", post(post_ha_entity_control))
         .route("/api/hardware/report", post(post_hardware_report))
+        .route("/api/telemetry", get(get_telemetry))
+        .route("/api/catalog", get(get_catalog))
+        .route("/api/import/external", post(post_import_external))
+        .route("/api/settings/export", get(get_settings_export))
+        .route("/api/settings/export-file", post(post_settings_export_file))
+        .route("/api/settings/import", post(post_settings_import))
         .route("/ws", get(ws_handler))
         .merge(profile_mut)
         .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
@@ -344,10 +364,16 @@ fn build_status(st: &AppState) -> StatusResponse {
         process_auto_switch_enabled: engine.process_auto_switch_enabled(),
         global_hotkeys_enabled: engine.global_hotkeys_enabled(),
         lock_screen_blackout_enabled: engine.lock_screen_blackout_enabled(),
+        fullscreen_polling_boost: engine.fullscreen_polling_boost_enabled(),
+        desktop_polling_hz: engine.desktop_polling_hz(),
+        fullscreen_polling_hz: engine.fullscreen_polling_hz(),
+        openrgb_sdk_enabled: engine.openrgb_sdk_enabled(),
+        openrgb_sdk_clients: st.openrgb_sdk.connected_clients(),
         hardware_offload: engine.hardware_offload_enabled(),
         process_rules: engine.process_rules(),
         language: engine.language(),
         preferred_ui: engine.preferred_ui(),
+        tray_icon_style: engine.tray_icon_style(),
         lan_enabled: st.lan_enabled,
         auth_required: st.api_token.is_some(),
         plugins: st.plugins.summary(),
@@ -356,6 +382,10 @@ fn build_status(st: &AppState) -> StatusResponse {
 
 async fn get_status(State(st): State<AppState>) -> Json<StatusResponse> {
     Json(build_status(&st))
+}
+
+async fn get_telemetry(State(st): State<AppState>) -> Json<PcTelemetrySnapshot> {
+    Json(st.plugins.pc_telemetry())
 }
 
 async fn get_devices(State(st): State<AppState>) -> Json<Vec<DeviceSnapshot>> {
@@ -416,12 +446,6 @@ async fn post_device_state(
     }
 }
 
-#[derive(Deserialize)]
-struct MouseTuningReq {
-    dpi: Option<u16>,
-    polling_hz: Option<u16>,
-}
-
 async fn get_mouse_tuning(
     State(st): State<AppState>,
     Path(id): Path<String>,
@@ -437,14 +461,52 @@ async fn get_mouse_tuning(
 async fn post_mouse_tuning(
     State(st): State<AppState>,
     Path(id): Path<String>,
-    Json(req): Json<MouseTuningReq>,
+    Json(req): Json<rgb_core::MouseTuningPatch>,
 ) -> Result<Json<rgb_core::MouseTuningInfo>, StatusCode> {
     let eng = Arc::clone(&st.engine);
-    let res = tokio::task::spawn_blocking(move || eng.set_mouse_tuning(&id, req.dpi, req.polling_hz))
+    let res = tokio::task::spawn_blocking(move || eng.set_mouse_tuning_patch(&id, &req))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     res.map(Json).ok_or(StatusCode::NOT_FOUND)
+}
+
+#[derive(Deserialize, Default)]
+struct LayerQuery {
+    #[serde(default)]
+    layer: u8,
+}
+
+async fn get_button_actions(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Query(q): Query<LayerQuery>,
+) -> Json<std::collections::HashMap<u16, rgb_core::ButtonAction>> {
+    Json(st.actions.get_device_actions(&id, q.layer))
+}
+
+#[derive(Deserialize)]
+struct SetButtonActionReq {
+    cid: u16,
+    #[serde(default)]
+    layer: u8,
+    action: rgb_core::ButtonAction,
+}
+
+async fn post_button_action(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(req): Json<SetButtonActionReq>,
+) -> Result<Json<std::collections::HashMap<u16, rgb_core::ButtonAction>>, StatusCode> {
+    let acts = Arc::clone(&st.actions);
+    let eng = Arc::clone(&st.engine);
+    let res = tokio::task::spawn_blocking(move || {
+        acts.set_action(&eng, &id, req.cid, req.layer, req.action)
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(Json(res))
 }
 
 async fn post_automation(
@@ -458,11 +520,173 @@ async fn post_automation(
         req.hardware_offload,
         req.language,
     );
+    if req.fullscreen_polling_boost.is_some()
+        || req.desktop_polling_hz.is_some()
+        || req.fullscreen_polling_hz.is_some()
+    {
+        st.engine.set_fullscreen_polling_config(
+            req.fullscreen_polling_boost,
+            req.desktop_polling_hz,
+            req.fullscreen_polling_hz,
+        );
+    }
+    if let Some(sdk_on) = req.openrgb_sdk_enabled {
+        st.engine.set_openrgb_sdk_enabled(sdk_on);
+        st.openrgb_sdk.sync(&st.engine);
+    }
     if let Some(mode) = req.preferred_ui {
         st.engine.set_preferred_ui(mode);
     }
+    if let Some(style) = req.tray_icon_style {
+        st.engine.set_tray_icon_style(style);
+    }
     st.automation.sync(&st.engine);
     Json(build_status(&st))
+}
+
+async fn get_catalog() -> Json<rgb_core::catalog::DeviceCatalog> {
+    Json(rgb_core::catalog::load_catalog())
+}
+
+#[derive(Deserialize)]
+struct ExternalImportReq {
+    #[serde(default)]
+    format: Option<String>,
+    content: String,
+}
+
+#[derive(Serialize)]
+struct ExternalImportResp {
+    imported_profiles: usize,
+    imported_macros: usize,
+    warnings: Vec<String>,
+}
+
+fn parse_external_import(format_hint: Option<&str>, content: &str) -> (Vec<Profile>, usize, Vec<String>) {
+    let trimmed = content.trim_start_matches('\u{feff}').trim();
+    let is_xml = format_hint
+        .map(|f| f.eq_ignore_ascii_case("xml") || f.eq_ignore_ascii_case("synapse-xml"))
+        .unwrap_or_else(|| trimmed.starts_with('<'));
+    let mut profiles = Vec::new();
+    let mut macro_count = 0usize;
+    let mut warnings = Vec::new();
+
+    if is_xml {
+        // Basic Razer Synapse XML macro & lighting cue detection
+        let key_events = trimmed.matches("<KeyEvent").count();
+        let delays = trimmed.matches("<Delay").count();
+        if key_events > 0 {
+            macro_count += 1;
+            if delays > 0 {
+                warnings.push(format!("Detected Synapse XML macro ({key_events} key events, {delays} delays)."));
+            }
+        } else {
+            warnings.push("No <KeyEvent> nodes found in XML input.".into());
+        }
+        return (profiles, macro_count, warnings);
+    }
+
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        warnings.push("Input is not valid JSON or Synapse XML.".into());
+        return (profiles, macro_count, warnings);
+    };
+
+    // Extract generic/rgb4all/G HUB/iCUE color profiles
+    if let Some(arr) = val.as_array() {
+        for item in arr {
+            if let Some(p) = extract_profile_from_json(item) {
+                profiles.push(p);
+            }
+        }
+    } else if let Some(obj) = val.as_object() {
+        if let Some(arr) = obj.get("profiles").and_then(|v| v.as_array()) {
+            for item in arr {
+                if let Some(p) = extract_profile_from_json(item) {
+                    profiles.push(p);
+                }
+            }
+        } else if let Some(p) = extract_profile_from_json(&val) {
+            profiles.push(p);
+        }
+        if let Some(arr) = obj.get("macros").and_then(|v| v.as_array()) {
+            macro_count += arr.len();
+        }
+    }
+
+    if profiles.is_empty() && macro_count == 0 {
+        warnings.push("No compatible profiles or macros detected in JSON.".into());
+    }
+    (profiles, macro_count, warnings)
+}
+
+fn extract_profile_from_json(v: &serde_json::Value) -> Option<Profile> {
+    if let Ok(p) = serde_json::from_value::<Profile>(v.clone()) {
+        return Some(p);
+    }
+    let obj = v.as_object()?;
+    let name = obj
+        .get("name")
+        .and_then(|x| x.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
+    let color = if let Some(hex) = obj.get("color").and_then(|x| x.as_str()) {
+        let h = hex.trim_start_matches('#');
+        if h.len() == 6 {
+            let r = u8::from_str_radix(&h[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&h[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&h[4..6], 16).ok()?;
+            RgbColor::new(r, g, b)
+        } else {
+            return None;
+        }
+    } else if let Some(c) = obj.get("color").and_then(|x| x.as_object()) {
+        RgbColor::new(
+            c.get("r")?.as_u64()? as u8,
+            c.get("g")?.as_u64()? as u8,
+            c.get("b")?.as_u64()? as u8,
+        )
+    } else {
+        RgbColor::new(
+            obj.get("r")?.as_u64()? as u8,
+            obj.get("g")?.as_u64()? as u8,
+            obj.get("b")?.as_u64()? as u8,
+        )
+    };
+    let brightness = obj
+        .get("brightness")
+        .and_then(|x| x.as_u64())
+        .unwrap_or(100)
+        .min(100) as u8;
+    Some(Profile {
+        name: name.chars().take(MAX_PROFILE_NAME_LEN).collect(),
+        brightness,
+        effect: Effect::Static { color },
+        overrides: std::collections::HashMap::new(),
+    })
+}
+
+async fn post_import_external(
+    State(st): State<AppState>,
+    Json(req): Json<ExternalImportReq>,
+) -> Json<ExternalImportResp> {
+    let (profiles, macros, warnings) =
+        parse_external_import(req.format.as_deref(), &req.content);
+    let imported_profiles = profiles.len();
+    for p in profiles {
+        st.engine.upsert_profile(p);
+    }
+    if imported_profiles > 0 {
+        st.engine.record_history(
+            "profile",
+            format!("Imported {imported_profiles} external profile(s)"),
+            format!("{imported_profiles} harici profil içe aktarıldı"),
+        );
+    }
+    Json(ExternalImportResp {
+        imported_profiles,
+        imported_macros: macros,
+        warnings,
+    })
 }
 
 async fn get_profiles(State(st): State<AppState>) -> Json<Vec<Profile>> {
@@ -540,8 +764,21 @@ async fn post_apply_profile(
     }
 }
 
-async fn get_update_check() -> Result<Json<crate::updater::UpdateCheckResult>, (StatusCode, Json<serde_json::Value>)> {
-    match crate::updater::check_latest_release().await {
+#[derive(Deserialize, Default)]
+struct UpdateCheckQuery {
+    include_beta: Option<bool>,
+}
+
+#[derive(Deserialize, Default)]
+struct UpdateApplyReq {
+    include_beta: Option<bool>,
+    force_stable: Option<bool>,
+}
+
+async fn get_update_check(
+    axum::extract::Query(q): axum::extract::Query<UpdateCheckQuery>,
+) -> Result<Json<crate::updater::UpdateCheckResult>, (StatusCode, Json<serde_json::Value>)> {
+    match crate::updater::check_release(q.include_beta.unwrap_or(false)).await {
         Ok(res) => Ok(Json(res)),
         Err(e) => Err((
             StatusCode::BAD_GATEWAY,
@@ -552,7 +789,11 @@ async fn get_update_check() -> Result<Json<crate::updater::UpdateCheckResult>, (
 
 async fn post_update_apply(
     State(st): State<AppState>,
+    body: Option<Json<UpdateApplyReq>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let include_beta = req.include_beta.unwrap_or(false);
+    let force_stable = req.force_stable.unwrap_or(false);
     let cur_exe = match std::env::current_exe() {
         Ok(p) => p,
         Err(e) => {
@@ -564,7 +805,7 @@ async fn post_update_apply(
     };
     let install_dir = cur_exe.parent().unwrap_or_else(|| std::path::Path::new("."));
     let new_ver = if cfg!(windows) && !rgb_core::win_os::is_dir_writable(install_dir) {
-        let info = match crate::updater::check_latest_release().await {
+        let info = match crate::updater::check_release(include_beta && !force_stable).await {
             Ok(v) => v,
             Err(e) => {
                 return Err((
@@ -573,7 +814,7 @@ async fn post_update_apply(
                 ));
             }
         };
-        if !info.update_available {
+        if !info.update_available && !(force_stable && info.is_beta_ahead_of_stable) {
             return Err((
                 StatusCode::BAD_REQUEST,
                 Json(serde_json::json!({
@@ -584,7 +825,12 @@ async fn post_update_apply(
                 })),
             ));
         }
-        if let Err(e) = crate::updater::spawn_elevated_update_apply(&cur_exe, std::process::id()) {
+        if let Err(e) = crate::updater::spawn_elevated_update_apply(
+            &cur_exe,
+            std::process::id(),
+            include_beta,
+            force_stable,
+        ) {
             return Err((
                 StatusCode::FORBIDDEN,
                 Json(serde_json::json!({ "error": e.to_string() })),
@@ -592,7 +838,9 @@ async fn post_update_apply(
         }
         info.latest_version
     } else {
-        let bundle = match crate::updater::download_and_verify_latest_bundle().await {
+        let prog = crate::updater::UpdateProgressWindow::show("Downloading update package...");
+        prog.set_progress(40, "Downloading & verifying SHA-256 checksum...");
+        let bundle = match crate::updater::download_and_verify_bundle(include_beta, force_stable).await {
             Ok(v) => v,
             Err(e) => {
                 return Err((
@@ -601,12 +849,14 @@ async fn post_update_apply(
                 ));
             }
         };
+        prog.set_progress(80, &format!("Installing {}...", bundle.version));
         if let Err(e) = crate::updater::apply_verified_bundle(&cur_exe, &bundle) {
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({ "error": e.to_string() })),
             ));
         }
+        prog.set_progress(100, "Restarting rgb4all...");
         let no_tray = st.no_tray;
         if let Err(e) =
             crate::updater::schedule_clean_restart(&cur_exe, no_tray, Some(&bundle.version))
@@ -785,7 +1035,8 @@ async fn post_ha_entity_control(
     State(st): State<AppState>,
     Json(req): Json<HaControlReq>,
 ) -> Result<Json<plugin_ha::HaDashboardSnapshot>, StatusCode> {
-    st.plugins
+    let res = st
+        .plugins
         .control_ha_entity(
             &req.entity_id,
             &req.domain,
@@ -793,9 +1044,15 @@ async fn post_ha_entity_control(
             req.rgb_color,
             req.brightness,
         )
-        .await
-        .map(Json)
-        .map_err(|_| StatusCode::BAD_GATEWAY)
+        .await;
+    if res.is_ok() {
+        let plugins_bg = Arc::clone(&st.plugins);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            let _ = plugins_bg.refresh_ha_entities().await;
+        });
+    }
+    res.map(Json).map_err(|_| StatusCode::BAD_GATEWAY)
 }
 
 async fn post_hardware_report(
@@ -810,6 +1067,125 @@ async fn post_hardware_report(
         Ok(Err(e)) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
         Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
     }
+}
+
+fn build_all_settings_bundle(st: &AppState) -> serde_json::Value {
+    let base_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let config_toml = std::fs::read_to_string(base_dir.join("config.toml")).ok();
+    let state_json: Option<serde_json::Value> = std::fs::read_to_string(base_dir.join("state.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok());
+    let fan_json: Option<serde_json::Value> =
+        std::fs::read_to_string(base_dir.join("plugins").join("fan.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+    let battery_json: Option<serde_json::Value> =
+        std::fs::read_to_string(base_dir.join("plugins").join("battery.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok());
+    let ha_snap = st.plugins.ha_snapshot(); // already redacted!
+
+    serde_json::json!({
+        "schema": "rgb4all-settings-backup-v1",
+        "version": env!("CARGO_PKG_VERSION"),
+        "exported_at_epoch_sec": plugin_ha::now_epoch_sec(),
+        "secrets_redacted": true,
+        "config_toml": config_toml,
+        "state_json": state_json,
+        "plugins": {
+            "fan": fan_json,
+            "battery": battery_json,
+            "ha": ha_snap.config,
+        }
+    })
+}
+
+async fn get_settings_export(State(st): State<AppState>) -> Json<serde_json::Value> {
+    Json(build_all_settings_bundle(&st))
+}
+
+async fn post_settings_export_file(
+    State(st): State<AppState>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let bundle = build_all_settings_bundle(&st);
+    let base_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let out_path = base_dir.join("rgb4all-settings-backup.json");
+    let raw = serde_json::to_string_pretty(&bundle)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    std::fs::write(&out_path, raw)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "path": out_path.display().to_string(),
+    })))
+}
+
+async fn post_settings_import(
+    State(st): State<AppState>,
+    Json(bundle): Json<serde_json::Value>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let base_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(std::path::PathBuf::from))
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let plugins_dir = base_dir.join("plugins");
+    let _ = std::fs::create_dir_all(&plugins_dir);
+    let mut restored = Vec::<&str>::new();
+
+    if let Some(cfg_str) = bundle.get("config_toml").and_then(|v| v.as_str()) {
+        if !cfg_str.trim().is_empty() {
+            std::fs::write(base_dir.join("config.toml"), cfg_str)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            restored.push("config.toml");
+        }
+    }
+    if let Some(state_val) = bundle.get("state_json") {
+        if !state_val.is_null() {
+            let s = serde_json::to_string_pretty(state_val)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            std::fs::write(base_dir.join("state.json"), s)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            restored.push("state.json");
+        }
+    }
+    if let Some(plugins) = bundle.get("plugins") {
+        if let Some(fan_val) = plugins.get("fan").filter(|v| !v.is_null()) {
+            let s = serde_json::to_string_pretty(fan_val)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            std::fs::write(plugins_dir.join("fan.json"), s)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            restored.push("plugins/fan.json");
+        }
+        if let Some(bat_val) = plugins.get("battery").filter(|v| !v.is_null()) {
+            let s = serde_json::to_string_pretty(bat_val)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            std::fs::write(plugins_dir.join("battery.json"), s)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            restored.push("plugins/battery.json");
+        }
+        if let Some(ha_val) = plugins.get("ha").filter(|v| !v.is_null()) {
+            if let Ok(patch) = serde_json::from_value::<plugin_ha::HaPluginConfigPatch>(ha_val.clone()) {
+                // HaPluginConfigPatch ignores empty ha_token / mqtt_pass, preserving local secrets.
+                let _ = st.plugins.update_ha_config(patch).await;
+                restored.push("plugins/ha.json");
+            }
+        }
+    }
+    st.engine.record_history(
+        "system",
+        format!("Imported settings backup ({})", restored.join(", ")),
+        format!("Ayar yedeği içe aktarıldı ({})", restored.join(", ")),
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "restored": restored,
+    })))
 }
 
 async fn handle_ws(mut socket: WebSocket, st: AppState) {
@@ -849,6 +1225,22 @@ async fn handle_ws(mut socket: WebSocket, st: AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_external_json_and_synapse_xml() {
+        let json = r##"{"profiles":[{"name":"Synapse Neon","color":"#00FFAA","brightness":85}],"macros":[{"name":"Quick"}]}"##;
+        let (profs, macros, warns) = parse_external_import(Some("json"), json);
+        assert_eq!(profs.len(), 1);
+        assert_eq!(profs[0].name, "Synapse Neon");
+        assert_eq!(macros, 1);
+        assert!(warns.is_empty());
+
+        let xml = r#"<Macro><KeyEvent><Makecode>30</Makecode></KeyEvent><Delay>25</Delay></Macro>"#;
+        let (profs2, macros2, warns2) = parse_external_import(None, xml);
+        assert!(profs2.is_empty());
+        assert_eq!(macros2, 1);
+        assert!(!warns2.is_empty());
+    }
 
     #[test]
     fn constant_time_eq_handles_lengths_and_content() {

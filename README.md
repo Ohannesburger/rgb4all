@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.8.2-00b4ff" alt="Release v0.8.2">
+  <img src="https://img.shields.io/badge/release-v0.8.3-00b4ff" alt="Release v0.8.3">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-~6%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="~6 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>

@@ -63,7 +63,7 @@ pub fn all_dimm_scan_addrs() -> Vec<u8> {
 }
 
 pub fn is_supported_dimm_signature(r43: u8, r44: u8) -> bool {
-    matches!(r43, 0x1A | 0x1B | 0x1C) && matches!(r44, 0x01 | 0x03 | 0x04)
+    matches!(r43, 0x1A..=0x1C) && matches!(r44, 0x01 | 0x03 | 0x04)
 }
 
 pub fn crc8(data: &[u8]) -> u8 {
@@ -313,7 +313,7 @@ impl PawnIoSmbus {
         let hr = unsafe {
             (self.execute_fn)(
                 self.handle,
-                b"ioctl_smbus_xfer\0".as_ptr() as *const c_char,
+                c"ioctl_smbus_xfer".as_ptr(),
                 in_buf.as_ptr(),
                 in_buf.len(),
                 out_buf.as_mut_ptr(),
@@ -340,7 +340,7 @@ impl PawnIoSmbus {
         let hr = unsafe {
             (self.execute_fn)(
                 self.handle,
-                b"ioctl_smbus_xfer\0".as_ptr() as *const c_char,
+                c"ioctl_smbus_xfer".as_ptr(),
                 in_buf.as_ptr(),
                 in_buf.len(),
                 out_buf.as_mut_ptr(),
@@ -366,7 +366,7 @@ impl PawnIoSmbus {
         let hr = unsafe {
             (self.execute_fn)(
                 self.handle,
-                b"ioctl_smbus_xfer\0".as_ptr() as *const c_char,
+                c"ioctl_smbus_xfer".as_ptr(),
                 in_buf.as_ptr(),
                 in_buf.len(),
                 out_buf.as_mut_ptr(),

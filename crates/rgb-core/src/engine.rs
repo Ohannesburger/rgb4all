@@ -3,7 +3,8 @@ use crate::device::BoxedDevice;
 use crate::lhm::{poll_lhm, LhmSnapshot};
 use crate::types::{
     AppConfig, DeviceInfo, DeviceSnapshot, DeviceState, Effect, HistoryEntry, MouseTuningInfo,
-    PersistedState, ProcessRule, Profile, RawBatteryInfo, RgbColor, UiMode,
+    MouseTuningPatch,
+    PersistedState, ProcessRule, Profile, RawBatteryInfo, RgbColor, TrayIconStyle, UiMode,
 };
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -42,9 +43,14 @@ pub struct RgbEngine {
     process_auto_switch_enabled: Mutex<bool>,
     global_hotkeys_enabled: Mutex<bool>,
     lock_screen_blackout_enabled: Mutex<bool>,
+    fullscreen_polling_boost: Mutex<bool>,
+    desktop_polling_hz: Mutex<u16>,
+    fullscreen_polling_hz: Mutex<u16>,
+    openrgb_sdk_enabled: Mutex<bool>,
     hardware_offload_enabled: Mutex<bool>,
     language: Mutex<Option<String>>,
     preferred_ui: Mutex<UiMode>,
+    tray_icon_style: Mutex<TrayIconStyle>,
     state_path: Option<PathBuf>,
     notify: Arc<Notify>,
     events_tx: broadcast::Sender<EngineEvent>,
@@ -149,6 +155,24 @@ impl RgbEngine {
             .as_ref()
             .map(|ps| ps.lock_screen_blackout_enabled)
             .unwrap_or(config.automation.lock_screen_blackout_enabled);
+        let fullscreen_polling_boost = persisted
+            .as_ref()
+            .map(|ps| ps.fullscreen_polling_boost)
+            .unwrap_or(config.automation.fullscreen_polling_boost);
+        let desktop_polling_hz = persisted
+            .as_ref()
+            .map(|ps| ps.desktop_polling_hz)
+            .filter(|&hz| hz > 0)
+            .unwrap_or(config.automation.desktop_polling_hz.max(125));
+        let fullscreen_polling_hz = persisted
+            .as_ref()
+            .map(|ps| ps.fullscreen_polling_hz)
+            .filter(|&hz| hz > 0)
+            .unwrap_or(config.automation.fullscreen_polling_hz.max(125));
+        let openrgb_sdk_enabled = persisted
+            .as_ref()
+            .map(|ps| ps.openrgb_sdk_enabled)
+            .unwrap_or(config.automation.openrgb_sdk_enabled);
         let hardware_offload = persisted
             .as_ref()
             .map(|ps| ps.hardware_offload)
@@ -157,6 +181,10 @@ impl RgbEngine {
         let preferred_ui = persisted
             .as_ref()
             .map(|ps| ps.preferred_ui)
+            .unwrap_or_default();
+        let tray_icon_style = persisted
+            .as_ref()
+            .map(|ps| ps.tray_icon_style)
             .unwrap_or_default();
 
         let (events_tx, _) = broadcast::channel(64);
@@ -171,9 +199,14 @@ impl RgbEngine {
             process_auto_switch_enabled: Mutex::new(process_auto_switch),
             global_hotkeys_enabled: Mutex::new(global_hotkeys),
             lock_screen_blackout_enabled: Mutex::new(lock_blackout),
+            fullscreen_polling_boost: Mutex::new(fullscreen_polling_boost),
+            desktop_polling_hz: Mutex::new(desktop_polling_hz),
+            fullscreen_polling_hz: Mutex::new(fullscreen_polling_hz),
+            openrgb_sdk_enabled: Mutex::new(openrgb_sdk_enabled),
             hardware_offload_enabled: Mutex::new(hardware_offload),
             language: Mutex::new(language),
             preferred_ui: Mutex::new(preferred_ui),
+            tray_icon_style: Mutex::new(tray_icon_style),
             state_path,
             notify: Arc::new(Notify::new()),
             events_tx,
@@ -236,6 +269,66 @@ impl RgbEngine {
         *lock_unpoisoned(&self.lock_screen_blackout_enabled)
     }
 
+    pub fn fullscreen_polling_boost_enabled(&self) -> bool {
+        *lock_unpoisoned(&self.fullscreen_polling_boost)
+    }
+
+    pub fn desktop_polling_hz(&self) -> u16 {
+        *lock_unpoisoned(&self.desktop_polling_hz)
+    }
+
+    pub fn fullscreen_polling_hz(&self) -> u16 {
+        *lock_unpoisoned(&self.fullscreen_polling_hz)
+    }
+
+    pub fn openrgb_sdk_enabled(&self) -> bool {
+        *lock_unpoisoned(&self.openrgb_sdk_enabled)
+    }
+
+    pub fn set_fullscreen_polling_config(
+        &self,
+        enabled: Option<bool>,
+        desktop_hz: Option<u16>,
+        fullscreen_hz: Option<u16>,
+    ) {
+        let mut changed = false;
+        if let Some(v) = enabled {
+            let mut g = lock_unpoisoned(&self.fullscreen_polling_boost);
+            if *g != v {
+                *g = v;
+                changed = true;
+            }
+        }
+        if let Some(hz) = desktop_hz.filter(|&h| matches!(h, 125 | 250 | 500 | 1000)) {
+            let mut g = lock_unpoisoned(&self.desktop_polling_hz);
+            if *g != hz {
+                *g = hz;
+                changed = true;
+            }
+        }
+        if let Some(hz) = fullscreen_hz.filter(|&h| matches!(h, 125 | 250 | 500 | 1000)) {
+            let mut g = lock_unpoisoned(&self.fullscreen_polling_hz);
+            if *g != hz {
+                *g = hz;
+                changed = true;
+            }
+        }
+        if changed {
+            self.persist_state();
+            let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        }
+    }
+
+    pub fn set_openrgb_sdk_enabled(&self, enabled: bool) {
+        let mut g = lock_unpoisoned(&self.openrgb_sdk_enabled);
+        if *g != enabled {
+            *g = enabled;
+            drop(g);
+            self.persist_state();
+            let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        }
+    }
+
     pub fn hardware_offload_enabled(&self) -> bool {
         *lock_unpoisoned(&self.hardware_offload_enabled)
     }
@@ -266,6 +359,20 @@ impl RgbEngine {
         let mut g = lock_unpoisoned(&self.preferred_ui);
         if *g != mode {
             *g = mode;
+            drop(g);
+            self.persist_state();
+            let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        }
+    }
+
+    pub fn tray_icon_style(&self) -> TrayIconStyle {
+        *lock_unpoisoned(&self.tray_icon_style)
+    }
+
+    pub fn set_tray_icon_style(&self, style: TrayIconStyle) {
+        let mut g = lock_unpoisoned(&self.tray_icon_style);
+        if *g != style {
+            *g = style;
             drop(g);
             self.persist_state();
             let _ = self.events_tx.send(EngineEvent::StateUpdated);
@@ -477,12 +584,49 @@ impl RgbEngine {
     }
 
     pub fn update_lhm_fallback(&self, cpu_c: Option<f32>, gpu_c: Option<f32>) {
+        self.update_native_telemetry(cpu_c, gpu_c, None, None, None, None, None, None, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_native_telemetry(
+        &self,
+        cpu_c: Option<f32>,
+        gpu_c: Option<f32>,
+        cpu_power_w: Option<f32>,
+        gpu_power_w: Option<f32>,
+        cpu_load_pct: Option<f32>,
+        gpu_load_pct: Option<f32>,
+        ram_used_pct: Option<f32>,
+        cpu_clock_mhz: Option<f32>,
+        cpu_core_voltage_v: Option<f32>,
+    ) {
         let mut cur = lock_unpoisoned(&self.lhm_snapshot);
         if cur.cpu_temp_c.is_none() && cpu_c.is_some() {
             cur.cpu_temp_c = cpu_c;
         }
         if cur.gpu_temp_c.is_none() && gpu_c.is_some() {
             cur.gpu_temp_c = gpu_c;
+        }
+        if cpu_power_w.is_some() {
+            cur.cpu_power_w = cpu_power_w;
+        }
+        if gpu_power_w.is_some() {
+            cur.gpu_power_w = gpu_power_w;
+        }
+        if cpu_load_pct.is_some() {
+            cur.cpu_load_pct = cpu_load_pct;
+        }
+        if gpu_load_pct.is_some() {
+            cur.gpu_load_pct = gpu_load_pct;
+        }
+        if ram_used_pct.is_some() {
+            cur.ram_used_pct = ram_used_pct;
+        }
+        if cpu_clock_mhz.is_some() {
+            cur.cpu_clock_mhz = cpu_clock_mhz;
+        }
+        if cpu_core_voltage_v.is_some() {
+            cur.cpu_core_voltage_v = cpu_core_voltage_v;
         }
     }
 
@@ -523,18 +667,125 @@ impl RgbEngine {
         m.device.get_mouse_tuning()
     }
 
+    pub fn set_mouse_tuning_patch(
+        &self,
+        device_id: &str,
+        patch: &MouseTuningPatch,
+    ) -> anyhow::Result<Option<MouseTuningInfo>> {
+        let mut guard = lock_unpoisoned(&self.devices);
+        let Some(m) = guard.iter_mut().find(|d| d.device.id() == device_id) else {
+            return Ok(None);
+        };
+        m.device.set_mouse_tuning_patch(patch)?;
+        Ok(m.device.get_mouse_tuning())
+    }
+
+    pub fn poll_diverted_events(&self) -> Vec<(String, u16)> {
+        let mut out = Vec::new();
+        let mut guard = lock_unpoisoned(&self.devices);
+        for m in guard.iter_mut() {
+            let cids = m.device.poll_diverted_cids();
+            for cid in cids {
+                out.push((m.device.id().to_string(), cid));
+            }
+        }
+        out
+    }
+
+    pub fn poll_diverted_state_events(&self) -> Vec<(String, u16, bool)> {
+        let mut out = Vec::new();
+        let mut guard = lock_unpoisoned(&self.devices);
+        for m in guard.iter_mut() {
+            let evs = m.device.poll_diverted_state();
+            for (cid, pressed) in evs {
+                out.push((m.device.id().to_string(), cid, pressed));
+            }
+        }
+        out
+    }
+
+    pub fn apply_polling_rate_to_all(&self, target_hz: u16) -> usize {
+        let mut applied = 0usize;
+        let mut guard = lock_unpoisoned(&self.devices);
+        for m in guard.iter_mut() {
+            if let Some(info) = m.device.get_mouse_tuning() {
+                if !info.supported_polling_hz.is_empty() {
+                    let chosen = info
+                        .supported_polling_hz
+                        .iter()
+                        .copied()
+                        .min_by_key(|hz| hz.abs_diff(target_hz))
+                        .unwrap_or(target_hz);
+                    if info.polling_hz != Some(chosen) {
+                        let patch = MouseTuningPatch {
+                            polling_hz: Some(chosen),
+                            ..Default::default()
+                        };
+                        if m.device.set_mouse_tuning_patch(&patch).is_ok() {
+                            applied += 1;
+                        }
+                    }
+                }
+            }
+        }
+        applied
+    }
+
+    pub fn set_device_direct_color(&self, device_id: &str, color: RgbColor) -> bool {
+        let power_on = *lock_unpoisoned(&self.master_power);
+        let mut guard = lock_unpoisoned(&self.devices);
+        let Some(m) = guard.iter_mut().find(|d| d.device.id() == device_id) else {
+            return false;
+        };
+        m.state.effect = Effect::Static { color };
+        m.last_color = color;
+        m.offloaded = false;
+        if power_on && m.state.enabled {
+            let scaled = RgbColor::new(
+                ((color.r as u16 * m.state.brightness as u16) / 100) as u8,
+                ((color.g as u16 * m.state.brightness as u16) / 100) as u8,
+                ((color.b as u16 * m.state.brightness as u16) / 100) as u8,
+            );
+            let _ = m.device.set_color_immediate(scaled);
+        }
+        true
+    }
+
+    pub fn cycle_next_profile(&self) -> Option<String> {
+        let next_name = {
+            let cfg = lock_unpoisoned(&self.config);
+            if cfg.profiles.is_empty() {
+                return None;
+            }
+            let cur = lock_unpoisoned(&self.active_profile).clone();
+            let idx = cur
+                .as_deref()
+                .and_then(|c| cfg.profiles.iter().position(|p| p.name == c))
+                .map(|i| (i + 1) % cfg.profiles.len())
+                .unwrap_or(0);
+            cfg.profiles[idx].name.clone()
+        };
+        if self.apply_profile(&next_name) {
+            Some(next_name)
+        } else {
+            None
+        }
+    }
+
     pub fn set_mouse_tuning(
         &self,
         device_id: &str,
         dpi: Option<u16>,
         polling_hz: Option<u16>,
     ) -> anyhow::Result<Option<MouseTuningInfo>> {
-        let mut guard = lock_unpoisoned(&self.devices);
-        let Some(m) = guard.iter_mut().find(|d| d.device.id() == device_id) else {
-            return Ok(None);
-        };
-        m.device.set_mouse_tuning(dpi, polling_hz)?;
-        Ok(m.device.get_mouse_tuning())
+        self.set_mouse_tuning_patch(
+            device_id,
+            &MouseTuningPatch {
+                dpi,
+                polling_hz,
+                ..Default::default()
+            },
+        )
     }
 
     pub fn set_master_power_with_note(
@@ -704,9 +955,14 @@ impl RgbEngine {
         let process_auto_switch_enabled = *lock_unpoisoned(&self.process_auto_switch_enabled);
         let global_hotkeys_enabled = *lock_unpoisoned(&self.global_hotkeys_enabled);
         let lock_screen_blackout_enabled = *lock_unpoisoned(&self.lock_screen_blackout_enabled);
+        let fullscreen_polling_boost = *lock_unpoisoned(&self.fullscreen_polling_boost);
+        let desktop_polling_hz = *lock_unpoisoned(&self.desktop_polling_hz);
+        let fullscreen_polling_hz = *lock_unpoisoned(&self.fullscreen_polling_hz);
+        let openrgb_sdk_enabled = *lock_unpoisoned(&self.openrgb_sdk_enabled);
         let hardware_offload = *lock_unpoisoned(&self.hardware_offload_enabled);
         let language = lock_unpoisoned(&self.language).clone();
         let preferred_ui = *lock_unpoisoned(&self.preferred_ui);
+        let tray_icon_style = *lock_unpoisoned(&self.tray_icon_style);
         let devices = {
             let guard = lock_unpoisoned(&self.devices);
             guard
@@ -721,17 +977,20 @@ impl RgbEngine {
             process_auto_switch_enabled,
             global_hotkeys_enabled,
             lock_screen_blackout_enabled,
+            fullscreen_polling_boost,
+            desktop_polling_hz,
+            fullscreen_polling_hz,
+            openrgb_sdk_enabled,
             hardware_offload,
             language,
             preferred_ui,
+            tray_icon_style,
         };
         if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
             let tmp = path.with_extension("json.tmp");
-            if std::fs::write(&tmp, &json).is_ok() {
-                if std::fs::rename(&tmp, path).is_err() {
-                    let _ = std::fs::write(path, json);
-                    let _ = std::fs::remove_file(&tmp);
-                }
+            if std::fs::write(&tmp, &json).is_ok() && std::fs::rename(&tmp, path).is_err() {
+                let _ = std::fs::write(path, json);
+                let _ = std::fs::remove_file(&tmp);
             }
         }
     }
@@ -1132,7 +1391,7 @@ pub fn eval_effect(effect: &Effect, t: f32, lhm: &LhmSnapshot) -> RgbColor {
             color.scale((f * 100.0).round() as u8)
         }
         Effect::Strobe { color, speed } => {
-            if ((t * speed.max(0.1) * 6.0) as u32) % 2 == 0 {
+            if ((t * speed.max(0.1) * 6.0) as u32).is_multiple_of(2) {
                 *color
             } else {
                 RgbColor::BLACK
@@ -1171,6 +1430,7 @@ mod tests {
     }
 
     impl DummyDevice {
+        #[allow(clippy::new_ret_no_self)]
         fn new(id: &str, name: &str) -> BoxedDevice {
             Box::new(Self {
                 id: id.into(),

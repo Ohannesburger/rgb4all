@@ -248,6 +248,7 @@ fn paint_white_circle_highlight(
 }
 
 impl RigPreviewState {
+    #[allow(clippy::too_many_arguments)]
     pub fn update_and_draw(
         &mut self,
         ui: &mut Ui,
@@ -258,7 +259,7 @@ impl RigPreviewState {
         lang: Lang,
         min_stage_height: f32,
         selected_kind: Option<DeviceKind>,
-    ) -> Option<DeviceKind> {
+    ) -> (Option<DeviceKind>, Option<DeviceKind>) {
         let master_on = status.map(|s| s.master_power).unwrap_or(true);
         let lhm = status.map(|s| s.lhm.clone()).unwrap_or_default();
         let devs = status.map(|s| s.devices.as_slice()).unwrap_or(&[]);
@@ -372,6 +373,11 @@ impl RigPreviewState {
         });
 
         let clicked_kind = if resp.clicked() {
+            self.hovered_kind
+        } else {
+            None
+        };
+        let double_clicked_kind = if resp.double_clicked() {
             self.hovered_kind
         } else {
             None
@@ -663,13 +669,18 @@ impl RigPreviewState {
 
         ui.add_space(4.0);
         let hint_text = if let Some(kind) = self.hovered_kind.or(selected_kind) {
-            format!("{} — {}", kind_label(kind, lang), tr(lang, "rig_hint"))
+            let grp_tip = if lang == Lang::Tr {
+                "çift tıkla: grup oluştur"
+            } else {
+                "double-click: create group"
+            };
+            format!("{} — {} ({grp_tip})", kind_label(kind, lang), tr(lang, "rig_hint"))
         } else {
             tr(lang, "rig_hint").to_string()
         };
         ui.label(egui::RichText::new(hint_text).size(11.5).color(TEXT_MUTED));
 
-        clicked_kind
+        (clicked_kind, double_clicked_kind)
     }
 }
 

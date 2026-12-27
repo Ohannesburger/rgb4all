@@ -9,8 +9,11 @@ const PID_G903: u16 = 0xC539;
 const PID_G903_WIRED: u16 = 0xC086;
 const PID_G915_TKL: u16 = 0xC545;
 const PID_G915_TKL_WIRED: u16 = 0xC343;
+const PID_G733: u16 = 0x0AB5;
+const PID_PRO_X_WIRELESS: u16 = 0x0ABA;
 
 const HIDPP_USAGE_PAGE: u16 = 0xFF00;
+const HIDPP_HEADSET_USAGE_PAGE: u16 = 0xFF43;
 const HIDPP_LONG_USAGE: u16 = 0x0002;
 const HIDPP_LONG_REPORT_ID: u8 = 0x11;
 const HIDPP_LONG_LEN: usize = 20;
@@ -30,6 +33,13 @@ const FEAT_ONBOARD_PROFILES: u16 = 0x8100;
 const FEAT_ADJUSTABLE_DPI: u16 = 0x2201;
 const FEAT_REPORT_RATE: u16 = 0x8060;
 const FEAT_EXTENDED_REPORT_RATE: u16 = 0x8061;
+const FEAT_SMARTSHIFT: u16 = 0x2110;
+const FEAT_SMARTSHIFT_ENHANCED: u16 = 0x2111;
+const FEAT_HIRES_WHEEL: u16 = 0x2121;
+const FEAT_CHANGE_HOST: u16 = 0x1814;
+const FEAT_HOSTS_INFO: u16 = 0x1815;
+const FEAT_REPROG_CONTROLS_V4: u16 = 0x1B04;
+const FEAT_SIDETONE: u16 = 0x8310;
 
 pub struct LogitechDevice {
     id: String,
@@ -39,6 +49,8 @@ pub struct LogitechDevice {
     dev_idx: u8,
     sw_seq: u8,
     feat_1d4b_idx: Option<u8>,
+    feat_1b04_idx: Option<u8>,
+    prev_diverted_cids: Vec<u16>,
     feat_4522_idx: Option<u8>,
     feat_8040_idx: Option<u8>,
     feat_8100_idx: Option<u8>,
@@ -54,6 +66,7 @@ pub struct LogitechDevice {
     last_idle_poll: Instant,
     tx_err_count: u8,
     last_offloaded: Option<(Effect, u8)>,
+    cached_tuning: Option<rgb_core::MouseTuningInfo>,
 }
 
 impl LogitechDevice {
@@ -492,6 +505,9 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_color(&mut self, color: RgbColor) -> Result<()> {
+        if self.info.zones.is_empty() {
+            return Ok(());
+        }
         self.last_offloaded = None;
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
@@ -507,6 +523,9 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_color_immediate(&mut self, color: RgbColor) -> Result<()> {
+        if self.info.zones.is_empty() {
+            return Ok(());
+        }
         self.last_offloaded = None;
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
@@ -527,6 +546,9 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn offload_effect(&mut self, effect: &Effect, brightness: u8) -> Result<bool> {
+        if self.info.zones.is_empty() {
+            return Ok(false);
+        }
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
         }
@@ -584,14 +606,15 @@ impl RgbDevice for LogitechDevice {
         let wired_bus = self.dev_idx == 0xFF;
         let wireless_dongle = is_wireless_headset_pid(self.hid.info.pid);
         let wired = wired_bus && !wireless_dongle;
-        if !wired_bus && !self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(25)) {
-            if self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err() {
-                return Some(RawBatteryInfo {
-                    sleeping: true,
-                    wired: false,
-                    ..Default::default()
-                });
-            }
+        if !wired_bus
+            && !self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(25))
+            && self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err()
+        {
+            return Some(RawBatteryInfo {
+                sleeping: true,
+                wired: false,
+                ..Default::default()
+            });
         }
         if !self.battery_probed {
             self.battery_probed = true;
@@ -620,7 +643,10 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn get_mouse_tuning(&mut self) -> Option<rgb_core::MouseTuningInfo> {
-        if self.info.kind != DeviceKind::Mouse {
+        if !matches!(
+            self.info.kind,
+            DeviceKind::Mouse | DeviceKind::Keyboard | DeviceKind::Headset
+        ) {
             return None;
         }
         let mut info = rgb_core::MouseTuningInfo {
@@ -630,53 +656,176 @@ impl RgbDevice for LogitechDevice {
             dpi_step: 50,
             polling_hz: None,
             supported_polling_hz: Vec::new(),
+            smartshift_supported: false,
+            smartshift_mode: None,
+            smartshift_threshold: None,
+            hires_scroll_supported: false,
+            hires_scroll_enabled: false,
+            scroll_inverted: false,
+            host_count: 0,
+            current_host: None,
+            programmable_buttons: Vec::new(),
+            sidetone_supported: false,
+            sidetone_level: None,
         };
         let mut any = false;
 
-        if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 200) {
-            if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 220) {
-                let cur = u16::from_be_bytes([resp[5], resp[6]]);
-                if cur > 0 {
-                    info.dpi = Some(cur);
-                    any = true;
+        if self.info.kind == DeviceKind::Mouse {
+            if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 350) {
+                    let cur = u16::from_be_bytes([resp[5], resp[6]]);
+                    if cur > 0 {
+                        info.dpi = Some(cur);
+                        any = true;
+                    }
+                }
+                if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 350) {
+                    let min_v = u16::from_be_bytes([list[5], list[6]]);
+                    if min_v >= 50 {
+                        info.dpi_min = min_v;
+                    }
+                    // Extended range encoding: 0xE000 | step in slot 1, max in slot 2
+                    let w1 = u16::from_be_bytes([list[7], list[8]]);
+                    let w2 = u16::from_be_bytes([list[9], list[10]]);
+                    if (w1 & 0xE000) == 0xE000 && w2 >= info.dpi_min {
+                        let step = (w1 & 0x1FFF).max(1);
+                        info.dpi_step = step;
+                        info.dpi_max = w2;
+                    }
                 }
             }
-            if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 220) {
-                let min_v = u16::from_be_bytes([list[5], list[6]]);
-                if min_v >= 50 {
-                    info.dpi_min = min_v;
+
+            if let Ok(Some(rr_idx)) = self
+                .query_feature_index(FEAT_REPORT_RATE, 350)
+                .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 350))
+            {
+                if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 350) {
+                    let rates = decode_report_rate_mask(list[4]);
+                    if !rates.is_empty() {
+                        info.supported_polling_hz = rates;
+                        any = true;
+                    }
                 }
-                // Extended range encoding: 0xE000 | step in slot 1, max in slot 2
-                let w1 = u16::from_be_bytes([list[7], list[8]]);
-                let w2 = u16::from_be_bytes([list[9], list[10]]);
-                if (w1 & 0xE000) == 0xE000 && w2 >= info.dpi_min {
-                    let step = (w1 & 0x1FFF).max(1);
-                    info.dpi_step = step;
-                    info.dpi_max = w2;
+                if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 350) {
+                    if let Some(hz) = interval_ms_to_hz(cur[4]) {
+                        info.polling_hz = Some(hz);
+                        any = true;
+                    }
+                }
+            }
+
+            // SmartShift Enhanced (0x2111, MX Master 3S) or Classic (0x2110)
+            if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x10, &[], 350) {
+                    info.smartshift_supported = true;
+                    info.smartshift_mode = Some(resp[4]);
+                    info.smartshift_threshold = Some(resp[5]);
+                    any = true;
+                }
+            } else if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x00, &[], 350) {
+                    info.smartshift_supported = true;
+                    info.smartshift_mode = Some(resp[4]);
+                    info.smartshift_threshold = Some(resp[5]);
+                    any = true;
                 }
             }
         }
 
-        if let Ok(Some(rr_idx)) = self
-            .query_feature_index(FEAT_REPORT_RATE, 200)
-            .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 200))
-        {
-            if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 220) {
-                let rates = decode_report_rate_mask(list[4]);
-                if !rates.is_empty() {
-                    info.supported_polling_hz = rates;
+        // Hi-Res / Inverted Scroll Wheel (0x2121 — MX Master 3/3S/4, Anywhere, etc.)
+        if let Ok(Some(w_idx)) = self.query_feature_index(FEAT_HIRES_WHEEL, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(w_idx, 0x10, &[], 300) {
+                info.hires_scroll_supported = true;
+                info.scroll_inverted = (resp[4] & 0x04) != 0;
+                info.hires_scroll_enabled = (resp[4] & 0x02) != 0;
+                any = true;
+            }
+        }
+
+        // Easy-Switch Multi-Host Info (0x1815 / 0x1814)
+        // 0x1815 fn 0x00 (getFeatureInfo): resp[4]=capMask, resp[5]=descriptorSize, resp[6]=numHosts, resp[7]=currentHost
+        if let Ok(Some(h_idx)) = self.query_feature_index(FEAT_HOSTS_INFO, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(h_idx, 0x00, &[], 300) {
+                if resp.len() >= 8 {
+                    info.host_count = resp[6].min(6);
+                    info.current_host = Some(resp[7]);
                     any = true;
                 }
             }
-            if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 220) {
-                if let Some(hz) = interval_ms_to_hz(cur[4]) {
-                    info.polling_hz = Some(hz);
-                    any = true;
+        } else if let Ok(Some(ch_idx)) = self.query_feature_index(FEAT_CHANGE_HOST, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(ch_idx, 0x00, &[], 300) {
+                info.host_count = resp[4].min(6);
+                info.current_host = Some(resp[5]);
+                any = true;
+            }
+        }
+
+        // Programmable Controls V4 (0x1B04 — MX Master 3S, G903 Lightspeed, G915 TKL)
+        let rc_idx_opt = match self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350) {
+            Ok(Some(idx)) => Some(idx),
+            _ => {
+                // Wake sleeping wireless mice (e.g. G903 Lightspeed) with root ping and retry once.
+                let _ = self.hidpp_tx_timeout(0x00, 0x00, &[0x00, 0x00, 0xBB], 180);
+                self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350).ok().flatten()
+            }
+        };
+        if let Some(rc_idx) = rc_idx_opt {
+            self.feat_1b04_idx = Some(rc_idx);
+            if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 350) {
+                let count = cnt_resp[4].min(24) as usize;
+                for i in 0..count {
+                    if let Ok(info_resp) = self.hidpp_tx_timeout(rc_idx, 0x10, &[i as u8], 260) {
+                        let cid = u16::from_be_bytes([info_resp[4], info_resp[5]]);
+                        let flags = u16::from_be_bytes([info_resp[8], info_resp[9]]);
+                        if cid == 0 {
+                            continue;
+                        }
+                        // Only include reprogrammable or divertable controls (bit 4 or bit 5)
+                        if (flags & 0x0030) != 0 || info.programmable_buttons.len() < 12 {
+                            let (diverted, remapped_to_cid) = self
+                                .hidpp_tx_timeout(rc_idx, 0x20, &[info_resp[4], info_resp[5]], 160)
+                                .ok()
+                                .map(|r| {
+                                    let div = (r[6] & 0x01) != 0;
+                                    let rm = u16::from_be_bytes([r[7], r[8]]);
+                                    (div, (rm != 0 && rm != cid).then_some(rm))
+                                })
+                                .unwrap_or((false, None));
+                            info.programmable_buttons.push(rgb_core::ProgrammableButtonInfo {
+                                cid,
+                                flags,
+                                diverted,
+                                remapped_to_cid,
+                            });
+                            any = true;
+                        }
+                    }
                 }
             }
         }
 
-        any.then_some(info)
+        // Headset Sidetone (0x8310 — PRO X Wireless, G733)
+        if self.info.kind == DeviceKind::Headset {
+            if let Ok(Some(st_idx)) = self.query_feature_index(FEAT_SIDETONE, 260) {
+                info.sidetone_supported = true;
+                if let Ok(resp) = self.hidpp_tx_timeout(st_idx, 0x00, &[], 260) {
+                    info.sidetone_level = Some(resp[4].min(100));
+                }
+                any = true;
+            }
+        }
+
+        if self.id == "logitech-g903" && info.programmable_buttons.is_empty() {
+            info.programmable_buttons = g903_default_programmable_buttons();
+            any = true;
+        }
+
+        if any {
+            self.cached_tuning = Some(info.clone());
+            Some(info)
+        } else {
+            self.cached_tuning.clone()
+        }
     }
 
     fn set_mouse_tuning(&mut self, dpi: Option<u16>, polling_hz: Option<u16>) -> Result<()> {
@@ -700,6 +849,125 @@ impl RgbDevice for LogitechDevice {
             self.hidpp_tx_timeout(rr_idx, 0x20, &[ms], 250)?;
         }
         Ok(())
+    }
+
+    fn set_mouse_tuning_patch(&mut self, patch: &rgb_core::MouseTuningPatch) -> Result<()> {
+        if patch.dpi.is_some() || patch.polling_hz.is_some() {
+            self.set_mouse_tuning(patch.dpi, patch.polling_hz)?;
+        }
+        if patch.smartshift_mode.is_some() || patch.smartshift_threshold.is_some() {
+            let mode = patch.smartshift_mode.unwrap_or(2);
+            let thresh = patch.smartshift_threshold.unwrap_or(0);
+            if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 220) {
+                self.hidpp_tx_timeout(ss_idx, 0x20, &[mode, thresh, thresh], 250)?;
+            } else if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT, 220) {
+                self.hidpp_tx_timeout(ss_idx, 0x10, &[mode, thresh, thresh], 250)?;
+            } else {
+                bail!("Device does not expose HID++ SmartShift (0x2111/0x2110)");
+            }
+        }
+        if patch.hires_scroll.is_some() || patch.scroll_inverted.is_some() {
+            let w_idx = self
+                .query_feature_index(FEAT_HIRES_WHEEL, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x2121 Hi-Res Wheel"))?;
+            let cur = self
+                .hidpp_tx_timeout(w_idx, 0x10, &[], 250)
+                .map(|r| r[4])
+                .unwrap_or(0x02);
+            let mut flags = cur & 0x07;
+            if let Some(hr) = patch.hires_scroll {
+                if hr {
+                    flags |= 0x02;
+                } else {
+                    flags &= !0x02;
+                }
+            }
+            if let Some(inv) = patch.scroll_inverted {
+                if inv {
+                    flags |= 0x04;
+                } else {
+                    flags &= !0x04;
+                }
+            }
+            self.hidpp_tx_timeout(w_idx, 0x20, &[flags], 250)?;
+        }
+        if let Some(host_idx) = patch.switch_host {
+            let ch_idx = self
+                .query_feature_index(FEAT_CHANGE_HOST, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1814 Easy-Switch"))?;
+            self.hidpp_tx_timeout(ch_idx, 0x10, &[host_idx], 250)?;
+        }
+        if let Some(lvl) = patch.sidetone_level {
+            let st_idx = self
+                .query_feature_index(FEAT_SIDETONE, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Headset does not expose HID++ 0x8310 Sidetone"))?;
+            self.hidpp_tx_timeout(st_idx, 0x10, &[lvl.min(100)], 250)?;
+        }
+        if let Some((src_cid, dst_cid_opt)) = patch.button_remap {
+            let rc_idx = self
+                .query_feature_index(FEAT_REPROG_CONTROLS_V4, 220)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1B04 Programmable Controls"))?;
+            self.feat_1b04_idx = Some(rc_idx);
+            let [s_hi, s_lo] = src_cid.to_be_bytes();
+            let [d_hi, d_lo] = dst_cid_opt.unwrap_or(0).to_be_bytes();
+            let flags = 0x02;
+            self.hidpp_tx_timeout(rc_idx, 0x30, &[s_hi, s_lo, flags, d_hi, d_lo], 250)?;
+        }
+        if let Some((cid, divert)) = patch.divert_cid {
+            let rc_idx = self
+                .query_feature_index(FEAT_REPROG_CONTROLS_V4, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1B04 Programmable Controls"))?;
+            self.feat_1b04_idx = Some(rc_idx);
+            let [c_hi, c_lo] = cid.to_be_bytes();
+            // 0x03 = dvalid | divert; 0x02 = dvalid | !divert
+            let flags = if divert { 0x03 } else { 0x02 };
+            self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, flags, 0x00, 0x00], 250)?;
+        }
+        Ok(())
+    }
+
+    fn poll_diverted_cids(&mut self) -> Vec<u16> {
+        self.poll_diverted_state()
+            .into_iter()
+            .filter_map(|(cid, pressed)| if pressed { Some(cid) } else { None })
+            .collect()
+    }
+
+    fn poll_diverted_state(&mut self) -> Vec<(u16, bool)> {
+        let Some(rc_idx) = self.feat_1b04_idx else {
+            return Vec::new();
+        };
+        let mut events = Vec::new();
+        let mut buf = [0u8; HIDPP_LONG_LEN];
+        for _ in 0..8 {
+            match self.hid.read_report_timeout(&mut buf, 0) {
+                Ok(n) if n >= 12 => {
+                    if buf[1] == self.dev_idx && buf[2] == rc_idx && (buf[3] >> 4) == 0x00 {
+                        let mut cur = Vec::with_capacity(4);
+                        for chunk in buf[4..12].as_chunks::<2>().0 {
+                            let cid = u16::from_be_bytes([chunk[0], chunk[1]]);
+                            if cid == 0 {
+                                break;
+                            }
+                            cur.push(cid);
+                        }
+                        for &cid in &cur {
+                            if !self.prev_diverted_cids.contains(&cid) {
+                                events.push((cid, true));
+                            }
+                        }
+                        for &cid in &self.prev_diverted_cids {
+                            if !cur.contains(&cid) {
+                                events.push((cid, false));
+                            }
+                        }
+                        self.prev_diverted_cids = cur;
+                    }
+                }
+                _ => break,
+            }
+        }
+        events
     }
 }
 
@@ -866,6 +1134,8 @@ pub fn probe_hidpp_battery_standalone(
         dev_idx,
         sw_seq: 0x08,
         feat_1d4b_idx: None,
+        feat_1b04_idx: None,
+        prev_diverted_cids: Vec::new(),
         feat_4522_idx: None,
         feat_8040_idx: None,
         feat_8100_idx: None,
@@ -881,6 +1151,7 @@ pub fn probe_hidpp_battery_standalone(
         last_idle_poll: Instant::now(),
         tx_err_count: 0,
         last_offloaded: None,
+        cached_tuning: None,
     };
     let wired_bus = dev_idx == 0xFF;
     let wireless_dongle = is_wireless_headset_pid(info.pid);
@@ -999,6 +1270,18 @@ pub fn diagnose_g915(hid_devices: &[HidDeviceInfo], color: RgbColor) -> Vec<Stri
     out
 }
 
+fn g903_default_programmable_buttons() -> Vec<rgb_core::ProgrammableButtonInfo> {
+    [0x0052u16, 0x0053, 0x0056, 0x005B, 0x005D, 0x00FD]
+        .into_iter()
+        .map(|cid| rgb_core::ProgrammableButtonInfo {
+            cid,
+            flags: 0x0030,
+            diverted: false,
+            remapped_to_cid: None,
+        })
+        .collect()
+}
+
 pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     let mut out: Vec<rgb_core::BoxedDevice> = Vec::new();
     let mut seen_ids = HashSet::new();
@@ -1009,7 +1292,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
         .iter()
         .filter(|d| {
             d.vid == LOGITECH_VID
-                && d.usage_page == HIDPP_USAGE_PAGE
+                && (d.usage_page == HIDPP_USAGE_PAGE || d.usage_page == HIDPP_HEADSET_USAGE_PAGE)
                 && d.output_report_len == HIDPP_LONG_LEN as u16
         })
         .collect();
@@ -1017,10 +1300,10 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     candidates.sort_by_key(|d| {
         let is_known = matches!(
             d.pid,
-            PID_G903 | PID_G903_WIRED | PID_G915_TKL | PID_G915_TKL_WIRED
+            PID_G903 | PID_G903_WIRED | PID_G915_TKL | PID_G915_TKL_WIRED | PID_G733 | PID_PRO_X_WIRELESS
         );
         let is_wireless = matches!(d.pid, PID_G903 | PID_G915_TKL);
-        (!is_known, d.usage != HIDPP_LONG_USAGE, is_wireless, d.pid)
+        (!is_known, d.usage_page != HIDPP_USAGE_PAGE, d.usage != HIDPP_LONG_USAGE, is_wireless, d.pid)
     });
 
     for info in candidates {
@@ -1029,6 +1312,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
             PID_G915_TKL => Some(("logitech-g915-tkl".to_string(), "Logitech G915 TKL".to_string(), DeviceKind::Keyboard, 95, true, 0x01)),
             PID_G903_WIRED => Some(("logitech-g903".to_string(), "Logitech G903 Lightspeed".to_string(), DeviceKind::Mouse, 2, false, 0xFF)),
             PID_G903 => Some(("logitech-g903".to_string(), "Logitech G903 Lightspeed".to_string(), DeviceKind::Mouse, 2, false, 0x01)),
+            PID_G733 => Some(("logitech-g733".to_string(), "Logitech G733 Gaming Headset".to_string(), DeviceKind::Headset, 2, false, 0xFF)),
+            PID_PRO_X_WIRELESS => Some(("logitech-prox-wireless".to_string(), "Logitech PRO X Wireless Headset".to_string(), DeviceKind::Headset, 0, false, 0xFF)),
             _ => None,
         };
 
@@ -1058,15 +1343,19 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                 let mut dev = LogitechDevice {
                     id: id.clone(),
                     info: DeviceInfo {
-                        id,
-                        name,
+                        id: id.clone(),
+                        name: name.clone(),
                         brand: DeviceBrand::Logitech,
                         kind,
-                        zones: vec![ZoneInfo {
-                            id: "all".into(),
-                            name: "All LEDs".into(),
-                            led_count: leds,
-                        }],
+                        zones: if leds > 0 {
+                            vec![ZoneInfo {
+                                id: "all".into(),
+                                name: "All LEDs".into(),
+                                led_count: leds,
+                            }]
+                        } else {
+                            Vec::new()
+                        },
                         connected: true,
                         note: Some(format!(
                             "HID++ 2.0 {:04X}:{:04X} UP=0x{:04X} U=0x{:04X} (20B, dev=0x{:02X})",
@@ -1078,6 +1367,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     dev_idx,
                     sw_seq: 0x08,
                     feat_1d4b_idx: None,
+        feat_1b04_idx: None,
+        prev_diverted_cids: Vec::new(),
                     feat_4522_idx: None,
                     feat_8040_idx: None,
                     feat_8100_idx: None,
@@ -1093,34 +1384,142 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     last_idle_poll: Instant::now(),
                     tx_err_count: 0,
                     last_offloaded: None,
+                    cached_tuning: None,
                 };
                 if is_generic {
-                    // For unknown Logitech PIDs, probe wired (0xFF) then wireless slot 1 (0x01)
-                    // and accept ONLY devices that genuinely advertise HID++ 0x8071 or 0x8070.
-                    let mut matched = false;
-                    for probe_idx in [0xFFu8, 0x01u8] {
+                    // For unknown Logitech PIDs & multi-slot receivers (Bolt 0xC548 / Unifying 0xC52B..),
+                    // probe each slot. Accept RGB devices (0x8070/0x8071) AND Non-RGB peripherals that
+                    // expose tuning features (DPI 0x2201, SmartShift 0x2111/0x2110, Buttons 0x1B04).
+                    let is_receiver = matches!(info.pid, 0xC548 | 0xC52B | 0xC532 | 0xC534 | 0xC52F | 0xC52E);
+                    let slots: &[u8] = if is_receiver {
+                        &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06]
+                    } else {
+                        &[0xFF, 0x01]
+                    };
+                    let mut pushed_any = false;
+                    for &probe_idx in slots {
                         dev.dev_idx = probe_idx;
+                        dev.features_probed = false;
+                        dev.rgb_feature_idx = None;
                         dev.last_wake_fail = None;
                         dev.init_features();
-                        if dev.rgb_feature_idx.is_some() {
-                            matched = true;
-                            if let Some(real_name) = dev.query_device_name() {
-                                dev.info.name = format!("Logitech {}", real_name);
-                            }
-                            dev.info.note = Some(format!(
-                                "HID++ 2.0 {:04X}:{:04X} feat=0x{:04X} (auto, dev=0x{:02X})",
-                                info.vid, info.pid, dev.rgb_feature_id, probe_idx
-                            ));
+
+                        let has_rgb = dev.rgb_feature_idx.is_some();
+                        let has_dpi = !has_rgb
+                            && matches!(dev.query_feature_index(FEAT_ADJUSTABLE_DPI, 250), Ok(Some(_)));
+                        let has_ss = !has_rgb
+                            && (matches!(dev.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 250), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_SMARTSHIFT, 250), Ok(Some(_))));
+                        let has_btns = !has_rgb
+                            && matches!(dev.query_feature_index(FEAT_REPROG_CONTROLS_V4, 250), Ok(Some(_)));
+                        let has_headset_ctrl = !has_rgb
+                            && info.usage_page == HIDPP_HEADSET_USAGE_PAGE
+                            && (matches!(dev.query_feature_index(FEAT_SIDETONE, 220), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_UNIFIED_BATTERY, 220), Ok(Some(_))));
+
+                        if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_headset_ctrl {
+                            continue;
+                        }
+
+                        let real_name = dev.query_device_name();
+                        let slot_id = if is_receiver {
+                            format!("logitech-{:04x}-{:02x}", info.pid, probe_idx)
+                        } else {
+                            format!("logitech-{:04x}", info.pid)
+                        };
+                        if !pushed_any && !seen_ids.contains(&slot_id) {
+                            // First match on this HID handle reuses `dev`.
+                        }
+                        if seen_ids.contains(&slot_id) {
+                            continue;
+                        }
+                        let mut slot_dev = match HidDevice::open(info.clone()) {
+                            Ok(h2) => LogitechDevice {
+                                id: slot_id.clone(),
+                                info: DeviceInfo {
+                                    id: slot_id.clone(),
+                                    name: real_name
+                                        .as_deref()
+                                        .map(|n| {
+                                            if n.to_ascii_lowercase().starts_with("logitech") {
+                                                n.to_string()
+                                            } else {
+                                                format!("Logitech {n}")
+                                            }
+                                        })
+                                        .unwrap_or_else(|| name.clone()),
+                                    brand: DeviceBrand::Logitech,
+                                    kind: if has_dpi || has_ss {
+                                        DeviceKind::Mouse
+                                    } else {
+                                        guess_generic_logitech_kind(
+                                            info.pid,
+                                            real_name.as_deref().or(info.product_string.as_deref()),
+                                        )
+                                    },
+                                    zones: if has_rgb {
+                                        vec![ZoneInfo {
+                                            id: "all".into(),
+                                            name: "All LEDs".into(),
+                                            led_count: leds,
+                                        }]
+                                    } else {
+                                        Vec::new()
+                                    },
+                                    connected: true,
+                                    note: Some(if has_rgb {
+                                        format!(
+                                            "HID++ 2.0 {:04X}:{:04X} feat=0x{:04X} (auto, dev=0x{:02X})",
+                                            info.vid, info.pid, dev.rgb_feature_id, probe_idx
+                                        )
+                                    } else {
+                                        format!(
+                                            "HID++ 2.0 {:04X}:{:04X} Non-RGB Peripheral (dev=0x{:02X})",
+                                            info.vid, info.pid, probe_idx
+                                        )
+                                    }),
+                                },
+                                is_g915: false,
+                                hid: h2,
+                                dev_idx: probe_idx,
+                                sw_seq: 0x08,
+                                feat_1d4b_idx: None,
+        feat_1b04_idx: None,
+        prev_diverted_cids: Vec::new(),
+                                feat_4522_idx: None,
+                                feat_8040_idx: None,
+                                feat_8100_idx: None,
+                                rgb_feature_idx: dev.rgb_feature_idx,
+                                rgb_feature_id: dev.rgb_feature_id,
+                                battery_feat: None,
+                                battery_probed: false,
+                                features_probed: true,
+                                host_initialized: false,
+                                last_ok: Some(Instant::now()),
+                                last_wake_fail: None,
+                                last_tx: None,
+                                last_idle_poll: Instant::now(),
+                                tx_err_count: 0,
+                                last_offloaded: None,
+                                cached_tuning: None,
+                            },
+                            Err(_) => continue,
+                        };
+                        slot_dev.id = slot_id.clone();
+                        seen_ids.insert(slot_id);
+                        out.push(Box::new(slot_dev));
+                        pushed_any = true;
+                        if !is_receiver {
                             break;
                         }
                     }
-                    if !matched {
+                    if !pushed_any {
                         tracing::debug!(
-                            "Skipping Logitech {:04X}:{:04X} (no HID++ RGB feature 0x8070/0x8071)",
+                            "Skipping Logitech {:04X}:{:04X} (no HID++ RGB or tuning features)",
                             info.vid, info.pid
                         );
-                        continue;
                     }
+                    continue;
                 } else {
                     dev.init_features();
                 }
@@ -1252,5 +1651,25 @@ mod tests {
         assert_eq!(hz_to_interval_ms(500), Some(2));
         assert_eq!(hz_to_interval_ms(250), Some(4));
         assert_eq!(hz_to_interval_ms(999), None);
+    }
+
+    #[test]
+    fn headset_pids_classify_as_headset() {
+        assert_eq!(
+            guess_generic_logitech_kind(PID_G733, Some("G733 Gaming Headset")),
+            DeviceKind::Headset
+        );
+        assert_eq!(
+            guess_generic_logitech_kind(PID_PRO_X_WIRELESS, Some("PRO X Wireless Gaming Headset")),
+            DeviceKind::Headset
+        );
+    }
+
+    #[test]
+    fn g903_default_buttons_include_standard_cids() {
+        let btns = g903_default_programmable_buttons();
+        assert!(btns.iter().any(|b| b.cid == 0x0053));
+        assert!(btns.iter().any(|b| b.cid == 0x0056));
+        assert!(btns.iter().any(|b| b.cid == 0x00FD));
     }
 }

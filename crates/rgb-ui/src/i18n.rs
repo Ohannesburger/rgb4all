@@ -54,31 +54,31 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "subtitle") => "Unified Multi-Vendor Rust RGB Controller",
         (Lang::Tr, "subtitle") => "Çok Markalı Yerel Rust RGB Kontrolcüsü",
 
-        (Lang::En, "perf_pill") => "Daemon ~6 MB · UI ~60 MB",
+        (Lang::En, "perf_pill") => "Service ~6 MB · UI ~60 MB",
         (Lang::Tr, "perf_pill") => "Servis ~6 MB · UI ~60 MB",
 
         (Lang::En, "perf_tooltip") => {
-            "Background rgb4all daemon uses ~5-7 MB RAM (0% idle CPU). Native OpenGL desktop UI uses ~55-60 MB additional RAM only while open (0 MB when closed)."
+            "Background rgb4all service uses ~5-7 MB RAM (0% idle CPU). Native OpenGL desktop UI uses ~55-60 MB additional RAM only while open (0 MB when closed)."
         }
         (Lang::Tr, "perf_tooltip") => {
             "Arka plan rgb4all servisi ~5-7 MB RAM (%0 boşta CPU) harcar. Native OpenGL masaüstü arayüzü yalnızca açıkken ~55-60 MB ek RAM kullanır; pencere kapatıldığında 0 MB olur."
         }
 
-        (Lang::En, "daemon_online") => "Daemon Live",
-        (Lang::Tr, "daemon_online") => "Daemon Aktif",
+        (Lang::En, "daemon_online") => "Service Active",
+        (Lang::Tr, "daemon_online") => "Servis Aktif",
 
-        (Lang::En, "daemon_offline") => "Daemon Offline",
-        (Lang::Tr, "daemon_offline") => "Daemon Kapalı",
+        (Lang::En, "daemon_offline") => "Service Offline",
+        (Lang::Tr, "daemon_offline") => "Servis Kapalı",
 
         (Lang::En, "daemon_offline_hint") => {
-            "Background rgb4all daemon (:7878) is not reachable. Start it locally or check the URL/token."
+            "Background rgb4all service (:7878) is not reachable. Start it locally or check the URL/token."
         }
         (Lang::Tr, "daemon_offline_hint") => {
             "Arka plandaki rgb4all servisine (:7878) ulaşılamıyor. Yerelden başlatın veya adres/token bilgisini kontrol edin."
         }
 
-        (Lang::En, "btn_start_daemon") => "Start Daemon",
-        (Lang::Tr, "btn_start_daemon") => "Daemon Başlat",
+        (Lang::En, "btn_start_daemon") => "Start Service",
+        (Lang::Tr, "btn_start_daemon") => "Servisi Başlat",
 
         (Lang::En, "chk_auto_start_daemon") => "Run rgb4all background service when opening UI",
         (Lang::Tr, "chk_auto_start_daemon") => "Arayüz açıldığında rgb4all arka plan servisini çalıştır",
@@ -487,6 +487,28 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Varsayılan olarak Windows UI açılır. Daha düşük RAM kullanımı isterseniz Web UI seçebilirsiniz (~5 MB toplam arka plan kullanımı)."
         }
 
+        (Lang::En, "settings_lbl_tray_icon") => "System Tray Icon:",
+        (Lang::Tr, "settings_lbl_tray_icon") => "Sistem Tepsisi İkonu:",
+
+        (Lang::En, "tray_style_white") => "Mono White",
+        (Lang::Tr, "tray_style_white") => "Beyaz (Mono)",
+
+        (Lang::En, "tray_style_cyan") => "Mono Cyan",
+        (Lang::Tr, "tray_style_cyan") => "Camgöbeği (Mono)",
+
+        (Lang::En, "tray_style_color") => "Color Mascot",
+        (Lang::Tr, "tray_style_color") => "Renkli Maskot",
+
+        (Lang::En, "hdr_non_rgb_devices") => "PERIPHERALS & NON-RGB DEVICES",
+        (Lang::Tr, "hdr_non_rgb_devices") => "ÇEVRE BİRİMLERİ & NON-RGB CİHAZLAR",
+
+        (Lang::En, "trademark_disclaimer") => {
+            "All product names, logos, and brands mentioned in rgb4all are the property of their respective owners and are used solely for hardware identification and compatibility purposes. rgb4all is an independent open-source project and is not affiliated with, endorsed by, or sponsored by any of the mentioned manufacturers."
+        }
+        (Lang::Tr, "trademark_disclaimer") => {
+            "rgb4all içinde adı geçen tüm ürün adları, logolar ve ticari markalar ilgili sahiplerinin mülkiyetindedir ve yalnızca donanım tanımlama ve uyumluluk amacıyla kullanılmaktadır. rgb4all bağımsız bir açık kaynak projesidir; adı geçen üreticilerle herhangi bir bağlantısı, onayı veya sponsorluğu yoktur."
+        }
+
         (Lang::En, "settings_lbl_net") => "Network & Auth:",
         (Lang::Tr, "settings_lbl_net") => "Ağ & Kimlik Doğrulama:",
 
@@ -587,7 +609,7 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
     }
 }
 
-pub fn localize_profile_name<'a>(lang: Lang, name: &'a str) -> &'a str {
+pub fn localize_profile_name(lang: Lang, name: &str) -> &str {
     match (lang, name) {
         (Lang::Tr, "Work") => "Çalışma (Work)",
         (Lang::Tr, "Gaming") => "Oyun (Gaming)",

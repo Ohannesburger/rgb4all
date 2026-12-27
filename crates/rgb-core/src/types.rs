@@ -169,6 +169,8 @@ pub enum DeviceBrand {
     Razer,
     SteelSeries,
     Sony,
+    QmkVia,
+    Microsoft,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -212,6 +214,55 @@ pub struct RawBatteryInfo {
     pub sleeping: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MacroStep {
+    pub vk: u16,
+    pub down: bool,
+    #[serde(default)]
+    pub delay_ms: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ButtonAction {
+    #[default]
+    Default,
+    HardwareRemap {
+        target_cid: u16,
+    },
+    Preset {
+        id: String,
+    },
+    Shortcut {
+        #[serde(default)]
+        ctrl: bool,
+        #[serde(default)]
+        alt: bool,
+        #[serde(default)]
+        shift: bool,
+        #[serde(default)]
+        win: bool,
+        vk: u16,
+    },
+    GShiftHold,
+    Macro {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        steps: Vec<MacroStep>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct ProgrammableButtonInfo {
+    pub cid: u16,
+    pub flags: u16,
+    #[serde(default)]
+    pub diverted: bool,
+    #[serde(default)]
+    pub remapped_to_cid: Option<u16>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct MouseTuningInfo {
     pub dpi: Option<u16>,
@@ -221,6 +272,57 @@ pub struct MouseTuningInfo {
     pub polling_hz: Option<u16>,
     #[serde(default)]
     pub supported_polling_hz: Vec<u16>,
+    /// Logitech HID++ `0x2111`/`0x2110` SmartShift ratchet/free-spin state.
+    #[serde(default)]
+    pub smartshift_supported: bool,
+    #[serde(default)]
+    pub smartshift_mode: Option<u8>,
+    #[serde(default)]
+    pub smartshift_threshold: Option<u8>,
+    /// Logitech HID++ `0x2121` Hi-Res / Inverted scroll wheel support.
+    #[serde(default)]
+    pub hires_scroll_supported: bool,
+    #[serde(default)]
+    pub hires_scroll_enabled: bool,
+    #[serde(default)]
+    pub scroll_inverted: bool,
+    /// Logitech HID++ `0x1814`/`0x1815` Easy-Switch multi-host support.
+    #[serde(default)]
+    pub host_count: u8,
+    #[serde(default)]
+    pub current_host: Option<u8>,
+    /// Logitech HID++ `0x1B04` programmable buttons/controls (`MX Master 3S`, `G903`, `G915`).
+    #[serde(default)]
+    pub programmable_buttons: Vec<ProgrammableButtonInfo>,
+    /// Logitech HID++ `0x8310` headset sidetone support & current level (0..=100).
+    #[serde(default)]
+    pub sidetone_supported: bool,
+    #[serde(default)]
+    pub sidetone_level: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct MouseTuningPatch {
+    #[serde(default)]
+    pub dpi: Option<u16>,
+    #[serde(default)]
+    pub polling_hz: Option<u16>,
+    #[serde(default)]
+    pub smartshift_mode: Option<u8>,
+    #[serde(default)]
+    pub smartshift_threshold: Option<u8>,
+    #[serde(default)]
+    pub hires_scroll: Option<bool>,
+    #[serde(default)]
+    pub scroll_inverted: Option<bool>,
+    #[serde(default)]
+    pub switch_host: Option<u8>,
+    #[serde(default)]
+    pub button_remap: Option<(u16, Option<u16>)>,
+    #[serde(default)]
+    pub sidetone_level: Option<u8>,
+    #[serde(default)]
+    pub divert_cid: Option<(u16, bool)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -272,8 +374,24 @@ pub struct AutomationConfig {
     pub global_hotkeys_enabled: bool,
     #[serde(default)]
     pub lock_screen_blackout_enabled: bool,
+    #[serde(default)]
+    pub fullscreen_polling_boost: bool,
+    #[serde(default = "default_desktop_polling_hz")]
+    pub desktop_polling_hz: u16,
+    #[serde(default = "default_fullscreen_polling_hz")]
+    pub fullscreen_polling_hz: u16,
+    #[serde(default = "default_true")]
+    pub openrgb_sdk_enabled: bool,
     #[serde(default = "default_process_rules")]
     pub process_rules: Vec<ProcessRule>,
+}
+
+fn default_desktop_polling_hz() -> u16 {
+    250
+}
+
+fn default_fullscreen_polling_hz() -> u16 {
+    1000
 }
 
 fn default_process_rules() -> Vec<ProcessRule> {
@@ -303,6 +421,10 @@ impl Default for AutomationConfig {
             process_auto_switch_enabled: false,
             global_hotkeys_enabled: false,
             lock_screen_blackout_enabled: false,
+            fullscreen_polling_boost: false,
+            desktop_polling_hz: default_desktop_polling_hz(),
+            fullscreen_polling_hz: default_fullscreen_polling_hz(),
+            openrgb_sdk_enabled: true,
             process_rules: default_process_rules(),
         }
     }
@@ -314,6 +436,15 @@ pub enum UiMode {
     #[default]
     Windows,
     Web,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TrayIconStyle {
+    #[default]
+    MonoWhite,
+    MonoCyan,
+    ColorMascot,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -328,12 +459,78 @@ pub struct PersistedState {
     pub global_hotkeys_enabled: bool,
     #[serde(default)]
     pub lock_screen_blackout_enabled: bool,
+    #[serde(default)]
+    pub fullscreen_polling_boost: bool,
+    #[serde(default = "default_desktop_polling_hz")]
+    pub desktop_polling_hz: u16,
+    #[serde(default = "default_fullscreen_polling_hz")]
+    pub fullscreen_polling_hz: u16,
+    #[serde(default = "default_true")]
+    pub openrgb_sdk_enabled: bool,
     #[serde(default = "default_true")]
     pub hardware_offload: bool,
     #[serde(default)]
     pub language: Option<String>,
     #[serde(default)]
     pub preferred_ui: UiMode,
+    #[serde(default)]
+    pub tray_icon_style: TrayIconStyle,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuTelemetry {
+    pub name: Option<String>,
+    pub load_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+    pub power_w: Option<f32>,
+    pub clock_mhz: Option<f32>,
+    pub core_voltage_v: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RamTelemetry {
+    pub used_gb: Option<f32>,
+    pub total_gb: Option<f32>,
+    pub used_pct: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuTelemetry {
+    pub name: Option<String>,
+    pub util_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+    pub power_w: Option<f32>,
+    pub power_limit_w: Option<f32>,
+    pub clock_mhz: Option<f32>,
+    pub mem_clock_mhz: Option<f32>,
+    pub vram_used_gb: Option<f32>,
+    pub vram_total_gb: Option<f32>,
+    pub fan_pct: Option<f32>,
+    pub fan_rpm: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FanTelemetryItem {
+    pub id: String,
+    pub name: String,
+    pub rpm: Option<u32>,
+    pub pct: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcTelemetrySnapshot {
+    pub cpu: CpuTelemetry,
+    pub ram: RamTelemetry,
+    pub gpu: GpuTelemetry,
+    pub liquid_temp_c: Option<f32>,
+    pub pc_power_w: Option<f32>,
+    pub uptime_sec: Option<u64>,
+    pub fans: Vec<FanTelemetryItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -365,8 +562,12 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
+    pub fn lan_refused_without_token(&self) -> bool {
+        self.lan_enabled && self.active_token().is_none()
+    }
+
     pub fn effective_bind(&self) -> String {
-        if self.lan_enabled {
+        if self.lan_enabled && self.active_token().is_some() {
             return self.bind.clone();
         }
         if let Some(port) = self.bind.strip_prefix("0.0.0.0:") {
@@ -906,8 +1107,13 @@ mod tests {
     fn server_effective_bind_respects_lan_flag() {
         let mut s = ServerConfig::default();
         assert!(!s.lan_enabled);
+        assert!(!s.lan_refused_without_token());
         assert_eq!(s.effective_bind(), "127.0.0.1:7878");
         s.lan_enabled = true;
+        assert!(s.lan_refused_without_token());
+        assert_eq!(s.effective_bind(), "127.0.0.1:7878");
+        s.api_token = Some("secret-token".to_string());
+        assert!(!s.lan_refused_without_token());
         assert_eq!(s.effective_bind(), "0.0.0.0:7878");
     }
 }

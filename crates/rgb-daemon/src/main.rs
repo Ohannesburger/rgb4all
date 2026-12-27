@@ -1,7 +1,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod actions;
 mod automation;
+mod openrgb_sdk;
 mod plugins;
+mod qmk_via;
 mod server;
 mod setup;
 mod tray;
@@ -222,6 +225,7 @@ fn discover_all(cfg: &AppConfig) -> Vec<BoxedDevice> {
     if cfg.drivers.steelseries.enabled {
         all.extend(driver_steelseries::discover(&hid_devices));
     }
+    all.extend(qmk_via::discover(&hid_devices));
     all
 }
 
@@ -369,6 +373,7 @@ fn cmd_diag(export: bool, cfg: &AppConfig) -> Result<()> {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
 
@@ -392,7 +397,13 @@ fn cmd_serve(
     show_updated_ver: Option<String>,
 ) -> Result<()> {
     let bind_addr = cfg.server.effective_bind();
-    let lan_enabled = cfg.server.lan_enabled;
+    if cfg.server.lan_refused_without_token() {
+        tracing::warn!(
+            "lan_enabled=true ignored because api_token is empty; falling back to loopback {}",
+            bind_addr
+        );
+    }
+    let lan_enabled = cfg.server.lan_enabled && cfg.server.active_token().is_some();
     let api_token = cfg.server.active_token();
     if !acquire_single_daemon_instance() {
         return Ok(());
@@ -472,6 +483,7 @@ fn cmd_serve(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_async_server(
     engine: Arc<RgbEngine>,
     config_path: PathBuf,
@@ -493,6 +505,10 @@ async fn run_async_server(
         tel_engine.run_telemetry_loop().await;
     });
     plugins.start_installed_workers();
+    let actions = actions::ButtonActionManager::load_default();
+    actions.start_worker(Arc::clone(&engine));
+    let openrgb_sdk = openrgb_sdk::OpenRgbSdkManager::new();
+    openrgb_sdk.sync(&engine);
 
     let app = server::build_router(server::AppState {
         engine,
@@ -500,6 +516,8 @@ async fn run_async_server(
         discover_fn,
         automation,
         plugins,
+        actions,
+        openrgb_sdk,
         lan_enabled,
         api_token,
         no_tray,

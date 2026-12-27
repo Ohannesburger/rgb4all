@@ -1,4 +1,4 @@
-use crate::types::{DeviceInfo, Effect, MouseTuningInfo, RawBatteryInfo, RgbColor};
+use crate::types::{DeviceInfo, Effect, MouseTuningInfo, MouseTuningPatch, RawBatteryInfo, RgbColor};
 use anyhow::Result;
 
 pub trait RgbDevice: Send + Sync {
@@ -39,13 +39,28 @@ pub trait RgbDevice: Send + Sync {
     fn poll_battery(&mut self) -> Option<RawBatteryInfo> {
         None
     }
-    /// Read adjustable mouse DPI and polling rate (HID++ 2.0 `0x2201` / `0x8060`).
+    /// Read adjustable mouse/keyboard tuning (HID++ 2.0 `0x2201`, `0x8060`, `0x2111`/`0x2110`, `0x1B04`).
     fn get_mouse_tuning(&mut self) -> Option<MouseTuningInfo> {
         None
     }
-    /// Write adjustable mouse DPI and/or polling rate (HID++ 2.0 `0x2201` / `0x8060`).
+    /// Write adjustable mouse/keyboard tuning (HID++ 2.0 `0x2201`, `0x8060`, `0x2111`/`0x2110`, `0x1B04`).
     fn set_mouse_tuning(&mut self, _dpi: Option<u16>, _polling_hz: Option<u16>) -> Result<()> {
         Ok(())
+    }
+    /// Write extended peripheral tuning patch (DPI, polling Hz, SmartShift, scroll, host, button remap/divert).
+    fn set_mouse_tuning_patch(&mut self, patch: &MouseTuningPatch) -> Result<()> {
+        self.set_mouse_tuning(patch.dpi, patch.polling_hz)
+    }
+    /// Non-blocking poll for diverted button press CIDs (`0x1B04` notification).
+    fn poll_diverted_cids(&mut self) -> Vec<u16> {
+        Vec::new()
+    }
+    /// Non-blocking poll for diverted button press/release edge events (`(cid, pressed)`).
+    fn poll_diverted_state(&mut self) -> Vec<(u16, bool)> {
+        self.poll_diverted_cids()
+            .into_iter()
+            .map(|c| (c, true))
+            .collect()
     }
 }
 

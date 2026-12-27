@@ -120,10 +120,54 @@ impl Default for HaPluginConfig {
     }
 }
 
+/// Allow both `http://` and `https://` for local Home Assistant instances; reject other schemes
+/// and cloud metadata endpoints (`169.254.169.254`, `metadata.google.internal`).
+pub fn is_valid_http_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let Some(rest) = lower
+        .strip_prefix("http://")
+        .or_else(|| lower.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    if rest.is_empty() || rest.starts_with('/') || rest.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let host = if host_port.starts_with('[') {
+        host_port
+            .trim_start_matches('[')
+            .split(']')
+            .next()
+            .unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    !host.is_empty() && host != "169.254.169.254" && host != "metadata.google.internal"
+}
+
 impl HaPluginConfig {
     pub fn load_or_default(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
-            Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
+            Ok(raw) => {
+                let cleaned = raw.trim_start_matches('\u{feff}');
+                let mut cfg: Self = serde_json::from_str(cleaned).unwrap_or_default();
+                let had_plain_token = !cfg.ha_token.is_empty()
+                    && !cfg.ha_token.starts_with(rgb_core::win_os::DPAPI_PREFIX);
+                let had_plain_pass = !cfg.mqtt_pass.is_empty()
+                    && !cfg.mqtt_pass.starts_with(rgb_core::win_os::DPAPI_PREFIX);
+                cfg.ha_token = rgb_core::win_os::dpapi_unprotect_str(&cfg.ha_token);
+                cfg.mqtt_pass = rgb_core::win_os::dpapi_unprotect_str(&cfg.mqtt_pass);
+                if cfg!(windows) && (had_plain_token || had_plain_pass) {
+                    let _ = cfg.save(path);
+                }
+                cfg
+            }
             Err(_) => Self::default(),
         }
     }
@@ -134,7 +178,10 @@ impl HaPluginConfig {
                 std::fs::create_dir_all(parent)?;
             }
         }
-        let raw = serde_json::to_string_pretty(self)?;
+        let mut on_disk = self.clone();
+        on_disk.ha_token = rgb_core::win_os::dpapi_protect_str(&on_disk.ha_token);
+        on_disk.mqtt_pass = rgb_core::win_os::dpapi_protect_str(&on_disk.mqtt_pass);
+        let raw = serde_json::to_string_pretty(&on_disk)?;
         std::fs::write(path, raw)?;
         Ok(())
     }
@@ -195,7 +242,10 @@ impl HaPluginConfigPatch {
             cfg.enabled = v;
         }
         if let Some(v) = self.ha_url {
-            cfg.ha_url = v.trim().trim_end_matches('/').to_string();
+            let trimmed = v.trim().trim_end_matches('/');
+            if is_valid_http_url(trimmed) {
+                cfg.ha_url = trimmed.to_string();
+            }
         }
         if let Some(v) = self.ha_token {
             let t = v.trim();
@@ -331,6 +381,20 @@ mod tests {
         assert!(snap.has_mqtt_pass);
         assert!(snap.config.ha_token.is_empty());
         assert!(snap.config.mqtt_pass.is_empty());
+    }
+
+    #[test]
+    fn http_url_validation_allows_local_http_and_https() {
+        assert!(is_valid_http_url("http://192.168.31.17:8123"));
+        assert!(is_valid_http_url("https://home.example.com:8123"));
+        assert!(is_valid_http_url("http://homeassistant.local:8123"));
+        assert!(!is_valid_http_url("ftp://192.168.1.1"));
+        assert!(!is_valid_http_url("javascript:alert(1)"));
+        assert!(!is_valid_http_url("file:///etc/passwd"));
+        assert!(!is_valid_http_url("http://"));
+        assert!(!is_valid_http_url(""));
+        assert!(!is_valid_http_url("http://169.254.169.254/latest/meta-data"));
+        assert!(!is_valid_http_url("http://metadata.google.internal/computeMetadata/v1/"));
     }
 
     #[test]

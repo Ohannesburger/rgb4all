@@ -221,8 +221,10 @@ mod win_impl {
 
             if let Some(f) = self.get_thermal {
                 for ver_shift in [2u32, 1u32] {
-                    let mut ts = NvThermalSettings::default();
-                    ts.version = (std::mem::size_of::<NvThermalSettings>() as u32) | (ver_shift << 16);
+                    let mut ts = NvThermalSettings {
+                        version: (std::mem::size_of::<NvThermalSettings>() as u32) | (ver_shift << 16),
+                        ..Default::default()
+                    };
                     let rc = unsafe { f(self.gpu_handle, 0, &mut ts) };
                     if rc == 0 && ts.count > 0 {
                         let c = ts.sensor[0].current_temp;
@@ -248,8 +250,7 @@ mod win_impl {
                         self.cooler_ids = (0..n).map(|i| st.items[i].cooler_id).collect();
                         self.controlled_mask = vec![false; n];
                     }
-                    for i in 0..n {
-                        let item = &st.items[i];
+                    for (i, item) in st.items.iter().enumerate().take(n) {
                         fans.push(FanSensorSnap {
                             id: format!("NVApiWrapper/gpu0/fan/{i}"),
                             name: format!("{} Fan {}", self.gpu_name, i + 1),
@@ -277,8 +278,10 @@ mod win_impl {
             } else {
                 (1u32, clamped.max(30))
             };
-            let mut ctrl = NvFanCoolerControl::default();
-            ctrl.count = 1;
+            let mut ctrl = NvFanCoolerControl {
+                count: 1,
+                ..Default::default()
+            };
             ctrl.items[0] = NvFanCoolerControlItem {
                 cooler_id,
                 level,
@@ -302,8 +305,10 @@ mod win_impl {
             let Some(&cooler_id) = self.cooler_ids.get(cooler_idx) else {
                 return Ok(());
             };
-            let mut ctrl = NvFanCoolerControl::default();
-            ctrl.count = 1;
+            let mut ctrl = NvFanCoolerControl {
+                count: 1,
+                ..Default::default()
+            };
             ctrl.items[0] = NvFanCoolerControlItem {
                 cooler_id,
                 level: 0,

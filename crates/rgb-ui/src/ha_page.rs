@@ -67,6 +67,21 @@ impl RgbUiApp {
             return;
         };
 
+        let should_poll = self.daemon_online
+            && snap.config.installed
+            && !snap.config.ha_token.trim().is_empty()
+            && self
+                .last_ha_poll
+                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(4));
+        if should_poll {
+            self.last_ha_poll = Some(std::time::Instant::now());
+            if snap.entities.is_empty() {
+                self.worker.send(ApiCommand::RefreshHa);
+            } else {
+                self.worker.send(ApiCommand::FetchHa);
+            }
+        }
+
         // 1. Connection & MQTT Bridge Card
         glass_frame().show(ui, |ui| {
             let w = ui.available_width();
@@ -239,7 +254,32 @@ impl RgbUiApp {
                     self.ha_token_input.clear();
                     self.ha_mqtt_pass_input.clear();
                 }
+                if styled_icon_button(
+                    ui,
+                    None,
+                    if is_tr {
+                        "HA Ayarlarını Dışa Aktar"
+                    } else {
+                        "Export HA Config"
+                    },
+                    BtnStyle::Ghost,
+                    self.daemon_online,
+                )
+                .clicked()
+                {
+                    self.worker.send(ApiCommand::ExportHaConfigFile);
+                }
             });
+            if let Some((ok, ref msg)) = self.ha_export_status {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(msg).size(11.0).color(if ok {
+                        EMERALD_SOFT
+                    } else {
+                        crate::theme::DANGER
+                    }),
+                );
+            }
         });
 
         // 2. Curated HA Entities Panel (Favorites / RGB Lights / Switches & Fans / Scenes / Browse All)
@@ -562,15 +602,15 @@ impl RgbUiApp {
                                                         lists_dirty = true;
                                                     }
                                                 }
-                                                if matches!(self.ha_entity_filter, 1 | 2) {
-                                                    if ui.small_button("×").on_hover_text("Remove from this tab").clicked() {
-                                                        if self.ha_entity_filter == 1 {
-                                                            next_rgb.retain(|x| x != &ent.entity_id);
-                                                        } else {
-                                                            next_sw.retain(|x| x != &ent.entity_id);
-                                                        }
-                                                        lists_dirty = true;
+                                                if matches!(self.ha_entity_filter, 1 | 2)
+                                                    && ui.small_button("×").on_hover_text("Remove from this tab").clicked()
+                                                {
+                                                    if self.ha_entity_filter == 1 {
+                                                        next_rgb.retain(|x| x != &ent.entity_id);
+                                                    } else {
+                                                        next_sw.retain(|x| x != &ent.entity_id);
                                                     }
+                                                    lists_dirty = true;
                                                 }
                                             });
                                         });

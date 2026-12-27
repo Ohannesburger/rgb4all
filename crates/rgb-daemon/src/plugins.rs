@@ -206,14 +206,13 @@ impl PluginManager {
             for eid in &prev_synced {
                 let removed = !cfg.synced_entity_ids.iter().any(|x| x == eid);
                 let sync_turned_off = prev_sync_enabled && !cfg.sync_lights_enabled;
-                if removed || sync_turned_off {
-                    if snap
+                if (removed || sync_turned_off)
+                    && snap
                         .entities
                         .iter()
                         .any(|e| e.entity_id == *eid && e.has_manual_effect)
-                    {
-                        to_restore.push(eid.clone());
-                    }
+                {
+                    to_restore.push(eid.clone());
                 }
             }
             (cfg.installed && cfg.enabled, to_restore, cfg.clone())
@@ -288,9 +287,7 @@ impl PluginManager {
             .timeout(Duration::from_secs(4))
             .build()
             .unwrap_or_default();
-        let service = if domain == "scene" {
-            "turn_on"
-        } else if turn_on {
+        let service = if domain == "scene" || turn_on {
             "turn_on"
         } else {
             "turn_off"
@@ -306,7 +303,27 @@ impl PluginManager {
             }
         }
         call_ha_service(&client, &cfg.ha_url, &cfg.ha_token, domain, service, payload).await?;
-        Ok(self.refresh_ha_entities().await)
+        let next_state = if domain == "scene" || turn_on {
+            "on"
+        } else {
+            "off"
+        };
+        {
+            let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(ent) = snap.entities.iter_mut().find(|e| e.entity_id == entity_id) {
+                ent.state = next_state.to_string();
+                if domain == "light" && turn_on {
+                    if let Some(rgb) = rgb_color {
+                        ent.rgb_color = Some(rgb);
+                    }
+                    if let Some(bri) = brightness {
+                        ent.brightness = Some(((bri.min(100) as f32 / 100.0) * 255.0).round() as u8);
+                    }
+                }
+            }
+            snap.last_sync_epoch_sec = Some(now_epoch_sec());
+            Ok(snap.redacted())
+        }
     }
 
     fn stop_ha_workers(&self) {
@@ -331,9 +348,13 @@ impl PluginManager {
     fn spawn_ha_workers(self: &Arc<Self>) {
         self.stop_ha_workers();
 
-        // 1. Event watcher: push RGB color/power & profile rules to Home Assistant REST API
+        // 1. Event watcher + initial startup refresh + 15s background state sync
         let mgr_evt = Arc::clone(self);
         let h_evt = tokio::spawn(async move {
+            let init_cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+            if init_cfg.installed && !init_cfg.ha_token.trim().is_empty() {
+                let _ = mgr_evt.refresh_ha_entities().await;
+            }
             let mut rx = mgr_evt.engine.subscribe();
             let client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(3))
@@ -341,40 +362,53 @@ impl PluginManager {
                 .unwrap_or_default();
             let mut last_profile: Option<String> = mgr_evt.engine.active_profile();
             let mut last_push = std::time::Instant::now() - Duration::from_secs(5);
+            let mut refresh_tick = tokio::time::interval(Duration::from_secs(15));
+            refresh_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            refresh_tick.tick().await;
             loop {
-                if rx.recv().await.is_err() {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                    continue;
-                }
-                if last_push.elapsed() < Duration::from_millis(300) {
-                    continue;
-                }
-                last_push = std::time::Instant::now();
-                let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
-                if !cfg.installed || !cfg.enabled || cfg.ha_token.is_empty() {
-                    continue;
-                }
-                let power_on = mgr_evt.engine.master_power();
-                let cur_profile = mgr_evt.engine.active_profile();
-                if cur_profile != last_profile {
-                    if let Some(ref p) = cur_profile {
-                        let _ = apply_profile_rules(&client, &cfg, p).await;
+                tokio::select! {
+                    _ = refresh_tick.tick() => {
+                        let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+                        if cfg.installed && !cfg.ha_token.trim().is_empty() {
+                            let _ = mgr_evt.refresh_ha_entities().await;
+                        }
                     }
-                    last_profile = cur_profile;
+                    ev = rx.recv() => {
+                        if ev.is_err() {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            continue;
+                        }
+                        if last_push.elapsed() < Duration::from_millis(300) {
+                            continue;
+                        }
+                        last_push = std::time::Instant::now();
+                        let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+                        if !cfg.installed || !cfg.enabled || cfg.ha_token.is_empty() {
+                            continue;
+                        }
+                        let power_on = mgr_evt.engine.master_power();
+                        let cur_profile = mgr_evt.engine.active_profile();
+                        if cur_profile != last_profile {
+                            if let Some(ref p) = cur_profile {
+                                let _ = apply_profile_rules(&client, &cfg, p).await;
+                            }
+                            last_profile = cur_profile;
+                        }
+                        let (color, bri) = mgr_evt
+                            .engine
+                            .snapshots()
+                            .first()
+                            .map(|d| (d.current_color, d.state.brightness))
+                            .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
+                        let entities = mgr_evt
+                            .ha_snap
+                            .read()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .entities
+                            .clone();
+                        let _ = push_rgb_to_synced_lights(&client, &cfg, &entities, power_on, color, bri).await;
+                    }
                 }
-                let (color, bri) = mgr_evt
-                    .engine
-                    .snapshots()
-                    .first()
-                    .map(|d| (d.current_color, d.state.brightness))
-                    .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
-                let entities = mgr_evt
-                    .ha_snap
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .entities
-                    .clone();
-                let _ = push_rgb_to_synced_lights(&client, &cfg, &entities, power_on, color, bri).await;
             }
         })
         .abort_handle();
@@ -509,6 +543,112 @@ impl PluginManager {
             .read()
             .unwrap_or_else(|e| e.into_inner())
             .clone()
+    }
+
+    pub fn cpu_power_w(&self) -> Option<f32> {
+        let guard = self.fan_pawnio.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|p| p.read_cpu_power_w())
+    }
+
+    pub fn cpu_core_voltage_v(&self) -> Option<f32> {
+        let guard = self.fan_pawnio.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|p| p.read_cpu_core_voltage_v())
+    }
+
+    pub fn pc_telemetry(&self) -> rgb_core::PcTelemetrySnapshot {
+        let lhm = self.engine.lhm();
+        let fsnap = self.fan_snapshot();
+        let nvml = rgb_core::win_os::read_nvml_metrics();
+        let win_cpu_load = rgb_core::win_os::read_cpu_load_pct();
+        let ram_details = rgb_core::win_os::read_ram_details();
+        let cpu_clock_mhz = lhm.cpu_clock_mhz.or_else(rgb_core::win_os::read_cpu_clock_mhz);
+        let uptime_sec = rgb_core::win_os::read_uptime_sec();
+        let pawnio_cpu_w = self.cpu_power_w();
+        let cpu_core_voltage_v = self.cpu_core_voltage_v().or(lhm.cpu_core_voltage_v);
+
+        let cpu_load = lhm.cpu_load_pct.or(win_cpu_load);
+        let cpu_temp = fsnap
+            .temp_sensors
+            .iter()
+            .find(|t| t.id.to_ascii_lowercase().contains("intelcpu") || t.name.to_ascii_lowercase().contains("cpu"))
+            .and_then(|t| t.temp_c)
+            .or(lhm.cpu_temp_c);
+        let cpu_power = pawnio_cpu_w
+            .or(lhm.cpu_power_w)
+            .or_else(|| cpu_load.map(|l| (15.0 + l * 0.85).clamp(15.0, 180.0)));
+
+        let gpu_temp = nvml
+            .temp_c
+            .or_else(|| {
+                fsnap
+                    .temp_sensors
+                    .iter()
+                    .find(|t| t.id.to_ascii_lowercase().contains("nvapi") || t.name.to_ascii_lowercase().contains("gpu"))
+                    .and_then(|t| t.temp_c)
+            })
+            .or(lhm.gpu_temp_c);
+        let gpu_power = nvml.power_w.or(lhm.gpu_power_w);
+        let gpu_load = nvml.load_pct.or(lhm.gpu_load_pct);
+        let gpu_fan = fsnap
+            .fan_sensors
+            .iter()
+            .find(|f| f.id.to_ascii_lowercase().contains("nvapi"));
+        let liquid_temp = fsnap
+            .temp_sensors
+            .iter()
+            .find(|t| t.id.to_ascii_lowercase().contains("1e71"))
+            .and_then(|t| t.temp_c);
+
+        let pc_power = match (cpu_power, gpu_power) {
+            (Some(c), Some(g)) => Some(c + g + 35.0),
+            (Some(c), None) => Some(c + 45.0),
+            (None, Some(g)) => Some(g + 55.0),
+            _ => None,
+        };
+
+        let fans = fsnap
+            .fan_sensors
+            .iter()
+            .map(|f| rgb_core::FanTelemetryItem {
+                id: f.id.clone(),
+                name: f.name.clone(),
+                rpm: f.rpm.map(|r| r.max(0.0).round() as u32),
+                pct: f.duty_pct,
+            })
+            .collect();
+
+        rgb_core::PcTelemetrySnapshot {
+            cpu: rgb_core::CpuTelemetry {
+                name: None,
+                load_pct: cpu_load,
+                temp_c: cpu_temp,
+                power_w: cpu_power,
+                clock_mhz: cpu_clock_mhz,
+                core_voltage_v: cpu_core_voltage_v,
+            },
+            ram: rgb_core::RamTelemetry {
+                used_gb: ram_details.map(|(u, _, _)| u),
+                total_gb: ram_details.map(|(_, t, _)| t),
+                used_pct: ram_details.map(|(_, _, p)| p).or(lhm.ram_used_pct),
+            },
+            gpu: rgb_core::GpuTelemetry {
+                name: nvml.name,
+                util_pct: gpu_load,
+                temp_c: gpu_temp,
+                power_w: gpu_power,
+                power_limit_w: nvml.power_limit_w,
+                clock_mhz: nvml.clock_mhz,
+                mem_clock_mhz: nvml.mem_clock_mhz,
+                vram_used_gb: nvml.vram_used_gb,
+                vram_total_gb: nvml.vram_total_gb,
+                fan_pct: nvml.fan_pct.or_else(|| gpu_fan.and_then(|f| f.duty_pct)),
+                fan_rpm: gpu_fan.and_then(|f| f.rpm).map(|r| r.max(0.0).round() as u32),
+            },
+            liquid_temp_c: liquid_temp,
+            pc_power_w: pc_power,
+            uptime_sec,
+            fans,
+        }
     }
 
     pub async fn install_fan(self: &Arc<Self>) -> FanDashboardSnapshot {
@@ -899,7 +1039,25 @@ impl PluginManager {
                     .iter()
                     .find(|t| t.source == "NVAPI" && t.name.to_ascii_lowercase().contains("core"))
                     .and_then(|t| t.temp_c);
-                mgr.engine.update_lhm_fallback(native_cpu, native_gpu);
+                let win_cpu_load = rgb_core::win_os::read_cpu_load_pct();
+                let win_ram = rgb_core::win_os::read_ram_usage_pct();
+                let (nvml_power, nvml_load) = rgb_core::win_os::read_nvml_power_and_load();
+                let pawnio_cpu_w = mgr.cpu_power_w().or_else(|| {
+                    win_cpu_load.map(|l| (15.0 + l * 0.85).clamp(15.0, 180.0))
+                });
+                let cpu_clock_mhz = rgb_core::win_os::read_cpu_clock_mhz();
+                let cpu_vcore = mgr.cpu_core_voltage_v();
+                mgr.engine.update_native_telemetry(
+                    native_cpu,
+                    native_gpu,
+                    pawnio_cpu_w,
+                    nvml_power,
+                    win_cpu_load,
+                    nvml_load,
+                    win_ram,
+                    cpu_clock_mhz,
+                    cpu_vcore,
+                );
 
                 // Populate diagnostics (conflicting fan tools & notes)
                 let mut diag = FanDiagnosticReport::default();
@@ -1212,8 +1370,9 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
                 let gpu_load = nvml_load.or(lhm.gpu_load_pct);
                 let ram_pct = win_ram.or(lhm.ram_used_pct);
                 let gpu_w = nvml_power.or(lhm.gpu_power_w);
-                let cpu_w = lhm
-                    .cpu_power_w
+                let cpu_w = mgr_pub
+                    .cpu_power_w()
+                    .or(lhm.cpu_power_w)
                     .or_else(|| cpu_load.map(|l| (15.0 + l * 0.85).clamp(15.0, 180.0)));
                 let pc_w = match (cpu_w, gpu_w) {
                     (Some(c), Some(g)) => Some(c + g + 35.0),

@@ -157,9 +157,7 @@ impl NzxtFanBackend {
             _ => bail!("Invalid NZXT channel {channel_idx}"),
         };
         // Fill 40-point curve (20..=59°C) with flat target duty
-        for i in 4..44 {
-            pkt[i] = duty;
-        }
+        pkt[4..44].fill(duty);
         self.hid.write_padded(&pkt)?;
         Ok(())
     }

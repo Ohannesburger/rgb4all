@@ -1,10 +1,38 @@
 use crate::{FanSensorSnap, TempSensorSnap};
 use anyhow::{bail, Context, Result};
+use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const PAWNIO_MODULES_API: &str =
     "https://api.github.com/repos/namazso/PawnIO.Modules/releases/latest";
+
+const KNOWN_PAWNIO_SHA256: &[(&str, &str)] = &[
+    (
+        "IntelMSR.bin",
+        "30a5a302283de1e080dfee99e686eca91d7e53e911095cb91a320fb961f1ce12",
+    ),
+    (
+        "LpcIO.bin",
+        "b3896a1cab0d808fca31fe2ebcae045d59dac690da87b17c858bb8da357eb45e",
+    ),
+];
+
+pub fn verify_pawnio_module_sha256(name: &str, bytes: &[u8]) -> Result<()> {
+    let Some((_, expected)) = KNOWN_PAWNIO_SHA256.iter().find(|(n, _)| *n == name) else {
+        return Ok(());
+    };
+    let digest = Sha256::digest(bytes);
+    let mut actual = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut actual, "{b:02x}");
+    }
+    if actual != *expected {
+        bail!("PawnIO module {name} SHA-256 mismatch: expected {expected}, got {actual}");
+    }
+    Ok(())
+}
 
 pub fn is_pawnio_driver_installed() -> bool {
     #[cfg(windows)]
@@ -76,6 +104,7 @@ pub async fn ensure_pawnio_modules(plugins_dir: &Path) -> Result<Vec<String>> {
         if matches!(fname.as_str(), "IntelMSR.bin" | "LpcIO.bin") {
             let mut buf = Vec::new();
             file.read_to_end(&mut buf)?;
+            verify_pawnio_module_sha256(&fname, &buf)?;
             std::fs::write(out_dir.join(&fname), &buf)?;
             extracted.push(fname);
         }
@@ -231,6 +260,7 @@ mod win_impl {
         fan_count: usize,
         saved_mode: [Option<u8>; 7],
         saved_pwm: [Option<u8>; 7],
+        last_rapl: std::sync::Mutex<Option<(u32, std::time::Instant)>>,
     }
 
     impl PawnIoFanBackend {
@@ -264,6 +294,7 @@ mod win_impl {
                 fan_count,
                 saved_mode: [None; 7],
                 saved_pwm: [None; 7],
+                last_rapl: std::sync::Mutex::new(None),
             }
         }
 
@@ -356,6 +387,46 @@ mod win_impl {
             }
 
             (temps, fans)
+        }
+
+        pub fn read_cpu_power_w(&self) -> Option<f32> {
+            let msr = self.msr.as_ref()?;
+            let unit_raw = msr
+                .exec("ioctl_read_msr", &[0x606], 1)
+                .ok()
+                .and_then(|v| v.first().copied())?;
+            let esu = ((unit_raw >> 8) & 0x1F) as i32;
+            let energy_unit = 0.5_f64.powi(esu);
+            let pkg_raw = msr
+                .exec("ioctl_read_msr", &[0x611], 1)
+                .ok()
+                .and_then(|v| v.first().copied())?;
+            let cur_ticks = (pkg_raw & 0xFFFF_FFFF) as u32;
+            let now = std::time::Instant::now();
+            let mut guard = self.last_rapl.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = *guard;
+            *guard = Some((cur_ticks, now));
+            let (prev_ticks, prev_ts) = prev?;
+            let dt = now.duration_since(prev_ts).as_secs_f64();
+            if dt < 0.05 {
+                return None;
+            }
+            let delta = cur_ticks.wrapping_sub(prev_ticks) as f64;
+            let watts = (delta * energy_unit) / dt;
+            (watts.is_finite() && (1.0..=450.0).contains(&watts)).then_some(watts as f32)
+        }
+
+        pub fn read_cpu_core_voltage_v(&self) -> Option<f32> {
+            let msr = self.msr.as_ref()?;
+            let perf_raw = msr
+                .exec("ioctl_read_msr", &[0x198], 1)
+                .ok()
+                .and_then(|v| v.first().copied())?;
+            let raw_vid = ((perf_raw >> 32) & 0xFFFF) as f32;
+            let v = raw_vid / 8192.0;
+            (0.4..=1.75)
+                .contains(&v)
+                .then_some((v * 1000.0).round() / 1000.0)
         }
 
         pub fn set_duty(&mut self, index: usize, pct: f32) -> Result<()> {
@@ -506,6 +577,12 @@ mod win_impl {
         pub fn poll_sensors(&self) -> (Vec<TempSensorSnap>, Vec<FanSensorSnap>) {
             (Vec::new(), Vec::new())
         }
+        pub fn read_cpu_power_w(&self) -> Option<f32> {
+            None
+        }
+        pub fn read_cpu_core_voltage_v(&self) -> Option<f32> {
+            None
+        }
         pub fn set_duty(&mut self, _index: usize, _pct: f32) -> Result<()> {
             Ok(())
         }
@@ -517,3 +594,14 @@ mod win_impl {
 }
 
 pub use win_impl::PawnIoFanBackend;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verifies_pawnio_module_sha256() {
+        assert!(verify_pawnio_module_sha256("IntelMSR.bin", b"tampered").is_err());
+        assert!(verify_pawnio_module_sha256("Unknown.bin", b"anything").is_ok());
+    }
+}
