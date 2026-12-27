@@ -15,6 +15,10 @@ pub struct LhmSnapshot {
     pub gpu_load_pct: Option<f32>,
     #[serde(default)]
     pub ram_used_pct: Option<f32>,
+    #[serde(default)]
+    pub cpu_clock_mhz: Option<f32>,
+    #[serde(default)]
+    pub cpu_core_voltage_v: Option<f32>,
 }
 
 pub async fn poll_lhm(client: &reqwest::Client, url: &str) -> Option<LhmSnapshot> {

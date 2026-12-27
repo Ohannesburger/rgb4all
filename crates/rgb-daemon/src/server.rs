@@ -825,7 +825,12 @@ async fn post_update_apply(
                 })),
             ));
         }
-        if let Err(e) = crate::updater::spawn_elevated_update_apply(&cur_exe, std::process::id()) {
+        if let Err(e) = crate::updater::spawn_elevated_update_apply(
+            &cur_exe,
+            std::process::id(),
+            include_beta,
+            force_stable,
+        ) {
             return Err((
                 StatusCode::FORBIDDEN,
                 Json(serde_json::json!({ "error": e.to_string() })),
@@ -833,6 +838,8 @@ async fn post_update_apply(
         }
         info.latest_version
     } else {
+        let prog = crate::updater::UpdateProgressWindow::show("Downloading update package...");
+        prog.set_progress(40, "Downloading & verifying SHA-256 checksum...");
         let bundle = match crate::updater::download_and_verify_bundle(include_beta, force_stable).await {
             Ok(v) => v,
             Err(e) => {
@@ -842,12 +849,14 @@ async fn post_update_apply(
                 ));
             }
         };
+        prog.set_progress(80, &format!("Installing {}...", bundle.version));
         if let Err(e) = crate::updater::apply_verified_bundle(&cur_exe, &bundle) {
             return Err((
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(serde_json::json!({ "error": e.to_string() })),
             ));
         }
+        prog.set_progress(100, "Restarting rgb4all...");
         let no_tray = st.no_tray;
         if let Err(e) =
             crate::updater::schedule_clean_restart(&cur_exe, no_tray, Some(&bundle.version))
@@ -1026,7 +1035,8 @@ async fn post_ha_entity_control(
     State(st): State<AppState>,
     Json(req): Json<HaControlReq>,
 ) -> Result<Json<plugin_ha::HaDashboardSnapshot>, StatusCode> {
-    st.plugins
+    let res = st
+        .plugins
         .control_ha_entity(
             &req.entity_id,
             &req.domain,
@@ -1034,9 +1044,15 @@ async fn post_ha_entity_control(
             req.rgb_color,
             req.brightness,
         )
-        .await
-        .map(Json)
-        .map_err(|_| StatusCode::BAD_GATEWAY)
+        .await;
+    if res.is_ok() {
+        let plugins_bg = Arc::clone(&st.plugins);
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            let _ = plugins_bg.refresh_ha_entities().await;
+        });
+    }
+    res.map(Json).map_err(|_| StatusCode::BAD_GATEWAY)
 }
 
 async fn post_hardware_report(

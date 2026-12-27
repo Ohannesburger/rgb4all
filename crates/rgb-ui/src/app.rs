@@ -214,6 +214,7 @@ pub struct RgbUiApp {
     external_import_buf: String,
     external_import_msg: Option<String>,
     pub(crate) ha_snap: Option<crate::api::HaDashboardSnapshot>,
+    pub(crate) last_ha_poll: Option<Instant>,
     pub(crate) ha_url_input: String,
     pub(crate) ha_token_input: String,
     pub(crate) ha_mqtt_enabled_draft: bool,
@@ -369,6 +370,7 @@ impl RgbUiApp {
             external_import_buf: String::new(),
             external_import_msg: None,
             ha_snap: None,
+            last_ha_poll: None,
             ha_url_input: "http://192.168.31.17:8123".to_string(),
             ha_token_input: String::new(),
             ha_mqtt_enabled_draft: false,
@@ -2724,6 +2726,12 @@ impl RgbUiApp {
                     self.draw_footer_actions(ui);
                 });
             }
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(tr(self.lang, "trademark_disclaimer"))
+                    .size(10.0)
+                    .color(TEXT_MUTED),
+            );
         });
     }
 
@@ -2790,7 +2798,19 @@ impl RgbUiApp {
                         );
                     }
                 }
-                if let Some(ref msg) = self.update_status_msg {
+                if self.update_applying {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::ProgressBar::new(0.65)
+                        .animate(true)
+                        .text(if lang == Lang::Tr {
+                            "Güncelleme indiriliyor ve doğrulanıyor..."
+                        } else {
+                            "Downloading & verifying update..."
+                        }),
+                );
+            }
+            if let Some(ref msg) = self.update_status_msg {
                     ui.label(RichText::new(msg).size(11.5).color(WARN_SOFT));
                 }
             });
@@ -2981,6 +3001,62 @@ impl RgbUiApp {
                                         .color(TEXT_MUTED),
                                 );
 
+                                // 1c) System Tray Icon Style (Mono White / Mono Cyan / Color Mascot)
+                                let current_tray = self
+                                    .status
+                                    .as_ref()
+                                    .map(|s| s.tray_icon_style)
+                                    .unwrap_or(rgb_core::TrayIconStyle::MonoWhite);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                                    ui.label(
+                                        RichText::new(tr(lang, "settings_lbl_tray_icon"))
+                                            .size(12.0)
+                                            .strong(),
+                                    );
+                                    Frame::NONE
+                                        .fill(SURFACE_ELEVATED)
+                                        .stroke(Stroke::new(1.0, BORDER_SUBTLE))
+                                        .corner_radius(CornerRadius::same(255))
+                                        .inner_margin(Margin::symmetric(3, 2))
+                                        .show(ui, |ui| {
+                                            ui.spacing_mut().item_spacing.x = 2.0;
+                                            for (lbl_key, target) in [
+                                                ("tray_style_white", rgb_core::TrayIconStyle::MonoWhite),
+                                                ("tray_style_cyan", rgb_core::TrayIconStyle::MonoCyan),
+                                                ("tray_style_color", rgb_core::TrayIconStyle::ColorMascot),
+                                            ] {
+                                                let active = current_tray == target;
+                                                let btn = egui::Button::new(
+                                                    RichText::new(tr(lang, lbl_key))
+                                                        .size(11.0)
+                                                        .strong()
+                                                        .color(if active {
+                                                            Color32::from_rgb(5, 17, 29)
+                                                        } else {
+                                                            TEXT_MUTED
+                                                        }),
+                                                )
+                                                .fill(if active {
+                                                    CYAN
+                                                } else {
+                                                    Color32::TRANSPARENT
+                                                })
+                                                .stroke(Stroke::NONE)
+                                                .corner_radius(CornerRadius::same(255))
+                                                .min_size(Vec2::new(84.0, 22.0));
+                                                if ui.add(btn).clicked() && !active {
+                                                    self.worker.send(ApiCommand::UpdateAutomation(
+                                                        AutomationPatch {
+                                                            tray_icon_style: Some(target),
+                                                            ..Default::default()
+                                                        },
+                                                    ));
+                                                }
+                                            }
+                                        });
+                                });
+
                                 // 2) Network, LAN/Auth status, Daemon URL & API Token
                                 let sec_lbl = if let Some(ref st) = self.status {
                                     if st.auth_required {
@@ -3094,6 +3170,12 @@ impl RgbUiApp {
                                         );
                                     }
                                 });
+                                ui.add_space(4.0);
+                                ui.label(
+                                    RichText::new(tr(lang, "trademark_disclaimer"))
+                                        .size(10.0)
+                                        .color(TEXT_MUTED),
+                                );
                             });
 
                         ui.add_space(10.0);
@@ -4297,6 +4379,18 @@ impl RgbUiApp {
                     });
                 }
             });
+            if self.update_applying {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::ProgressBar::new(0.65)
+                        .animate(true)
+                        .text(if lang == Lang::Tr {
+                            "Güncelleme indiriliyor ve doğrulanıyor..."
+                        } else {
+                            "Downloading & verifying update..."
+                        }),
+                );
+            }
             if let Some(ref msg) = self.update_status_msg {
                 ui.add_space(4.0);
                 ui.label(RichText::new(msg).size(11.5).color(WARN_SOFT));

@@ -303,7 +303,27 @@ impl PluginManager {
             }
         }
         call_ha_service(&client, &cfg.ha_url, &cfg.ha_token, domain, service, payload).await?;
-        Ok(self.refresh_ha_entities().await)
+        let next_state = if domain == "scene" || turn_on {
+            "on"
+        } else {
+            "off"
+        };
+        {
+            let mut snap = self.ha_snap.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(ent) = snap.entities.iter_mut().find(|e| e.entity_id == entity_id) {
+                ent.state = next_state.to_string();
+                if domain == "light" && turn_on {
+                    if let Some(rgb) = rgb_color {
+                        ent.rgb_color = Some(rgb);
+                    }
+                    if let Some(bri) = brightness {
+                        ent.brightness = Some(((bri.min(100) as f32 / 100.0) * 255.0).round() as u8);
+                    }
+                }
+            }
+            snap.last_sync_epoch_sec = Some(now_epoch_sec());
+            Ok(snap.redacted())
+        }
     }
 
     fn stop_ha_workers(&self) {
@@ -328,9 +348,13 @@ impl PluginManager {
     fn spawn_ha_workers(self: &Arc<Self>) {
         self.stop_ha_workers();
 
-        // 1. Event watcher: push RGB color/power & profile rules to Home Assistant REST API
+        // 1. Event watcher + initial startup refresh + 15s background state sync
         let mgr_evt = Arc::clone(self);
         let h_evt = tokio::spawn(async move {
+            let init_cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+            if init_cfg.installed && !init_cfg.ha_token.trim().is_empty() {
+                let _ = mgr_evt.refresh_ha_entities().await;
+            }
             let mut rx = mgr_evt.engine.subscribe();
             let client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(3))
@@ -338,40 +362,53 @@ impl PluginManager {
                 .unwrap_or_default();
             let mut last_profile: Option<String> = mgr_evt.engine.active_profile();
             let mut last_push = std::time::Instant::now() - Duration::from_secs(5);
+            let mut refresh_tick = tokio::time::interval(Duration::from_secs(15));
+            refresh_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            refresh_tick.tick().await;
             loop {
-                if rx.recv().await.is_err() {
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                    continue;
-                }
-                if last_push.elapsed() < Duration::from_millis(300) {
-                    continue;
-                }
-                last_push = std::time::Instant::now();
-                let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
-                if !cfg.installed || !cfg.enabled || cfg.ha_token.is_empty() {
-                    continue;
-                }
-                let power_on = mgr_evt.engine.master_power();
-                let cur_profile = mgr_evt.engine.active_profile();
-                if cur_profile != last_profile {
-                    if let Some(ref p) = cur_profile {
-                        let _ = apply_profile_rules(&client, &cfg, p).await;
+                tokio::select! {
+                    _ = refresh_tick.tick() => {
+                        let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+                        if cfg.installed && !cfg.ha_token.trim().is_empty() {
+                            let _ = mgr_evt.refresh_ha_entities().await;
+                        }
                     }
-                    last_profile = cur_profile;
+                    ev = rx.recv() => {
+                        if ev.is_err() {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            continue;
+                        }
+                        if last_push.elapsed() < Duration::from_millis(300) {
+                            continue;
+                        }
+                        last_push = std::time::Instant::now();
+                        let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+                        if !cfg.installed || !cfg.enabled || cfg.ha_token.is_empty() {
+                            continue;
+                        }
+                        let power_on = mgr_evt.engine.master_power();
+                        let cur_profile = mgr_evt.engine.active_profile();
+                        if cur_profile != last_profile {
+                            if let Some(ref p) = cur_profile {
+                                let _ = apply_profile_rules(&client, &cfg, p).await;
+                            }
+                            last_profile = cur_profile;
+                        }
+                        let (color, bri) = mgr_evt
+                            .engine
+                            .snapshots()
+                            .first()
+                            .map(|d| (d.current_color, d.state.brightness))
+                            .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
+                        let entities = mgr_evt
+                            .ha_snap
+                            .read()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .entities
+                            .clone();
+                        let _ = push_rgb_to_synced_lights(&client, &cfg, &entities, power_on, color, bri).await;
+                    }
                 }
-                let (color, bri) = mgr_evt
-                    .engine
-                    .snapshots()
-                    .first()
-                    .map(|d| (d.current_color, d.state.brightness))
-                    .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
-                let entities = mgr_evt
-                    .ha_snap
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .entities
-                    .clone();
-                let _ = push_rgb_to_synced_lights(&client, &cfg, &entities, power_on, color, bri).await;
             }
         })
         .abort_handle();
@@ -513,15 +550,21 @@ impl PluginManager {
         guard.as_ref().and_then(|p| p.read_cpu_power_w())
     }
 
+    pub fn cpu_core_voltage_v(&self) -> Option<f32> {
+        let guard = self.fan_pawnio.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|p| p.read_cpu_core_voltage_v())
+    }
+
     pub fn pc_telemetry(&self) -> rgb_core::PcTelemetrySnapshot {
         let lhm = self.engine.lhm();
         let fsnap = self.fan_snapshot();
         let nvml = rgb_core::win_os::read_nvml_metrics();
         let win_cpu_load = rgb_core::win_os::read_cpu_load_pct();
         let ram_details = rgb_core::win_os::read_ram_details();
-        let cpu_clock_mhz = rgb_core::win_os::read_cpu_clock_mhz();
+        let cpu_clock_mhz = lhm.cpu_clock_mhz.or_else(rgb_core::win_os::read_cpu_clock_mhz);
         let uptime_sec = rgb_core::win_os::read_uptime_sec();
         let pawnio_cpu_w = self.cpu_power_w();
+        let cpu_core_voltage_v = self.cpu_core_voltage_v().or(lhm.cpu_core_voltage_v);
 
         let cpu_load = lhm.cpu_load_pct.or(win_cpu_load);
         let cpu_temp = fsnap
@@ -581,6 +624,7 @@ impl PluginManager {
                 temp_c: cpu_temp,
                 power_w: cpu_power,
                 clock_mhz: cpu_clock_mhz,
+                core_voltage_v: cpu_core_voltage_v,
             },
             ram: rgb_core::RamTelemetry {
                 used_gb: ram_details.map(|(u, _, _)| u),
@@ -995,7 +1039,25 @@ impl PluginManager {
                     .iter()
                     .find(|t| t.source == "NVAPI" && t.name.to_ascii_lowercase().contains("core"))
                     .and_then(|t| t.temp_c);
-                mgr.engine.update_lhm_fallback(native_cpu, native_gpu);
+                let win_cpu_load = rgb_core::win_os::read_cpu_load_pct();
+                let win_ram = rgb_core::win_os::read_ram_usage_pct();
+                let (nvml_power, nvml_load) = rgb_core::win_os::read_nvml_power_and_load();
+                let pawnio_cpu_w = mgr.cpu_power_w().or_else(|| {
+                    win_cpu_load.map(|l| (15.0 + l * 0.85).clamp(15.0, 180.0))
+                });
+                let cpu_clock_mhz = rgb_core::win_os::read_cpu_clock_mhz();
+                let cpu_vcore = mgr.cpu_core_voltage_v();
+                mgr.engine.update_native_telemetry(
+                    native_cpu,
+                    native_gpu,
+                    pawnio_cpu_w,
+                    nvml_power,
+                    win_cpu_load,
+                    nvml_load,
+                    win_ram,
+                    cpu_clock_mhz,
+                    cpu_vcore,
+                );
 
                 // Populate diagnostics (conflicting fan tools & notes)
                 let mut diag = FanDiagnosticReport::default();

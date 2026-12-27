@@ -560,7 +560,249 @@ pub fn schedule_clean_restart(
     }
 }
 
-pub fn spawn_elevated_update_apply(exe_path: &Path, wait_pid: u32) -> Result<()> {
+#[cfg(windows)]
+mod progress_ui {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
+    use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{
+        BeginPaint, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint, FillRect, InvalidateRect,
+        SetBkMode, SetTextColor, DT_LEFT, DT_SINGLELINE, DT_VCENTER, PAINTSTRUCT, TRANSPARENT,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
+        GetMessageW, GetSystemMetrics, GetWindowLongPtrW, PostMessageW, PostQuitMessage,
+        RegisterClassW, SetWindowLongPtrW, TranslateMessage, GWLP_USERDATA, MSG, SM_CXSCREEN,
+        SM_CYSCREEN, WM_CLOSE, WM_DESTROY, WM_PAINT, WNDCLASSW, WS_BORDER, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    };
+
+    const RGB_BG: COLORREF = 0x0020120B; // #0B1220
+    const RGB_TRACK: COLORREF = 0x003B291E; // #1E293B
+    const RGB_FILL: COLORREF = 0x00FFB400; // #00B4FF
+    const RGB_TEXT: COLORREF = 0x00F0E8E2; // #E2E8F0
+
+    struct SharedState {
+        pct: AtomicU32,
+        status: Mutex<String>,
+    }
+
+    pub struct UpdateProgressWindow {
+        hwnd: Arc<AtomicIsize>,
+        state: Arc<SharedState>,
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(Some(0)).collect()
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        match msg {
+            WM_PAINT => {
+                let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                let hdc = BeginPaint(hwnd, &mut ps);
+                let mut rc: RECT = std::mem::zeroed();
+                GetClientRect(hwnd, &mut rc);
+
+                let bg_brush = CreateSolidBrush(RGB_BG);
+                FillRect(hdc, &rc, bg_brush);
+                DeleteObject(bg_brush as _);
+
+                let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const SharedState;
+                let (pct, status_txt) = if !ptr.is_null() {
+                    let st = &*ptr;
+                    let p = st.pct.load(Ordering::Relaxed).min(100);
+                    let s = st.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    (p, s)
+                } else {
+                    (10, "Updating rgb4all...".to_string())
+                };
+
+                SetBkMode(hdc, TRANSPARENT as i32);
+                SetTextColor(hdc, RGB_TEXT);
+
+                let mut title_rc = RECT {
+                    left: 20,
+                    top: 14,
+                    right: rc.right - 20,
+                    bottom: 40,
+                };
+                let mut title_w = to_wide("rgb4all Updater");
+                DrawTextW(
+                    hdc,
+                    title_w.as_mut_ptr(),
+                    (title_w.len() - 1) as i32,
+                    &mut title_rc,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                );
+
+                let mut status_rc = RECT {
+                    left: 20,
+                    top: 42,
+                    right: rc.right - 20,
+                    bottom: 66,
+                };
+                let mut status_w = to_wide(&status_txt);
+                DrawTextW(
+                    hdc,
+                    status_w.as_mut_ptr(),
+                    (status_w.len() - 1) as i32,
+                    &mut status_rc,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                );
+
+                let bar_rc = RECT {
+                    left: 20,
+                    top: 76,
+                    right: rc.right - 20,
+                    bottom: 94,
+                };
+                let track_brush = CreateSolidBrush(RGB_TRACK);
+                FillRect(hdc, &bar_rc, track_brush);
+                DeleteObject(track_brush as _);
+
+                let fill_w = ((bar_rc.right - bar_rc.left) as u32 * pct) / 100;
+                if fill_w > 0 {
+                    let fill_rc = RECT {
+                        left: bar_rc.left,
+                        top: bar_rc.top,
+                        right: bar_rc.left + fill_w as i32,
+                        bottom: bar_rc.bottom,
+                    };
+                    let fill_brush = CreateSolidBrush(RGB_FILL);
+                    FillRect(hdc, &fill_rc, fill_brush);
+                    DeleteObject(fill_brush as _);
+                }
+
+                EndPaint(hwnd, &ps);
+                0
+            }
+            WM_CLOSE => {
+                DestroyWindow(hwnd);
+                0
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                0
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    impl UpdateProgressWindow {
+        pub fn show(initial_status: &str) -> Self {
+            let state = Arc::new(SharedState {
+                pct: AtomicU32::new(10),
+                status: Mutex::new(initial_status.to_string()),
+            });
+            let hwnd_cell = Arc::new(AtomicIsize::new(0));
+            let st_clone = Arc::clone(&state);
+            let hwnd_clone = Arc::clone(&hwnd_cell);
+            std::thread::spawn(move || unsafe {
+                let class_name = to_wide("rgb4all_upd_prog");
+                let wc = WNDCLASSW {
+                    style: 0,
+                    lpfnWndProc: Some(wnd_proc),
+                    cbClsExtra: 0,
+                    cbWndExtra: 0,
+                    hInstance: std::ptr::null_mut(),
+                    hIcon: std::ptr::null_mut(),
+                    hCursor: std::ptr::null_mut(),
+                    hbrBackground: std::ptr::null_mut(),
+                    lpszMenuName: std::ptr::null(),
+                    lpszClassName: class_name.as_ptr(),
+                };
+                RegisterClassW(&wc);
+                let w = 420;
+                let h = 118;
+                let sx = GetSystemMetrics(SM_CXSCREEN);
+                let sy = GetSystemMetrics(SM_CYSCREEN);
+                let title_w = to_wide("rgb4all Updater");
+                let hwnd = CreateWindowExW(
+                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+                    class_name.as_ptr(),
+                    title_w.as_ptr(),
+                    WS_POPUP | WS_VISIBLE | WS_BORDER,
+                    (sx - w) / 2,
+                    (sy - h) / 2,
+                    w,
+                    h,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                );
+                if hwnd.is_null() {
+                    return;
+                }
+                let raw_ptr = Arc::into_raw(st_clone);
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, raw_ptr as isize);
+                hwnd_clone.store(hwnd as isize, Ordering::SeqCst);
+                InvalidateRect(hwnd, std::ptr::null(), 1);
+                let mut msg: MSG = std::mem::zeroed();
+                while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+                drop(Arc::from_raw(raw_ptr));
+            });
+            Self {
+                hwnd: hwnd_cell,
+                state,
+            }
+        }
+
+        pub fn set_progress(&self, pct: u32, status: &str) {
+            self.state.pct.store(pct.min(100), Ordering::Relaxed);
+            *self.state.status.lock().unwrap_or_else(|e| e.into_inner()) = status.to_string();
+            let raw = self.hwnd.load(Ordering::SeqCst);
+            if raw != 0 {
+                unsafe {
+                    InvalidateRect(raw as HWND, std::ptr::null(), 0);
+                }
+            }
+        }
+    }
+
+    impl Drop for UpdateProgressWindow {
+        fn drop(&mut self) {
+            let raw = self.hwnd.swap(0, Ordering::SeqCst);
+            if raw != 0 {
+                unsafe {
+                    PostMessageW(raw as HWND, WM_CLOSE, 0, 0);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod progress_ui {
+    pub struct UpdateProgressWindow;
+    impl UpdateProgressWindow {
+        pub fn show(_initial_status: &str) -> Self {
+            Self
+        }
+        pub fn set_progress(&self, _pct: u32, _status: &str) {}
+    }
+}
+
+pub use progress_ui::UpdateProgressWindow;
+
+pub fn spawn_elevated_update_apply(
+    exe_path: &Path,
+    wait_pid: u32,
+    include_beta: bool,
+    force_stable: bool,
+) -> Result<()> {
     #[cfg(windows)]
     {
         use std::ffi::OsStr;
@@ -571,7 +813,13 @@ pub fn spawn_elevated_update_apply(exe_path: &Path, wait_pid: u32) -> Result<()>
 
         let verb: Vec<u16> = OsStr::new("runas").encode_wide().chain(Some(0)).collect();
         let file: Vec<u16> = exe_path.as_os_str().encode_wide().chain(Some(0)).collect();
-        let params_str = format!("--wait-pid {wait_pid} update --apply");
+        let mut params_str = format!("--wait-pid {wait_pid} update --apply");
+        if include_beta {
+            params_str.push_str(" --include-beta");
+        }
+        if force_stable {
+            params_str.push_str(" --force-stable");
+        }
         let params: Vec<u16> = OsStr::new(&params_str).encode_wide().chain(Some(0)).collect();
         let dir_vec: Option<Vec<u16>> = exe_path
             .parent()
@@ -595,18 +843,20 @@ pub fn spawn_elevated_update_apply(exe_path: &Path, wait_pid: u32) -> Result<()>
     }
     #[cfg(not(windows))]
     {
-        let _ = (exe_path, wait_pid);
+        let _ = (exe_path, wait_pid, include_beta, force_stable);
         bail!("Elevated update helper is only supported on Windows")
     }
 }
 
 pub fn run_update_cli(args: &[String]) -> Result<()> {
     let apply = args.iter().any(|a| a == "--apply");
+    let include_beta = args.iter().any(|a| a == "--include-beta");
+    let force_stable = args.iter().any(|a| a == "--force-stable");
     let check_only = args.iter().any(|a| a == "--check") || !apply;
 
     let rt = tokio::runtime::Runtime::new()?;
     if check_only && !apply {
-        let info = rt.block_on(check_latest_release())?;
+        let info = rt.block_on(check_release(include_beta))?;
         println!("Current version : {}", info.current_version);
         println!("Latest release  : {}", info.latest_version);
         println!(
@@ -620,15 +870,21 @@ pub fn run_update_cli(args: &[String]) -> Result<()> {
         return Ok(());
     }
 
-    println!("Checking GitHub Releases for latest rgb4all build...");
-    let bundle = rt.block_on(download_and_verify_latest_bundle())?;
+    let prog = UpdateProgressWindow::show("Checking GitHub Releases...");
+    prog.set_progress(15, "Checking GitHub Releases...");
+    println!("Checking GitHub Releases for rgb4all build...");
+    prog.set_progress(45, "Downloading & verifying update package (SHA-256)...");
+    let bundle = rt.block_on(download_and_verify_bundle(include_beta, force_stable))?;
+    prog.set_progress(80, &format!("Installing {} & migrating config...", bundle.version));
     let cur_exe = std::env::current_exe()?;
     for line in apply_verified_bundle(&cur_exe, &bundle)? {
         println!("{line}");
     }
+    prog.set_progress(100, "Restarting rgb4all...");
     println!("Restarting rgb4all daemon cleanly...");
     schedule_clean_restart(&cur_exe, false, Some(&bundle.version))?;
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    drop(prog);
     std::process::exit(0);
 }
 

@@ -67,6 +67,21 @@ impl RgbUiApp {
             return;
         };
 
+        let should_poll = self.daemon_online
+            && snap.config.installed
+            && !snap.config.ha_token.trim().is_empty()
+            && self
+                .last_ha_poll
+                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(4));
+        if should_poll {
+            self.last_ha_poll = Some(std::time::Instant::now());
+            if snap.entities.is_empty() {
+                self.worker.send(ApiCommand::RefreshHa);
+            } else {
+                self.worker.send(ApiCommand::FetchHa);
+            }
+        }
+
         // 1. Connection & MQTT Bridge Card
         glass_frame().show(ui, |ui| {
             let w = ui.available_width();

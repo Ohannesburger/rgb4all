@@ -134,7 +134,7 @@ fn run_tray_update_check(engine: Arc<RgbEngine>, main_tid: u32, busy: Arc<std::s
         let cur_exe = std::env::current_exe()?;
         let install_dir = cur_exe.parent().unwrap_or_else(|| std::path::Path::new("."));
         if !rgb_core::win_os::is_dir_writable(install_dir) {
-            crate::updater::spawn_elevated_update_apply(&cur_exe, std::process::id())?;
+            crate::updater::spawn_elevated_update_apply(&cur_exe, std::process::id(), false, false)?;
             return Ok(info.latest_version.clone());
         }
         let rt = tokio::runtime::Builder::new_current_thread()

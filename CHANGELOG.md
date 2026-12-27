@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.8.3-beta.7] - 2026-12-27
+
+### Crisp Large Tray Icons, HA Startup Auto-Refresh & Optimistic Toggle, Update Progress Bar & Native CPU Vcore/Power/Clock
+- **Larger Crisp Tray Icons (`crates/rgb-daemon/assets/tray_*_64.rgba`):** Tight-cropped transparent padding and thickened monochrome stencil strokes (`MaxFilter`) so `Mono White`, `Mono Cyan`, and `Color Mascot` match standard Windows 16×16/24×24 tray icon scale.
+- **Home Assistant Startup Auto-Refresh & Optimistic Control (`plugins.rs`, `server.rs`, `ha_page.rs`):** Automatically fetches HA entity states on daemon startup and every 15s in the background; immediately reflects `on`/`off` state in the UI after clicking a control button, followed by a 600ms background state reconciliation.
+- **MSI-Style Update Progress Bar (`updater.rs`, `server.rs`, `app.rs`):** Displays a live topmost Win32 GDI progress bar (`rgb4all Updater` — Checking → Downloading → SHA-256 Verifying → Installing → Restarting) during both elevated and non-elevated updates, plus an inline `egui::ProgressBar` while applying.
+- **Native CPU Power, Clock & Core Voltage (`lhm.rs`, `pawnio.rs`, `plugins.rs`):** Added PawnIO Intel `MSR_PERF_STATUS (0x198)` `cpu_core_voltage_v` (Vcore) and fed live `cpu_power_w`, `cpu_clock_mhz`, and `cpu_core_voltage_v` into both `GET /api/telemetry` and `GET /api/status` (`lhm`) inside the existing 2s loop (zero extra threads).
+- **UI Visibility (`app.rs`):** Added the 3-mode Tray Icon selector to the Setup modal and made the EN/TR Trademark & Non-Affiliation Disclaimer visible in both the Setup modal and the main footer.
+
 ## [v0.8.3-beta.6] - 2026-12-27
 
 ### Native PC Telemetry API, MX Master 3S Dedupe, Masonry Layout, LAN/PawnIO Hardening & Brand Kit

@@ -584,12 +584,49 @@ impl RgbEngine {
     }
 
     pub fn update_lhm_fallback(&self, cpu_c: Option<f32>, gpu_c: Option<f32>) {
+        self.update_native_telemetry(cpu_c, gpu_c, None, None, None, None, None, None, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_native_telemetry(
+        &self,
+        cpu_c: Option<f32>,
+        gpu_c: Option<f32>,
+        cpu_power_w: Option<f32>,
+        gpu_power_w: Option<f32>,
+        cpu_load_pct: Option<f32>,
+        gpu_load_pct: Option<f32>,
+        ram_used_pct: Option<f32>,
+        cpu_clock_mhz: Option<f32>,
+        cpu_core_voltage_v: Option<f32>,
+    ) {
         let mut cur = lock_unpoisoned(&self.lhm_snapshot);
         if cur.cpu_temp_c.is_none() && cpu_c.is_some() {
             cur.cpu_temp_c = cpu_c;
         }
         if cur.gpu_temp_c.is_none() && gpu_c.is_some() {
             cur.gpu_temp_c = gpu_c;
+        }
+        if cpu_power_w.is_some() {
+            cur.cpu_power_w = cpu_power_w;
+        }
+        if gpu_power_w.is_some() {
+            cur.gpu_power_w = gpu_power_w;
+        }
+        if cpu_load_pct.is_some() {
+            cur.cpu_load_pct = cpu_load_pct;
+        }
+        if gpu_load_pct.is_some() {
+            cur.gpu_load_pct = gpu_load_pct;
+        }
+        if ram_used_pct.is_some() {
+            cur.ram_used_pct = ram_used_pct;
+        }
+        if cpu_clock_mhz.is_some() {
+            cur.cpu_clock_mhz = cpu_clock_mhz;
+        }
+        if cpu_core_voltage_v.is_some() {
+            cur.cpu_core_voltage_v = cpu_core_voltage_v;
         }
     }
 

@@ -477,6 +477,7 @@ pub struct CpuTelemetry {
     pub temp_c: Option<f32>,
     pub power_w: Option<f32>,
     pub clock_mhz: Option<f32>,
+    pub core_voltage_v: Option<f32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

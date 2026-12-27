@@ -416,6 +416,19 @@ mod win_impl {
             (watts.is_finite() && (1.0..=450.0).contains(&watts)).then_some(watts as f32)
         }
 
+        pub fn read_cpu_core_voltage_v(&self) -> Option<f32> {
+            let msr = self.msr.as_ref()?;
+            let perf_raw = msr
+                .exec("ioctl_read_msr", &[0x198], 1)
+                .ok()
+                .and_then(|v| v.first().copied())?;
+            let raw_vid = ((perf_raw >> 32) & 0xFFFF) as f32;
+            let v = raw_vid / 8192.0;
+            (0.4..=1.75)
+                .contains(&v)
+                .then_some((v * 1000.0).round() / 1000.0)
+        }
+
         pub fn set_duty(&mut self, index: usize, pct: f32) -> Result<()> {
             let (Some(ref lpc), Some(bar)) = (&self.lpc, self.hwm_bar) else {
                 bail!("PawnIO Super I/O unavailable");
@@ -565,6 +578,9 @@ mod win_impl {
             (Vec::new(), Vec::new())
         }
         pub fn read_cpu_power_w(&self) -> Option<f32> {
+            None
+        }
+        pub fn read_cpu_core_voltage_v(&self) -> Option<f32> {
             None
         }
         pub fn set_duty(&mut self, _index: usize, _pct: f32) -> Result<()> {
