@@ -487,6 +487,28 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
             "Varsayılan olarak Windows UI açılır. Daha düşük RAM kullanımı isterseniz Web UI seçebilirsiniz (~5 MB toplam arka plan kullanımı)."
         }
 
+        (Lang::En, "settings_lbl_tray_icon") => "System Tray Icon:",
+        (Lang::Tr, "settings_lbl_tray_icon") => "Sistem Tepsisi İkonu:",
+
+        (Lang::En, "tray_style_white") => "Mono White",
+        (Lang::Tr, "tray_style_white") => "Beyaz (Mono)",
+
+        (Lang::En, "tray_style_cyan") => "Mono Cyan",
+        (Lang::Tr, "tray_style_cyan") => "Camgöbeği (Mono)",
+
+        (Lang::En, "tray_style_color") => "Color Mascot",
+        (Lang::Tr, "tray_style_color") => "Renkli Maskot",
+
+        (Lang::En, "hdr_non_rgb_devices") => "PERIPHERALS & NON-RGB DEVICES",
+        (Lang::Tr, "hdr_non_rgb_devices") => "ÇEVRE BİRİMLERİ & NON-RGB CİHAZLAR",
+
+        (Lang::En, "trademark_disclaimer") => {
+            "All product names, logos, and brands mentioned in rgb4all are the property of their respective owners and are used solely for hardware identification and compatibility purposes. rgb4all is an independent open-source project and is not affiliated with, endorsed by, or sponsored by any of the mentioned manufacturers."
+        }
+        (Lang::Tr, "trademark_disclaimer") => {
+            "rgb4all içinde adı geçen tüm ürün adları, logolar ve ticari markalar ilgili sahiplerinin mülkiyetindedir ve yalnızca donanım tanımlama ve uyumluluk amacıyla kullanılmaktadır. rgb4all bağımsız bir açık kaynak projesidir; adı geçen üreticilerle herhangi bir bağlantısı, onayı veya sponsorluğu yoktur."
+        }
+
         (Lang::En, "settings_lbl_net") => "Network & Auth:",
         (Lang::Tr, "settings_lbl_net") => "Ağ & Kimlik Doğrulama:",
 

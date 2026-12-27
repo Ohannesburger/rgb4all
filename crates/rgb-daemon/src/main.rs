@@ -397,7 +397,13 @@ fn cmd_serve(
     show_updated_ver: Option<String>,
 ) -> Result<()> {
     let bind_addr = cfg.server.effective_bind();
-    let lan_enabled = cfg.server.lan_enabled;
+    if cfg.server.lan_refused_without_token() {
+        tracing::warn!(
+            "lan_enabled=true ignored because api_token is empty; falling back to loopback {}",
+            bind_addr
+        );
+    }
+    let lan_enabled = cfg.server.lan_enabled && cfg.server.active_token().is_some();
     let api_token = cfg.server.active_token();
     if !acquire_single_daemon_instance() {
         return Ok(());

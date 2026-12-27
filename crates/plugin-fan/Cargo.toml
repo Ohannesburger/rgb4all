@@ -15,3 +15,4 @@ reqwest = { workspace = true }
 zip = { workspace = true }
 windows-sys = { workspace = true }
 rgb-hid = { path = "../rgb-hid" }
+sha2 = "0.10"

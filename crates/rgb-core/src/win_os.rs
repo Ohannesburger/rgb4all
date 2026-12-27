@@ -995,8 +995,8 @@ pub fn update_uninstall_display_version(version_tag: &str) {
     }
 }
 
-/// Read system physical RAM utilization (0.0..=100.0) using Win32 `GlobalMemoryStatusEx`.
-pub fn read_ram_usage_pct() -> Option<f32> {
+/// Read system physical RAM details `(used_gb, total_gb, used_pct)` using Win32 `GlobalMemoryStatusEx`.
+pub fn read_ram_details() -> Option<(f32, f32, f32)> {
     #[cfg(windows)]
     {
         #[repr(C)]
@@ -1026,10 +1026,104 @@ pub fn read_ram_usage_pct() -> Option<f32> {
             ull_avail_extended_virtual: 0,
         };
         let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
-        if ok != 0 {
-            return Some(status.dw_memory_load.min(100) as f32);
+        if ok != 0 && status.ull_total_phys > 0 {
+            let total_gb = status.ull_total_phys as f64 / (1024.0 * 1024.0 * 1024.0);
+            let avail_gb = status.ull_avail_phys as f64 / (1024.0 * 1024.0 * 1024.0);
+            let used_gb = (total_gb - avail_gb).max(0.0);
+            return Some((
+                used_gb as f32,
+                total_gb as f32,
+                status.dw_memory_load.min(100) as f32,
+            ));
         }
         None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Read system physical RAM utilization (0.0..=100.0) using Win32 `GlobalMemoryStatusEx`.
+pub fn read_ram_usage_pct() -> Option<f32> {
+    read_ram_details().map(|(_, _, pct)| pct)
+}
+
+/// Read Windows system uptime in seconds via `GetTickCount64`.
+pub fn read_uptime_sec() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetTickCount64() -> u64;
+        }
+        Some(unsafe { GetTickCount64() } / 1000)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Read current CPU clock speed (MHz) via `powrprof.dll!CallNtPowerInformation(ProcessorInformation)`.
+pub fn read_cpu_clock_mhz() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::sync::OnceLock;
+
+        #[repr(C)]
+        #[derive(Clone, Copy, Default)]
+        struct ProcessorPowerInformation {
+            number: u32,
+            max_mhz: u32,
+            current_mhz: u32,
+            mhz_limit: u32,
+            max_idle_state: u32,
+            current_idle_state: u32,
+        }
+        type FnCallNtPower =
+            unsafe extern "system" fn(u32, *const c_void, u32, *mut c_void, u32) -> i32;
+        extern "system" {
+            fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
+            fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
+        }
+        struct PowrApi(FnCallNtPower);
+        unsafe impl Send for PowrApi {}
+        unsafe impl Sync for PowrApi {}
+
+        static API: OnceLock<Option<PowrApi>> = OnceLock::new();
+        let api = API.get_or_init(|| unsafe {
+            let h = LoadLibraryA(c"powrprof.dll".as_ptr());
+            if h.is_null() {
+                return None;
+            }
+            let p = GetProcAddress(h, c"CallNtPowerInformation".as_ptr());
+            if p.is_null() {
+                return None;
+            }
+            Some(PowrApi(std::mem::transmute::<*mut c_void, FnCallNtPower>(p)))
+        });
+        let call = api.as_ref()?.0;
+        let count = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(16)
+            .clamp(1, 256);
+        let mut buf = vec![ProcessorPowerInformation::default(); count];
+        let bytes = (buf.len() * std::mem::size_of::<ProcessorPowerInformation>()) as u32;
+        let rc = unsafe {
+            call(
+                11, // ProcessorInformation
+                std::ptr::null(),
+                0,
+                buf.as_mut_ptr().cast(),
+                bytes,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let max_mhz = buf.iter().map(|p| p.current_mhz).max().unwrap_or(0);
+        (max_mhz > 0).then_some(max_mhz as f32)
     }
     #[cfg(not(windows))]
     {
@@ -1089,9 +1183,22 @@ pub fn read_cpu_load_pct() -> Option<f32> {
     }
 }
 
-/// Read NVIDIA GPU power draw (Watts) and GPU utilization (%) via dynamic `nvml.dll`.
-/// Returns `(power_w, utilization_pct)`.
-pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
+#[derive(Debug, Clone, Default)]
+pub struct NvmlMetrics {
+    pub name: Option<String>,
+    pub power_w: Option<f32>,
+    pub power_limit_w: Option<f32>,
+    pub load_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+    pub clock_mhz: Option<f32>,
+    pub mem_clock_mhz: Option<f32>,
+    pub vram_used_gb: Option<f32>,
+    pub vram_total_gb: Option<f32>,
+    pub fan_pct: Option<f32>,
+}
+
+/// Read NVIDIA GPU telemetry via dynamic `nvml.dll`.
+pub fn read_nvml_metrics() -> NvmlMetrics {
     #[cfg(windows)]
     {
         use std::ffi::c_void;
@@ -1102,15 +1209,31 @@ pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
             gpu: u32,
             memory: u32,
         }
+        #[repr(C)]
+        struct NvmlMemory {
+            total: u64,
+            free: u64,
+            used: u64,
+        }
         type FnInit = unsafe extern "C" fn() -> i32;
         type FnGetHandle = unsafe extern "C" fn(u32, *mut *mut c_void) -> i32;
+        type FnGetName = unsafe extern "C" fn(*mut c_void, *mut i8, u32) -> i32;
         type FnGetPower = unsafe extern "C" fn(*mut c_void, *mut u32) -> i32;
         type FnGetUtil = unsafe extern "C" fn(*mut c_void, *mut NvmlUtilization) -> i32;
+        type FnGetTemp = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+        type FnGetClock = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+        type FnGetMem = unsafe extern "C" fn(*mut c_void, *mut NvmlMemory) -> i32;
 
         struct NvmlApi {
             get_handle: FnGetHandle,
+            get_name: Option<FnGetName>,
             get_power: FnGetPower,
+            get_power_limit: Option<FnGetPower>,
             get_util: FnGetUtil,
+            get_temp: Option<FnGetTemp>,
+            get_clock: Option<FnGetClock>,
+            get_mem: Option<FnGetMem>,
+            get_fan: Option<FnGetPower>,
         }
         // Function pointers from loaded nvml.dll are process-lifetime and thread-safe.
         unsafe impl Send for NvmlApi {}
@@ -1138,39 +1261,104 @@ pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
             if init_fn() != 0 {
                 return None;
             }
+            let opt = |sym: *mut c_void| (!sym.is_null()).then_some(sym);
             Some(NvmlApi {
                 get_handle: std::mem::transmute::<*mut c_void, FnGetHandle>(handle_p),
+                get_name: opt(GetProcAddress(h, c"nvmlDeviceGetName".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetName>(p)),
                 get_power: std::mem::transmute::<*mut c_void, FnGetPower>(power_p),
+                get_power_limit: opt(GetProcAddress(h, c"nvmlDeviceGetEnforcedPowerLimit".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetPower>(p)),
                 get_util: std::mem::transmute::<*mut c_void, FnGetUtil>(util_p),
+                get_temp: opt(GetProcAddress(h, c"nvmlDeviceGetTemperature".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetTemp>(p)),
+                get_clock: opt(GetProcAddress(h, c"nvmlDeviceGetClockInfo".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetClock>(p)),
+                get_mem: opt(GetProcAddress(h, c"nvmlDeviceGetMemoryInfo".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetMem>(p)),
+                get_fan: opt(GetProcAddress(h, c"nvmlDeviceGetFanSpeed".as_ptr()))
+                    .map(|p| std::mem::transmute::<*mut c_void, FnGetPower>(p)),
             })
         });
         let Some(api) = api.as_ref() else {
-            return (None, None);
+            return NvmlMetrics::default();
         };
         unsafe {
             let mut dev: *mut c_void = std::ptr::null_mut();
             if (api.get_handle)(0, &mut dev) != 0 || dev.is_null() {
-                return (None, None);
+                return NvmlMetrics::default();
             }
+            let name = api.get_name.and_then(|f| {
+                let mut buf = [0u8; 96];
+                if f(dev, buf.as_mut_ptr().cast(), buf.len() as u32) == 0 {
+                    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                    let s = String::from_utf8_lossy(&buf[..len]).trim().to_string();
+                    (!s.is_empty()).then_some(s)
+                } else {
+                    None
+                }
+            });
             let mut mw: u32 = 0;
-            let power_w = if (api.get_power)(dev, &mut mw) == 0 && mw > 0 {
-                Some(mw as f32 / 1000.0)
-            } else {
-                None
-            };
+            let power_w = ((api.get_power)(dev, &mut mw) == 0 && mw > 0)
+                .then_some(mw as f32 / 1000.0);
+            let power_limit_w = api.get_power_limit.and_then(|f| {
+                let mut lmw: u32 = 0;
+                (f(dev, &mut lmw) == 0 && lmw > 0).then_some(lmw as f32 / 1000.0)
+            });
             let mut util = NvmlUtilization { gpu: 0, memory: 0 };
-            let load_pct = if (api.get_util)(dev, &mut util) == 0 {
-                Some(util.gpu.min(100) as f32)
-            } else {
-                None
-            };
-            (power_w, load_pct)
+            let load_pct = ((api.get_util)(dev, &mut util) == 0)
+                .then_some(util.gpu.min(100) as f32);
+            let temp_c = api.get_temp.and_then(|f| {
+                let mut t: u32 = 0;
+                (f(dev, 0, &mut t) == 0 && t > 0).then_some(t as f32)
+            });
+            let clock_mhz = api.get_clock.and_then(|f| {
+                let mut c: u32 = 0;
+                (f(dev, 0, &mut c) == 0 && c > 0).then_some(c as f32)
+            });
+            let mem_clock_mhz = api.get_clock.and_then(|f| {
+                let mut c: u32 = 0;
+                (f(dev, 2, &mut c) == 0 && c > 0).then_some(c as f32)
+            });
+            let (vram_used_gb, vram_total_gb) = api
+                .get_mem
+                .and_then(|f| {
+                    let mut m = NvmlMemory { total: 0, free: 0, used: 0 };
+                    (f(dev, &mut m) == 0 && m.total > 0).then_some((
+                        Some((m.used as f64 / (1024.0 * 1024.0 * 1024.0)) as f32),
+                        Some((m.total as f64 / (1024.0 * 1024.0 * 1024.0)) as f32),
+                    ))
+                })
+                .unwrap_or((None, None));
+            let fan_pct = api.get_fan.and_then(|f| {
+                let mut s: u32 = 0;
+                (f(dev, &mut s) == 0).then_some(s.min(100) as f32)
+            });
+            NvmlMetrics {
+                name,
+                power_w,
+                power_limit_w,
+                load_pct,
+                temp_c,
+                clock_mhz,
+                mem_clock_mhz,
+                vram_used_gb,
+                vram_total_gb,
+                fan_pct,
+            }
         }
     }
     #[cfg(not(windows))]
     {
-        (None, None)
+        NvmlMetrics::default()
     }
+}
+
+/// Read NVIDIA GPU power draw (Watts) and GPU utilization (%) via dynamic `nvml.dll`.
+/// Returns `(power_w, utilization_pct)`.
+pub fn read_nvml_power_and_load() -> (Option<f32>, Option<f32>) {
+    let m = read_nvml_metrics();
+    (m.power_w, m.load_pct)
 }
 
 /// Prefix used for Windows DPAPI-encrypted secret strings stored on disk.

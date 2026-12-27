@@ -14,8 +14,8 @@ use axum::{
     Json, Router,
 };
 use rgb_core::{
-    BoxedDevice, DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot, ProcessRule,
-    Profile, RgbColor, RgbEngine, UiMode,
+    BoxedDevice, DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot,
+    PcTelemetrySnapshot, ProcessRule, Profile, RgbColor, RgbEngine, TrayIconStyle, UiMode,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -68,6 +68,7 @@ struct StatusResponse {
     process_rules: Vec<ProcessRule>,
     language: Option<String>,
     preferred_ui: UiMode,
+    tray_icon_style: TrayIconStyle,
     lan_enabled: bool,
     auth_required: bool,
     plugins: PluginsSummary,
@@ -104,6 +105,7 @@ struct AutomationReq {
     hardware_offload: Option<bool>,
     language: Option<String>,
     preferred_ui: Option<UiMode>,
+    tray_icon_style: Option<TrayIconStyle>,
 }
 
 #[derive(Deserialize)]
@@ -247,6 +249,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/ha/refresh", post(post_ha_refresh))
         .route("/api/plugins/ha/entity/control", post(post_ha_entity_control))
         .route("/api/hardware/report", post(post_hardware_report))
+        .route("/api/telemetry", get(get_telemetry))
         .route("/api/catalog", get(get_catalog))
         .route("/api/import/external", post(post_import_external))
         .route("/api/settings/export", get(get_settings_export))
@@ -370,6 +373,7 @@ fn build_status(st: &AppState) -> StatusResponse {
         process_rules: engine.process_rules(),
         language: engine.language(),
         preferred_ui: engine.preferred_ui(),
+        tray_icon_style: engine.tray_icon_style(),
         lan_enabled: st.lan_enabled,
         auth_required: st.api_token.is_some(),
         plugins: st.plugins.summary(),
@@ -378,6 +382,10 @@ fn build_status(st: &AppState) -> StatusResponse {
 
 async fn get_status(State(st): State<AppState>) -> Json<StatusResponse> {
     Json(build_status(&st))
+}
+
+async fn get_telemetry(State(st): State<AppState>) -> Json<PcTelemetrySnapshot> {
+    Json(st.plugins.pc_telemetry())
 }
 
 async fn get_devices(State(st): State<AppState>) -> Json<Vec<DeviceSnapshot>> {
@@ -528,6 +536,9 @@ async fn post_automation(
     }
     if let Some(mode) = req.preferred_ui {
         st.engine.set_preferred_ui(mode);
+    }
+    if let Some(style) = req.tray_icon_style {
+        st.engine.set_tray_icon_style(style);
     }
     st.automation.sync(&st.engine);
     Json(build_status(&st))

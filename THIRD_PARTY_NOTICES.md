@@ -55,6 +55,6 @@ Full MIT license notice applies to each unmodified upstream distribution bundle 
 
 ---
 
-## Trademarks
+## Trademarks & Non-Affiliation Disclaimer
 
-*Logitech, G HUB, Lightspeed, NZXT, Kraken, Colorful, iGame, Corsair, Vengeance, NVIDIA,* and *Windows* are registered trademarks or trademarks of their respective owners and are referenced solely under nominative fair use to indicate hardware compatibility. `rgb4all` is an independent project by Berkan Özkan and is not affiliated with or endorsed by any hardware vendor.
+All product names, logos, and brands mentioned in `rgb4all` (including but not limited to *Logitech, G HUB, Lightspeed, Logi Bolt, NZXT, Kraken, Colorful, iGame, Corsair, Vengeance, NVIDIA, GeForce, Intel, AMD, Razer, SteelSeries, Philips, Home Assistant,* and *Windows*) are the property of their respective owners and are used solely for hardware identification and compatibility purposes. `rgb4all` is an independent open-source project by Berkan Özkan and is not affiliated with, endorsed by, or sponsored by any of the mentioned manufacturers.

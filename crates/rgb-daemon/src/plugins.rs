@@ -508,6 +508,105 @@ impl PluginManager {
             .clone()
     }
 
+    pub fn cpu_power_w(&self) -> Option<f32> {
+        let guard = self.fan_pawnio.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|p| p.read_cpu_power_w())
+    }
+
+    pub fn pc_telemetry(&self) -> rgb_core::PcTelemetrySnapshot {
+        let lhm = self.engine.lhm();
+        let fsnap = self.fan_snapshot();
+        let nvml = rgb_core::win_os::read_nvml_metrics();
+        let win_cpu_load = rgb_core::win_os::read_cpu_load_pct();
+        let ram_details = rgb_core::win_os::read_ram_details();
+        let cpu_clock_mhz = rgb_core::win_os::read_cpu_clock_mhz();
+        let uptime_sec = rgb_core::win_os::read_uptime_sec();
+        let pawnio_cpu_w = self.cpu_power_w();
+
+        let cpu_load = lhm.cpu_load_pct.or(win_cpu_load);
+        let cpu_temp = fsnap
+            .temp_sensors
+            .iter()
+            .find(|t| t.id.to_ascii_lowercase().contains("intelcpu") || t.name.to_ascii_lowercase().contains("cpu"))
+            .and_then(|t| t.temp_c)
+            .or(lhm.cpu_temp_c);
+        let cpu_power = pawnio_cpu_w
+            .or(lhm.cpu_power_w)
+            .or_else(|| cpu_load.map(|l| (15.0 + l * 0.85).clamp(15.0, 180.0)));
+
+        let gpu_temp = nvml
+            .temp_c
+            .or_else(|| {
+                fsnap
+                    .temp_sensors
+                    .iter()
+                    .find(|t| t.id.to_ascii_lowercase().contains("nvapi") || t.name.to_ascii_lowercase().contains("gpu"))
+                    .and_then(|t| t.temp_c)
+            })
+            .or(lhm.gpu_temp_c);
+        let gpu_power = nvml.power_w.or(lhm.gpu_power_w);
+        let gpu_load = nvml.load_pct.or(lhm.gpu_load_pct);
+        let gpu_fan = fsnap
+            .fan_sensors
+            .iter()
+            .find(|f| f.id.to_ascii_lowercase().contains("nvapi"));
+        let liquid_temp = fsnap
+            .temp_sensors
+            .iter()
+            .find(|t| t.id.to_ascii_lowercase().contains("1e71"))
+            .and_then(|t| t.temp_c);
+
+        let pc_power = match (cpu_power, gpu_power) {
+            (Some(c), Some(g)) => Some(c + g + 35.0),
+            (Some(c), None) => Some(c + 45.0),
+            (None, Some(g)) => Some(g + 55.0),
+            _ => None,
+        };
+
+        let fans = fsnap
+            .fan_sensors
+            .iter()
+            .map(|f| rgb_core::FanTelemetryItem {
+                id: f.id.clone(),
+                name: f.name.clone(),
+                rpm: f.rpm.map(|r| r.max(0.0).round() as u32),
+                pct: f.duty_pct,
+            })
+            .collect();
+
+        rgb_core::PcTelemetrySnapshot {
+            cpu: rgb_core::CpuTelemetry {
+                name: None,
+                load_pct: cpu_load,
+                temp_c: cpu_temp,
+                power_w: cpu_power,
+                clock_mhz: cpu_clock_mhz,
+            },
+            ram: rgb_core::RamTelemetry {
+                used_gb: ram_details.map(|(u, _, _)| u),
+                total_gb: ram_details.map(|(_, t, _)| t),
+                used_pct: ram_details.map(|(_, _, p)| p).or(lhm.ram_used_pct),
+            },
+            gpu: rgb_core::GpuTelemetry {
+                name: nvml.name,
+                util_pct: gpu_load,
+                temp_c: gpu_temp,
+                power_w: gpu_power,
+                power_limit_w: nvml.power_limit_w,
+                clock_mhz: nvml.clock_mhz,
+                mem_clock_mhz: nvml.mem_clock_mhz,
+                vram_used_gb: nvml.vram_used_gb,
+                vram_total_gb: nvml.vram_total_gb,
+                fan_pct: nvml.fan_pct.or_else(|| gpu_fan.and_then(|f| f.duty_pct)),
+                fan_rpm: gpu_fan.and_then(|f| f.rpm).map(|r| r.max(0.0).round() as u32),
+            },
+            liquid_temp_c: liquid_temp,
+            pc_power_w: pc_power,
+            uptime_sec,
+            fans,
+        }
+    }
+
     pub async fn install_fan(self: &Arc<Self>) -> FanDashboardSnapshot {
         if is_pawnio_driver_installed() {
             if let Err(e) = ensure_pawnio_modules(&self.plugins_dir).await {
@@ -1209,8 +1308,9 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
                 let gpu_load = nvml_load.or(lhm.gpu_load_pct);
                 let ram_pct = win_ram.or(lhm.ram_used_pct);
                 let gpu_w = nvml_power.or(lhm.gpu_power_w);
-                let cpu_w = lhm
-                    .cpu_power_w
+                let cpu_w = mgr_pub
+                    .cpu_power_w()
+                    .or(lhm.cpu_power_w)
                     .or_else(|| cpu_load.map(|l| (15.0 + l * 0.85).clamp(15.0, 180.0)));
                 let pc_w = match (cpu_w, gpu_w) {
                     (Some(c), Some(g)) => Some(c + g + 35.0),

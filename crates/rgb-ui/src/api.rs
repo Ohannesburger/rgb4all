@@ -75,6 +75,8 @@ pub struct StatusResponse {
     #[serde(default)]
     pub preferred_ui: UiMode,
     #[serde(default)]
+    pub tray_icon_style: rgb_core::TrayIconStyle,
+    #[serde(default)]
     pub lan_enabled: bool,
     #[serde(default)]
     pub auth_required: bool,
@@ -335,6 +337,7 @@ pub struct AutomationPatch {
     pub hardware_offload: Option<bool>,
     pub language: Option<String>,
     pub preferred_ui: Option<UiMode>,
+    pub tray_icon_style: Option<rgb_core::TrayIconStyle>,
 }
 
 #[derive(Debug, Clone)]
@@ -544,6 +547,7 @@ impl ApiWorker {
                                 "hardware_offload": patch.hardware_offload,
                                 "language": patch.language,
                                 "preferred_ui": patch.preferred_ui,
+                                "tray_icon_style": patch.tray_icon_style,
                             });
                             client.emit_status_result(
                                 client.post_json("/api/automation", &body),

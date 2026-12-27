@@ -163,6 +163,23 @@ pub fn now_epoch_sec() -> u64 {
         .unwrap_or(0)
 }
 
+fn logitech_slot_key(id: &str) -> Option<String> {
+    let low = id.to_ascii_lowercase();
+    let rest = low
+        .strip_prefix("logitech-bat-")
+        .or_else(|| low.strip_prefix("logitech-"))?;
+    let (pid, slot) = rest.split_once('-')?;
+    if pid.len() == 4
+        && slot.len() == 2
+        && pid.chars().all(|c| c.is_ascii_hexdigit())
+        && slot.chars().all(|c| c.is_ascii_hexdigit())
+    {
+        Some(format!("{pid}-{slot}"))
+    } else {
+        None
+    }
+}
+
 impl BatteryPluginState {
     pub fn load_or_default(path: &Path) -> Self {
         match std::fs::read_to_string(path) {
@@ -187,6 +204,18 @@ impl BatteryPluginState {
         let mut seen_ids = HashSet::new();
 
         for sample in samples {
+            if let Some(slot_key) = logitech_slot_key(&sample.id) {
+                if let Some(pos) = self.devices.iter().position(|d| {
+                    d.id != sample.id && logitech_slot_key(&d.id).as_deref() == Some(&slot_key)
+                }) {
+                    if sample.raw.percent.is_some() || self.devices[pos].percent.is_none() {
+                        self.devices.remove(pos);
+                    } else {
+                        seen_ids.insert(self.devices[pos].id.clone());
+                        continue;
+                    }
+                }
+            }
             seen_ids.insert(sample.id.clone());
             let new_state = classify_state(&sample.raw, self.config.smart_sleep_detection);
             let existing = self.devices.iter_mut().find(|d| d.id == sample.id);
@@ -417,6 +446,18 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
                 if claimed_ids.contains(&id) {
                     continue;
                 }
+                if let Some(slot_key) = logitech_slot_key(&id) {
+                    if let Some(pos) = samples.iter().position(|s| {
+                        logitech_slot_key(&s.id).as_deref() == Some(&slot_key)
+                    }) {
+                        if raw.percent.is_some() && samples[pos].raw.percent.is_none() {
+                            let removed = samples.remove(pos);
+                            claimed_ids.remove(&removed.id);
+                        } else {
+                            continue;
+                        }
+                    }
+                }
                 claimed_ids.insert(id.clone());
                 found_for_info = true;
                 let connection = if raw.wired {
@@ -623,5 +664,48 @@ mod tests {
         assert_eq!(info_bt.percent, Some(85));
         assert!(!info_bt.charging);
         assert!(!info_bt.wired);
+    }
+
+    #[test]
+    fn deduplicates_logitech_engine_and_bolt_ids_by_pid_slot() {
+        let mut st = BatteryPluginState::default();
+        st.apply_samples(
+            vec![
+                BatterySample {
+                    id: "logitech-c548-02".into(),
+                    name: "Logitech MX Master 3S".into(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Mouse,
+                    connection: "Lightspeed 2.4GHz".into(),
+                    raw: RawBatteryInfo {
+                        percent: None,
+                        voltage_mv: None,
+                        charging: false,
+                        full: false,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+                BatterySample {
+                    id: "logitech-bat-c548-02".into(),
+                    name: "MX Master 3S".into(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Mouse,
+                    connection: "HID++ Wireless".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(85),
+                        voltage_mv: Some(4020),
+                        charging: false,
+                        full: false,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+            ],
+            5_000,
+        );
+        assert_eq!(st.devices.len(), 1);
+        assert_eq!(st.devices[0].id, "logitech-bat-c548-02");
+        assert_eq!(st.devices[0].percent, Some(85));
     }
 }

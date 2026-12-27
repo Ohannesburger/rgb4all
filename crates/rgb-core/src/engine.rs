@@ -4,7 +4,7 @@ use crate::lhm::{poll_lhm, LhmSnapshot};
 use crate::types::{
     AppConfig, DeviceInfo, DeviceSnapshot, DeviceState, Effect, HistoryEntry, MouseTuningInfo,
     MouseTuningPatch,
-    PersistedState, ProcessRule, Profile, RawBatteryInfo, RgbColor, UiMode,
+    PersistedState, ProcessRule, Profile, RawBatteryInfo, RgbColor, TrayIconStyle, UiMode,
 };
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -50,6 +50,7 @@ pub struct RgbEngine {
     hardware_offload_enabled: Mutex<bool>,
     language: Mutex<Option<String>>,
     preferred_ui: Mutex<UiMode>,
+    tray_icon_style: Mutex<TrayIconStyle>,
     state_path: Option<PathBuf>,
     notify: Arc<Notify>,
     events_tx: broadcast::Sender<EngineEvent>,
@@ -181,6 +182,10 @@ impl RgbEngine {
             .as_ref()
             .map(|ps| ps.preferred_ui)
             .unwrap_or_default();
+        let tray_icon_style = persisted
+            .as_ref()
+            .map(|ps| ps.tray_icon_style)
+            .unwrap_or_default();
 
         let (events_tx, _) = broadcast::channel(64);
         let engine = Arc::new(Self {
@@ -201,6 +206,7 @@ impl RgbEngine {
             hardware_offload_enabled: Mutex::new(hardware_offload),
             language: Mutex::new(language),
             preferred_ui: Mutex::new(preferred_ui),
+            tray_icon_style: Mutex::new(tray_icon_style),
             state_path,
             notify: Arc::new(Notify::new()),
             events_tx,
@@ -353,6 +359,20 @@ impl RgbEngine {
         let mut g = lock_unpoisoned(&self.preferred_ui);
         if *g != mode {
             *g = mode;
+            drop(g);
+            self.persist_state();
+            let _ = self.events_tx.send(EngineEvent::StateUpdated);
+        }
+    }
+
+    pub fn tray_icon_style(&self) -> TrayIconStyle {
+        *lock_unpoisoned(&self.tray_icon_style)
+    }
+
+    pub fn set_tray_icon_style(&self, style: TrayIconStyle) {
+        let mut g = lock_unpoisoned(&self.tray_icon_style);
+        if *g != style {
+            *g = style;
             drop(g);
             self.persist_state();
             let _ = self.events_tx.send(EngineEvent::StateUpdated);
@@ -905,6 +925,7 @@ impl RgbEngine {
         let hardware_offload = *lock_unpoisoned(&self.hardware_offload_enabled);
         let language = lock_unpoisoned(&self.language).clone();
         let preferred_ui = *lock_unpoisoned(&self.preferred_ui);
+        let tray_icon_style = *lock_unpoisoned(&self.tray_icon_style);
         let devices = {
             let guard = lock_unpoisoned(&self.devices);
             guard
@@ -926,6 +947,7 @@ impl RgbEngine {
             hardware_offload,
             language,
             preferred_ui,
+            tray_icon_style,
         };
         if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
             let tmp = path.with_extension("json.tmp");

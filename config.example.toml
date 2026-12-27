@@ -3,9 +3,9 @@ hardware_offload = true
 
 [server]
 bind = "0.0.0.0:7878"
-# Set to false to restrict the HTTP/WebSocket panel to 127.0.0.1 (local-only)
-lan_enabled = true
-# Optional API token required on /api/* and /ws when non-empty (Authorization: Bearer <token> or X-API-Token)
+# Set to true ONLY when api_token is also configured (without api_token, rgb4all forces 127.0.0.1 loopback)
+lan_enabled = false
+# API token required on /api/* and /ws when lan_enabled = true (Authorization: Bearer <token> or X-API-Token)
 # api_token = "change-me"
 fps = 60
 lhm_url = "http://127.0.0.1:8085/data.json"

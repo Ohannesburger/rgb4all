@@ -1759,24 +1759,76 @@ impl RgbUiApp {
             let spacing = 10.0;
             let card_w = ((avail_w - spacing * ((cols - 1) as f32)) / (cols as f32)).max(240.0);
 
-            for (row_idx, chunk) in filtered.chunks(cols).enumerate() {
-                if row_idx > 0 {
-                    ui.add_space(spacing);
+            let (rgb_devs, non_rgb_devs): (Vec<&DeviceSnapshot>, Vec<&DeviceSnapshot>) =
+                filtered.into_iter().partition(|d| !d.info.zones.is_empty());
+
+            if !rgb_devs.is_empty() {
+                self.draw_devices_masonry(ui, &rgb_devs, master_on, cols, card_w, spacing);
+            }
+            if !non_rgb_devs.is_empty() {
+                if !rgb_devs.is_empty() {
+                    ui.add_space(14.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "{} ({})",
+                            tr(lang, "hdr_non_rgb_devices"),
+                            non_rgb_devs.len()
+                        ))
+                        .size(11.5)
+                        .strong()
+                        .color(TEXT_MUTED),
+                    );
+                    ui.add_space(6.0);
                 }
-                // CRITICAL: horizontal_top keeps every card in the row aligned to the exact same top Y!
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = spacing;
-                    for d in chunk {
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(card_w, 0.0),
-                            Layout::top_down(Align::Min),
-                            |ui| {
-                                ui.set_width(card_w);
-                                self.draw_device_card(ui, d, master_on, card_w);
-                            },
-                        );
-                    }
-                });
+                self.draw_devices_masonry(ui, &non_rgb_devs, master_on, cols, card_w, spacing);
+            }
+        });
+    }
+
+    fn draw_devices_masonry(
+        &mut self,
+        ui: &mut Ui,
+        devs: &[&DeviceSnapshot],
+        master_on: bool,
+        cols: usize,
+        card_w: f32,
+        spacing: f32,
+    ) {
+        let mut col_items: Vec<Vec<&DeviceSnapshot>> = vec![Vec::new(); cols];
+        let mut col_weights = vec![0usize; cols];
+        for &d in devs {
+            let weight = if d.info.brand == DeviceBrand::Logitech
+                && d.info.kind == DeviceKind::Mouse
+            {
+                2
+            } else {
+                1
+            };
+            let target_col = col_weights
+                .iter()
+                .enumerate()
+                .min_by_key(|&(_, w)| *w)
+                .map(|(idx, _)| idx)
+                .unwrap_or(0);
+            col_items[target_col].push(d);
+            col_weights[target_col] += weight;
+        }
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = spacing;
+            for list in col_items {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(card_w, 0.0),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(card_w);
+                        for (idx, d) in list.into_iter().enumerate() {
+                            if idx > 0 {
+                                ui.add_space(spacing);
+                            }
+                            self.draw_device_card(ui, d, master_on, card_w);
+                        }
+                    },
+                );
             }
         });
     }
@@ -4065,6 +4117,38 @@ impl RgbUiApp {
                 }
             });
             ui.label(RichText::new(tr(lang, "settings_uimode_hint")).size(11.0).color(TEXT_MUTED));
+            ui.add_space(6.0);
+            let current_tray = self
+                .status
+                .as_ref()
+                .map(|s| s.tray_icon_style)
+                .unwrap_or(rgb_core::TrayIconStyle::MonoWhite);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                ui.label(RichText::new(tr(lang, "settings_lbl_tray_icon")).size(12.0).strong());
+                for (lbl_key, target) in [
+                    ("tray_style_white", rgb_core::TrayIconStyle::MonoWhite),
+                    ("tray_style_cyan", rgb_core::TrayIconStyle::MonoCyan),
+                    ("tray_style_color", rgb_core::TrayIconStyle::ColorMascot),
+                ] {
+                    let active = current_tray == target;
+                    let btn = egui::Button::new(
+                        RichText::new(tr(lang, lbl_key)).size(11.5).strong().color(if active {
+                            Color32::from_rgb(5, 17, 29)
+                        } else {
+                            TEXT_MUTED
+                        }),
+                    )
+                    .fill(if active { CYAN } else { SURFACE_ELEVATED })
+                    .corner_radius(CornerRadius::same(255));
+                    if ui.add(btn).clicked() && !active {
+                        self.worker.send(ApiCommand::UpdateAutomation(AutomationPatch {
+                            tray_icon_style: Some(target),
+                            ..Default::default()
+                        }));
+                    }
+                }
+            });
             ui.label(RichText::new(tr(lang, "setup_ram_note")).size(11.0).color(TEXT_MUTED));
         });
 
@@ -4463,6 +4547,18 @@ impl RgbUiApp {
 
         self.draw_battery_settings_card(ui);
         self.draw_fan_settings_card(ui);
+
+        ui.add_space(10.0);
+        glass_frame().show(ui, |ui| {
+            let w = ui.available_width();
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            ui.label(
+                RichText::new(tr(lang, "trademark_disclaimer"))
+                    .size(10.5)
+                    .color(TEXT_MUTED),
+            );
+        });
     }
 
     fn draw_modals(&mut self, ctx: &egui::Context) {

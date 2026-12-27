@@ -173,7 +173,19 @@ fn open_preferred_ui(engine: &RgbEngine, panel_url: &str) {
     }
 }
 
-const TRAY_ICON_RGBA: &[u8] = include_bytes!("../assets/tray_64.rgba");
+const TRAY_WHITE_RGBA: &[u8] = include_bytes!("../assets/tray_white_64.rgba");
+const TRAY_CYAN_RGBA: &[u8] = include_bytes!("../assets/tray_cyan_64.rgba");
+const TRAY_COLOR_RGBA: &[u8] = include_bytes!("../assets/tray_color_64.rgba");
+
+#[cfg(windows)]
+fn build_tray_icon(style: rgb_core::TrayIconStyle) -> std::result::Result<tray_icon::Icon, String> {
+    let bytes = match style {
+        rgb_core::TrayIconStyle::MonoWhite => TRAY_WHITE_RGBA,
+        rgb_core::TrayIconStyle::MonoCyan => TRAY_CYAN_RGBA,
+        rgb_core::TrayIconStyle::ColorMascot => TRAY_COLOR_RGBA,
+    };
+    tray_icon::Icon::from_rgba(bytes.to_vec(), 64, 64).map_err(|e| e.to_string())
+}
 
 #[cfg(windows)]
 pub fn run_tray_loop(
@@ -183,7 +195,7 @@ pub fn run_tray_loop(
 ) {
     use tray_icon::{
         menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
-        Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
+        MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent,
     };
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -193,7 +205,8 @@ pub fn run_tray_loop(
 
     let main_tid = unsafe { GetCurrentThreadId() };
 
-    let icon = match Icon::from_rgba(TRAY_ICON_RGBA.to_vec(), 64, 64) {
+    let mut active_style = engine.tray_icon_style();
+    let icon = match build_tray_icon(active_style) {
         Ok(i) => i,
         Err(e) => {
             tracing::warn!("Failed to build tray icon: {}", e);
@@ -289,6 +302,7 @@ pub fn run_tray_loop(
     let id_quit = item_quit.id().clone();
     let update_busy = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
+    let engine_for_timer = Arc::clone(&engine);
     let plugins_for_quit = Arc::clone(&plugins);
     let menu_rx = MenuEvent::receiver();
     std::thread::spawn(move || {
@@ -321,22 +335,33 @@ pub fn run_tray_loop(
         }
     });
 
+    let mut tick_count: u32 = 0;
     unsafe {
-        SetTimer(std::ptr::null_mut(), 1, 30_000, None);
+        SetTimer(std::ptr::null_mut(), 1, 2_000, None);
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
             if msg.message == WM_TIMER {
-                let default_tip = concat!(
-                    "rgb4all v",
-                    env!("CARGO_PKG_VERSION"),
-                    " (Click to open preferred UI)"
-                );
-                let tip = if let Some(bat) = plugins.tray_battery_summary() {
-                    format!("rgb4all v{} — {bat}", env!("CARGO_PKG_VERSION"))
-                } else {
-                    default_tip.to_string()
-                };
-                let _ = tray.set_tooltip(Some(&tip));
+                let desired_style = engine_for_timer.tray_icon_style();
+                if desired_style != active_style {
+                    if let Ok(new_icon) = build_tray_icon(desired_style) {
+                        let _ = tray.set_icon(Some(new_icon));
+                        active_style = desired_style;
+                    }
+                }
+                tick_count = tick_count.wrapping_add(1);
+                if tick_count % 15 == 1 {
+                    let default_tip = concat!(
+                        "rgb4all v",
+                        env!("CARGO_PKG_VERSION"),
+                        " (Click to open preferred UI)"
+                    );
+                    let tip = if let Some(bat) = plugins.tray_battery_summary() {
+                        format!("rgb4all v{} — {bat}", env!("CARGO_PKG_VERSION"))
+                    } else {
+                        default_tip.to_string()
+                    };
+                    let _ = tray.set_tooltip(Some(&tip));
+                }
             }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

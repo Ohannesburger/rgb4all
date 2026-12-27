@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.8.3-beta.6] - 2026-12-27
+
+### Native PC Telemetry API, MX Master 3S Dedupe, Masonry Layout, LAN/PawnIO Hardening & Brand Kit
+- **Native PC Telemetry (`GET /api/telemetry`, zero external LHM required):** Added unified PC telemetry JSON combining Win32 CPU load/clock/uptime & `GlobalMemoryStatusEx` RAM GB, full `nvml.dll` GPU metrics (temp, power, power limit, core/mem clocks, VRAM used/total, fan %), PawnIO Intel RAPL MSR (`0x611`) real CPU Watts, and `plugin-fan` RPM/% + NZXT liquid temperature.
+- **Power & Battery Duplicate MX Master 3S Fix (`plugin-battery`):** Deduplicated engine non-RGB discovery (`logitech-c548-02`) vs standalone Bolt/Unifying battery probes (`logitech-bat-c548-02`) by `PID + dev_idx`, keeping one live `%` card.
+- **Hardware Panel Ordering & Dynamic Masonry (`rgb-ui`):** Placed Non-RGB peripherals below RGB devices in a dedicated section and replaced rigid row chunks with balanced dynamic column masonry so cards of varying heights leave zero vertical gaps.
+- **Security Hardening (`rgb-core`, `plugin-fan`, `plugin-ha`):** Defaulted `lan_enabled = false` in `config.example.toml` and forced loopback fallback when `lan_enabled = true` without `api_token`; pinned SHA-256 hashes for `IntelMSR.bin` and `LpcIO.bin` downloads; blocked cloud metadata hosts (`169.254.169.254`, `metadata.google.internal`) in HA URL validation while preserving local `http://` and LAN IPs.
+- **Brand Kit, 3-Mode Tray Icon & Legal Trademark Disclaimer:** Set monochrome white tray icon as default with a 3-option Settings selector (`Mono White`, `Mono Cyan`, `Color Mascot`), applied the refreshed icon/header/video kit across app, website, and READMEs, and added EN/TR trademark & non-affiliation disclaimers across UI Settings, `site/index.html`, `README.md`, `docs/README.tr.md`, and `THIRD_PARTY_NOTICES.md`.
+
 ## [v0.8.0] - 2026-12-26
 
 ### Home Assistant Integration, Power/Load Telemetry, Ambilight 2-Stage Sync, Vector Heart Icons & User Hardware Report

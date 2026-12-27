@@ -430,6 +430,15 @@ pub enum UiMode {
     Web,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TrayIconStyle {
+    #[default]
+    MonoWhite,
+    MonoCyan,
+    ColorMascot,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PersistedState {
     pub master_power: bool,
@@ -456,6 +465,63 @@ pub struct PersistedState {
     pub language: Option<String>,
     #[serde(default)]
     pub preferred_ui: UiMode,
+    #[serde(default)]
+    pub tray_icon_style: TrayIconStyle,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuTelemetry {
+    pub name: Option<String>,
+    pub load_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+    pub power_w: Option<f32>,
+    pub clock_mhz: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RamTelemetry {
+    pub used_gb: Option<f32>,
+    pub total_gb: Option<f32>,
+    pub used_pct: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuTelemetry {
+    pub name: Option<String>,
+    pub util_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+    pub power_w: Option<f32>,
+    pub power_limit_w: Option<f32>,
+    pub clock_mhz: Option<f32>,
+    pub mem_clock_mhz: Option<f32>,
+    pub vram_used_gb: Option<f32>,
+    pub vram_total_gb: Option<f32>,
+    pub fan_pct: Option<f32>,
+    pub fan_rpm: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FanTelemetryItem {
+    pub id: String,
+    pub name: String,
+    pub rpm: Option<u32>,
+    pub pct: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PcTelemetrySnapshot {
+    pub cpu: CpuTelemetry,
+    pub ram: RamTelemetry,
+    pub gpu: GpuTelemetry,
+    pub liquid_temp_c: Option<f32>,
+    pub pc_power_w: Option<f32>,
+    pub uptime_sec: Option<u64>,
+    pub fans: Vec<FanTelemetryItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -487,8 +553,12 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
+    pub fn lan_refused_without_token(&self) -> bool {
+        self.lan_enabled && self.active_token().is_none()
+    }
+
     pub fn effective_bind(&self) -> String {
-        if self.lan_enabled {
+        if self.lan_enabled && self.active_token().is_some() {
             return self.bind.clone();
         }
         if let Some(port) = self.bind.strip_prefix("0.0.0.0:") {
@@ -1028,8 +1098,13 @@ mod tests {
     fn server_effective_bind_respects_lan_flag() {
         let mut s = ServerConfig::default();
         assert!(!s.lan_enabled);
+        assert!(!s.lan_refused_without_token());
         assert_eq!(s.effective_bind(), "127.0.0.1:7878");
         s.lan_enabled = true;
+        assert!(s.lan_refused_without_token());
+        assert_eq!(s.effective_bind(), "127.0.0.1:7878");
+        s.api_token = Some("secret-token".to_string());
+        assert!(!s.lan_refused_without_token());
         assert_eq!(s.effective_bind(), "0.0.0.0:7878");
     }
 }

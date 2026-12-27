@@ -120,7 +120,8 @@ impl Default for HaPluginConfig {
     }
 }
 
-/// Allow both `http://` and `https://` for local Home Assistant instances; reject other schemes.
+/// Allow both `http://` and `https://` for local Home Assistant instances; reject other schemes
+/// and cloud metadata endpoints (`169.254.169.254`, `metadata.google.internal`).
 pub fn is_valid_http_url(url: &str) -> bool {
     let trimmed = url.trim();
     if trimmed.is_empty() {
@@ -133,7 +134,21 @@ pub fn is_valid_http_url(url: &str) -> bool {
     else {
         return false;
     };
-    !rest.is_empty() && !rest.starts_with('/') && !rest.chars().any(char::is_whitespace)
+    if rest.is_empty() || rest.starts_with('/') || rest.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let host = if host_port.starts_with('[') {
+        host_port
+            .trim_start_matches('[')
+            .split(']')
+            .next()
+            .unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    !host.is_empty() && host != "169.254.169.254" && host != "metadata.google.internal"
 }
 
 impl HaPluginConfig {
@@ -378,6 +393,8 @@ mod tests {
         assert!(!is_valid_http_url("file:///etc/passwd"));
         assert!(!is_valid_http_url("http://"));
         assert!(!is_valid_http_url(""));
+        assert!(!is_valid_http_url("http://169.254.169.254/latest/meta-data"));
+        assert!(!is_valid_http_url("http://metadata.google.internal/computeMetadata/v1/"));
     }
 
     #[test]
