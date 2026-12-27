@@ -17,10 +17,11 @@ members = [
     "crates/plugin-ha",
     "crates/rgb-daemon",
     "crates/rgb-ui",
+    "crates/rgb-ui-tauri",
 ]
 
 [workspace.package]
-version = "0.8.3"
+version = "0.8.4-beta.1"
 edition = "2021"
 authors = ["Berkan Ozkan <berkanozkan@ymail.com>"]
 license = "GPL-2.0-or-later"

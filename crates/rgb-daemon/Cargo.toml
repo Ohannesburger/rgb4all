@@ -42,7 +42,7 @@ tracing-subscriber.workspace = true
 zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-tray-icon = "0.19"
+tray-icon = { version = "0.29", default-features = false }
 windows-sys.workspace = true
 
 [target.'cfg(windows)'.build-dependencies]
