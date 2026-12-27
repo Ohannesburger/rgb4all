@@ -192,7 +192,8 @@ pub struct RgbUiApp {
     mouse_dpi_draft: HashMap<String, u16>,
     mouse_hz_draft: HashMap<String, u16>,
     mouse_ss_thresh_draft: HashMap<String, u8>,
-    mouse_tuning_requested: std::collections::HashSet<String>,
+    mouse_tuning_requested: HashMap<String, Instant>,
+    mouse_sidetone_draft: HashMap<String, u8>,
     button_actions: HashMap<String, HashMap<u16, rgb_core::ButtonAction>>,
     button_actions_gshift: HashMap<String, HashMap<u16, rgb_core::ButtonAction>>,
     button_layer_active: HashMap<String, u8>,
@@ -348,7 +349,8 @@ impl RgbUiApp {
             mouse_dpi_draft: HashMap::new(),
             mouse_hz_draft: HashMap::new(),
             mouse_ss_thresh_draft: HashMap::new(),
-            mouse_tuning_requested: std::collections::HashSet::new(),
+            mouse_tuning_requested: HashMap::new(),
+            mouse_sidetone_draft: HashMap::new(),
             button_actions: HashMap::new(),
             button_actions_gshift: HashMap::new(),
             button_layer_active: HashMap::new(),
@@ -2137,12 +2139,18 @@ impl RgbUiApp {
                 }
             }
 
-            // Logitech HID++ 2.0 Peripheral Tuning (DPI, Polling Rate, SmartShift, Programmable Buttons)
-            if matches!(d.info.kind, DeviceKind::Mouse | DeviceKind::Keyboard)
+            // Logitech HID++ 2.0 Peripheral Tuning (DPI, Polling Rate, SmartShift, Sidetone, Programmable Buttons)
+            if matches!(d.info.kind, DeviceKind::Mouse | DeviceKind::Keyboard | DeviceKind::Headset)
                 && d.info.brand == DeviceBrand::Logitech
                 && self.daemon_online
             {
-                if self.mouse_tuning_requested.insert(id.clone()) {
+                let should_fetch = !self.mouse_tuning.contains_key(&id)
+                    && self
+                        .mouse_tuning_requested
+                        .get(&id)
+                        .is_none_or(|t| t.elapsed() >= Duration::from_secs(10));
+                if should_fetch {
+                    self.mouse_tuning_requested.insert(id.clone(), Instant::now());
                     self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
                     self.worker.send(ApiCommand::FetchButtonActions {
                         device_id: id.clone(),
@@ -2151,6 +2159,32 @@ impl RgbUiApp {
                     self.worker.send(ApiCommand::FetchButtonActions {
                         device_id: id.clone(),
                         layer: 1,
+                    });
+                }
+                if !self.mouse_tuning.contains_key(&id) {
+                    let is_tr = matches!(lang, Lang::Tr);
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        if styled_icon_button(
+                            ui,
+                            Some(VectorIcon::Refresh { spin_angle: 0 }),
+                            if is_tr { "Kontrolleri Algıla" } else { "Detect Controls" },
+                            BtnStyle::Ghost,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            self.mouse_tuning_requested.insert(id.clone(), Instant::now());
+                            self.worker.send(ApiCommand::FetchMouseTuning(id.clone()));
+                            self.worker.send(ApiCommand::FetchButtonActions {
+                                device_id: id.clone(),
+                                layer: 0,
+                            });
+                            self.worker.send(ApiCommand::FetchButtonActions {
+                                device_id: id.clone(),
+                                layer: 1,
+                            });
+                        }
                     });
                 }
                 if let Some(mt) = self.mouse_tuning.get(&id).cloned() {
@@ -2399,6 +2433,36 @@ impl RgbUiApp {
                                             },
                                         });
                                     }
+                                }
+                            });
+                        }
+                        if info.sidetone_supported {
+                            let st_val = self
+                                .mouse_sidetone_draft
+                                .entry(id.clone())
+                                .or_insert_with(|| info.sidetone_level.unwrap_or(30));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                ui.label(
+                                    RichText::new(if is_tr { "Sidetone (Mikrofon):" } else { "Sidetone:" })
+                                        .size(11.0)
+                                        .strong()
+                                        .color(CYAN_SOFT),
+                                );
+                                let s_resp = ui.add(
+                                    egui::Slider::new(st_val, 0..=100).suffix("%"),
+                                );
+                                let next_st = *st_val;
+                                if s_resp.drag_stopped()
+                                    || (s_resp.changed() && !s_resp.dragged())
+                                {
+                                    self.worker.send(ApiCommand::SetMouseTuningPatch {
+                                        device_id: id.clone(),
+                                        patch: rgb_core::MouseTuningPatch {
+                                            sidetone_level: Some(next_st),
+                                            ..Default::default()
+                                        },
+                                    });
                                 }
                             });
                         }
@@ -5735,6 +5799,7 @@ fn brand_sort_key(b: DeviceBrand) -> u8 {
         DeviceBrand::SteelSeries => 7,
         DeviceBrand::Sony => 8,
         DeviceBrand::QmkVia => 9,
+        DeviceBrand::Microsoft => 10,
     }
 }
 
@@ -5750,6 +5815,7 @@ fn brand_from_sort_key(k: u8) -> Option<DeviceBrand> {
         7 => Some(DeviceBrand::SteelSeries),
         8 => Some(DeviceBrand::Sony),
         9 => Some(DeviceBrand::QmkVia),
+        10 => Some(DeviceBrand::Microsoft),
         _ => None,
     }
 }

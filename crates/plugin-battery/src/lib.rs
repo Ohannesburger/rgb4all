@@ -480,26 +480,37 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
         }
     }
 
-    // Sony DualSense (054C:0CE6) & DualSense Edge (054C:0DF2) pure-HID battery reader
+    // Sony DualSense (0CE6/0DF2), DualShock 4 (05C4/09CC) & DualShock 3 (0268) pure-HID battery reader
     let mut seen_sony_pids = HashSet::new();
     for info in &hid_devices {
         if info.vid != 0x054C
-            || !matches!(info.pid, 0x0CE6 | 0x0DF2)
+            || !matches!(info.pid, 0x0CE6 | 0x0DF2 | 0x05C4 | 0x09CC | 0x0268)
             || seen_sony_pids.contains(&info.pid)
         {
             continue;
         }
-        if let Some((connection, raw)) = probe_sony_dualsense_battery(info) {
+        let probed = match info.pid {
+            0x0CE6 | 0x0DF2 => probe_sony_hid_battery(info, decode_dualsense_battery),
+            0x05C4 | 0x09CC => probe_sony_hid_battery(info, decode_dualshock4_battery),
+            0x0268 => probe_sony_hid_battery(info, decode_dualshock3_battery),
+            _ => None,
+        };
+        if let Some((connection, raw)) = probed {
             seen_sony_pids.insert(info.pid);
-            let id = format!("sony-dualsense-{:04x}", info.pid);
+            let id = format!("sony-gamepad-{:04x}", info.pid);
             if claimed_ids.insert(id.clone()) {
-                let name = if info.pid == 0x0DF2 {
-                    "DualSense Edge Controller".to_string()
-                } else {
-                    info.product_string
-                        .clone()
-                        .unwrap_or_else(|| "DualSense Wireless Controller".to_string())
+                let default_name = match info.pid {
+                    0x0DF2 => "DualSense Edge Controller",
+                    0x0CE6 => "DualSense Wireless Controller",
+                    0x05C4 | 0x09CC => "DualShock 4 Wireless Controller",
+                    0x0268 => "DualShock 3 Controller",
+                    _ => "PlayStation Controller",
                 };
+                let name = info
+                    .product_string
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| default_name.to_string());
                 samples.push(BatterySample {
                     id,
                     name,
@@ -512,7 +523,219 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
         }
     }
 
+    // Windows XInput gamepads (Logitech F710 in XInput mode 046D:C21F & Xbox 360/One/Series X|S)
+    for sample in poll_xinput_gamepads(&hid_devices) {
+        if claimed_ids.insert(sample.id.clone()) {
+            samples.push(sample);
+        }
+    }
+
     samples
+}
+
+#[cfg(windows)]
+fn poll_xinput_gamepads(hid_devices: &[rgb_hid::HidDeviceInfo]) -> Vec<BatterySample> {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct XInputGamepad {
+        w_buttons: u16,
+        b_left_trigger: u8,
+        b_right_trigger: u8,
+        s_thumb_lx: i16,
+        s_thumb_ly: i16,
+        s_thumb_rx: i16,
+        s_thumb_ry: i16,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct XInputState {
+        dw_packet_number: u32,
+        gamepad: XInputGamepad,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct XInputBatteryInfo {
+        battery_type: u8,
+        battery_level: u8,
+    }
+
+    type FnGetState = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
+    type FnGetBat = unsafe extern "system" fn(u32, u8, *mut XInputBatteryInfo) -> u32;
+
+    struct XInputApi {
+        get_state: FnGetState,
+        get_bat: FnGetBat,
+    }
+    unsafe impl Send for XInputApi {}
+    unsafe impl Sync for XInputApi {}
+
+    extern "system" {
+        fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
+        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
+    }
+
+    static API: OnceLock<Option<XInputApi>> = OnceLock::new();
+    let api = API.get_or_init(|| unsafe {
+        let mut h = LoadLibraryA(c"xinput1_4.dll".as_ptr());
+        if h.is_null() {
+            h = LoadLibraryA(c"xinput1_3.dll".as_ptr());
+        }
+        if h.is_null() {
+            return None;
+        }
+        let st_p = GetProcAddress(h, c"XInputGetState".as_ptr());
+        let bat_p = GetProcAddress(h, c"XInputGetBatteryInformation".as_ptr());
+        if st_p.is_null() || bat_p.is_null() {
+            return None;
+        }
+        Some(XInputApi {
+            get_state: std::mem::transmute::<*mut c_void, FnGetState>(st_p),
+            get_bat: std::mem::transmute::<*mut c_void, FnGetBat>(bat_p),
+        })
+    });
+    let Some(api) = api.as_ref() else {
+        return Vec::new();
+    };
+
+    let has_f710 = hid_devices
+        .iter()
+        .any(|d| d.vid == 0x046D && d.pid == 0xC21F);
+    let mut out = Vec::new();
+    for slot in 0..4u32 {
+        let mut state = XInputState::default();
+        if unsafe { (api.get_state)(slot, &mut state) } != 0 {
+            continue;
+        }
+        let mut bat = XInputBatteryInfo::default();
+        if unsafe { (api.get_bat)(slot, 0, &mut bat) } != 0 {
+            continue;
+        }
+        // 0 = BATTERY_TYPE_DISCONNECTED, 1 = WIRED, 2 = ALKALINE, 3 = NIMH, 0xFF = UNKNOWN
+        if bat.battery_type == 0 {
+            continue;
+        }
+        let wired = bat.battery_type == 1;
+        let percent = if wired {
+            100
+        } else {
+            match bat.battery_level {
+                0 => 10,
+                1 => 30,
+                2 => 65,
+                _ => 100,
+            }
+        };
+        let (name, brand, id) = if has_f710 && slot == 0 {
+            (
+                "Logitech Wireless Gamepad F710".to_string(),
+                DeviceBrand::Logitech,
+                "xinput-f710-0".to_string(),
+            )
+        } else {
+            (
+                format!("Xbox Wireless Controller (Slot {})", slot + 1),
+                DeviceBrand::Microsoft,
+                format!("xinput-pad-{slot}"),
+            )
+        };
+        out.push(BatterySample {
+            id,
+            name,
+            brand,
+            kind: DeviceKind::Gamepad,
+            connection: if wired {
+                "USB Wired".to_string()
+            } else {
+                "XInput Wireless".to_string()
+            },
+            raw: RawBatteryInfo {
+                percent: Some(percent),
+                voltage_mv: None,
+                charging: false,
+                full: percent >= 98,
+                wired,
+                sleeping: false,
+            },
+        });
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn poll_xinput_gamepads(_hid_devices: &[rgb_hid::HidDeviceInfo]) -> Vec<BatterySample> {
+    Vec::new()
+}
+
+/// Decodes Sony DualShock 4 USB (`0x01`, byte 30) or Bluetooth (`0x11`, byte 32) battery byte.
+pub fn decode_dualshock4_battery(buf: &[u8]) -> Option<(String, RawBatteryInfo)> {
+    let (bat_byte, is_bt) = match buf.first().copied()? {
+        0x01 if buf.len() >= 31 => (buf[30], false),
+        0x11 if buf.len() >= 33 => (buf[32], true),
+        _ => return None,
+    };
+    let cable = (bat_byte & 0x10) != 0;
+    let lvl = bat_byte & 0x0F;
+    let percent = if cable {
+        (lvl.saturating_mul(10)).min(100)
+    } else {
+        (lvl.saturating_mul(10).saturating_add(5)).min(100)
+    };
+    let full = percent >= 100 || (cable && lvl >= 10);
+    let charging = cable && !full;
+    let connection = if is_bt {
+        "Bluetooth".to_string()
+    } else if charging {
+        "USB (Charging)".to_string()
+    } else {
+        "USB Wired".to_string()
+    };
+    Some((
+        connection,
+        RawBatteryInfo {
+            percent: Some(percent),
+            voltage_mv: None,
+            charging,
+            full,
+            wired: cable && !is_bt,
+            sleeping: false,
+        },
+    ))
+}
+
+/// Decodes Sony DualShock 3 HID input report (`0x01`, byte 30) battery byte.
+pub fn decode_dualshock3_battery(buf: &[u8]) -> Option<(String, RawBatteryInfo)> {
+    if buf.first().copied()? != 0x01 || buf.len() < 31 {
+        return None;
+    }
+    let b = buf[30];
+    let (percent, charging, full) = match b {
+        0xEE => (80, true, false),
+        0xEF => (100, false, true),
+        0x05 => (100, false, true),
+        0x04 => (75, false, false),
+        0x03 => (50, false, false),
+        0x02 => (25, false, false),
+        0x01 => (10, false, false),
+        _ => return None,
+    };
+    Some((
+        if charging {
+            "USB (Charging)".to_string()
+        } else {
+            "PlayStation HID".to_string()
+        },
+        RawBatteryInfo {
+            percent: Some(percent),
+            voltage_mv: None,
+            charging,
+            full,
+            wired: charging,
+            sleeping: false,
+        },
+    ))
 }
 
 /// Decodes Sony DualSense USB (`0x01`, byte 53) or Bluetooth (`0x31`, byte 54) battery byte.
@@ -551,11 +774,14 @@ pub fn decode_dualsense_battery(buf: &[u8]) -> Option<(String, RawBatteryInfo)> 
     ))
 }
 
-fn probe_sony_dualsense_battery(info: &rgb_hid::HidDeviceInfo) -> Option<(String, RawBatteryInfo)> {
+fn probe_sony_hid_battery(
+    info: &rgb_hid::HidDeviceInfo,
+    decoder: fn(&[u8]) -> Option<(String, RawBatteryInfo)>,
+) -> Option<(String, RawBatteryInfo)> {
     let dev = rgb_hid::HidDevice::open(info.clone()).ok()?;
     let mut buf = [0u8; 78];
     let n = dev.read_report_timeout(&mut buf, 180).ok()?;
-    decode_dualsense_battery(&buf[..n])
+    decoder(&buf[..n])
 }
 
 #[cfg(test)]
@@ -707,5 +933,30 @@ mod tests {
         assert_eq!(st.devices.len(), 1);
         assert_eq!(st.devices[0].id, "logitech-bat-c548-02");
         assert_eq!(st.devices[0].percent, Some(85));
+    }
+
+    #[test]
+    fn dualshock4_and_dualshock3_battery_decoding() {
+        let mut ds4_usb = [0u8; 32];
+        ds4_usb[0] = 0x01;
+        ds4_usb[30] = 0x16; // cable + level 6 -> 60% charging
+        let (c1, i1) = decode_dualshock4_battery(&ds4_usb).unwrap();
+        assert_eq!(c1, "USB (Charging)");
+        assert_eq!(i1.percent, Some(60));
+        assert!(i1.charging);
+
+        let mut ds4_bt = [0u8; 34];
+        ds4_bt[0] = 0x11;
+        ds4_bt[32] = 0x08; // bt + level 8 -> 85%
+        let (c2, i2) = decode_dualshock4_battery(&ds4_bt).unwrap();
+        assert_eq!(c2, "Bluetooth");
+        assert_eq!(i2.percent, Some(85));
+        assert!(!i2.charging);
+
+        let mut ds3 = [0u8; 32];
+        ds3[0] = 0x01;
+        ds3[30] = 0x04;
+        let (_, i3) = decode_dualshock3_battery(&ds3).unwrap();
+        assert_eq!(i3.percent, Some(75));
     }
 }

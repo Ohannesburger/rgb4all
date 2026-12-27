@@ -19,18 +19,24 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.8.3--beta.7-00b4ff" alt="Sürüm v0.8.3-beta.7">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.8.3--beta.8-00b4ff" alt="Sürüm v0.8.3-beta.8">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-~6%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="~6 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
-<p align="center"><img src="rgb4all-v0.8.0-promo.gif" width="854" alt="rgb4all döngülü tanıtım: maskot giriş, native Windows UI, GIT it on GitHub"><br>
-<sub><code>rgb4all v0.8.0</code> — 5.2 saniyelik döngülü tanıtım: native Rust Windows UI ile Logitech, NZXT, Colorful, Corsair &amp; Home Assistant kontrolü.</sub></p>
+<p align="center"><img src="../assets/brand-kit/videos/videos-showcase-strip.jpg" width="920" alt="rgb4all 5 yeni 10 saniyelik video vitrini"><br>
+<sub><b>5 Yeni 10s Tanıtım Videosu:</b>
+<a href="../assets/brand-kit/videos/01-website-hero-16x9.mp4">Ana Tanıtım (16:9)</a> ·
+<a href="../assets/brand-kit/videos/02-social-reels-story-9x16-tr.mp4">Reels / Shorts TR (9:16)</a> ·
+<a href="../assets/brand-kit/videos/03-smart-home-ha-sync-1x1.mp4">Home Assistant Sync (1:1)</a> ·
+<a href="../assets/brand-kit/videos/04-logitech-openrgb-spotlight-16x9.mp4">Logitech &amp; OpenRGB (16:9)</a> ·
+<a href="../assets/brand-kit/videos/05-silent-cooling-battery-4x5.mp4">0-RPM Soğutma &amp; Pil (4:5)</a>
+&nbsp;|&nbsp; <a href="hero-v0.8.0-tr.png">Kontrol Paneli Ekran Görüntüsü (TR)</a></sub></p>
 
-<p align="center"><img src="promo-preview-strip.jpg" width="920" alt="rgb4all önizleme şeridi: Giriş, Native Windows UI, GIT it on GitHub"><br>
-<sub>Önizleme şeridi: <b>Giriş</b> · <b>Native Windows UI</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="hero-v0.8.0-tr.png">v0.8.0 Kontrol Paneli Ekran Görüntüsü (TR)</a></sub></p>
+<p align="center"><img src="../assets/brand-kit/logos/logos-showcase.png" width="760" alt="rgb4all Marka Kiti: Uygulama, Header, Home Assistant, Sosyal Avatar ve Tray İkonları"><br>
+<sub>Yeni <b>Marka Kiti</b>: Uygulama &amp; MSIX İkonu, Yatay Başlık, Home Assistant Rozeti, Neon Avatar ve 3 Modlu Sistem Tepsisi İkonları.</sub></p>
 
 ---
 

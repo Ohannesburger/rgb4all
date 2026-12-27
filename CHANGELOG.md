@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.8.3-beta.8] - 2026-12-27
+
+### G733 RGB, PRO X Wireless Non-RGB & Sidetone, F710/Xbox/DS3/DS4 Gamepads, Universal Button Remapper & Service Naming
+- **Logitech `UP=0xFF43` Headset Support (`driver-logitech`, `rgb-core`):** Added **Logitech G733 (`046D:0AB5`)** 2-zone RGB headset discovery and **Logitech PRO X Wireless (`046D:0ABA`)** as a Non-RGB Peripheral with HID++ `0x8310` **Sidetone (0–100%)** slider in the UI.
+- **Gamepad Battery Support (`plugin-battery`):** Added Windows `xinput1_4.dll` (`XInputGetBatteryInformation`) polling for **Logitech Wireless Gamepad F710 (`046D:C21F`)** and **Xbox 360/One/Series X|S** controllers, plus pure-HID decoders for **Sony DualShock 4 (`054C:05C4`/`09CC`)** and **DualShock 3 (`054C:0268`)**.
+- **Universal Button Remapping & Wake Retry (`driver-logitech`, `rgb-ui`):** Added HID++ wake-ping retry for `0x1B04` on sleeping mice (e.g. G903), expanded UI tuning & button remapper to all supported Mouse/Keyboard/Headset cards with 10s auto-retry and a manual **Detect Controls** button.
+- **"Service / Servis" Naming & GitHub Media Refresh (`i18n.rs`, `README.md`, `docs/README.tr.md`):** Renamed user-facing `"Daemon"` labels to `"Service"` / `"Servis"` and embedded the new Brand Kit logo showcase + 5 × 10s video showcase strip directly into both READMEs.
+
 ## [v0.8.3-beta.7] - 2026-12-27
 
 ### Crisp Large Tray Icons, HA Startup Auto-Refresh & Optimistic Toggle, Update Progress Bar & Native CPU Vcore/Power/Clock

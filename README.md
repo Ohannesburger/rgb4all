@@ -19,18 +19,24 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.8.3--beta.7-00b4ff" alt="Release v0.8.3-beta.7">
+  <img src="https://img.shields.io/badge/release-v0.8.3--beta.8-00b4ff" alt="Release v0.8.3-beta.8">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-~6%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="~6 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
 
-<p align="center"><img src="docs/rgb4all-v0.8.0-promo.gif" width="854" alt="rgb4all looping showcase: mascot intro, native Windows UI, GIT it on GitHub"><br>
-<sub><code>rgb4all v0.8.0</code> — 5.2s looping showcase featuring the native Rust Windows UI controlling Logitech, NZXT, Colorful, Corsair &amp; Home Assistant.</sub></p>
+<p align="center"><img src="assets/brand-kit/videos/videos-showcase-strip.jpg" width="920" alt="rgb4all 5 new 10s video showcase strip"><br>
+<sub><b>5 New 10s Feature Videos:</b>
+<a href="assets/brand-kit/videos/01-website-hero-16x9.mp4">Flagship Hero (16:9)</a> ·
+<a href="assets/brand-kit/videos/02-social-reels-story-9x16-tr.mp4">Reels / Shorts TR (9:16)</a> ·
+<a href="assets/brand-kit/videos/03-smart-home-ha-sync-1x1.mp4">Home Assistant Sync (1:1)</a> ·
+<a href="assets/brand-kit/videos/04-logitech-openrgb-spotlight-16x9.mp4">Logitech &amp; OpenRGB (16:9)</a> ·
+<a href="assets/brand-kit/videos/05-silent-cooling-battery-4x5.mp4">0-RPM Cooling &amp; Battery (4:5)</a>
+&nbsp;|&nbsp; <a href="docs/hero-v0.8.0-en.png">UI Screenshot (EN)</a></sub></p>
 
-<p align="center"><img src="docs/promo-preview-strip.jpg" width="920" alt="rgb4all preview strip: Intro, Native Windows UI, GIT it on GitHub"><br>
-<sub>Snapshot strip: <b>Intro</b> · <b>Native Windows UI</b> · <b>GIT it on GitHub</b> &nbsp;|&nbsp; <a href="docs/hero-v0.8.0-en.png">View v0.8.0 Control Panel Screenshot (EN)</a></sub></p>
+<p align="center"><img src="assets/brand-kit/logos/logos-showcase.png" width="760" alt="rgb4all Brand Kit: App Icon, Header, Home Assistant, Social Avatar & Monochrome Tray"><br>
+<sub>Updated <b>Brand Kit</b>: App &amp; MSIX Icon, Header Banner, Home Assistant Badge, Neon Social Avatar &amp; 3-Mode System Tray Icons.</sub></p>
 
 ---
 

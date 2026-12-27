@@ -9,8 +9,11 @@ const PID_G903: u16 = 0xC539;
 const PID_G903_WIRED: u16 = 0xC086;
 const PID_G915_TKL: u16 = 0xC545;
 const PID_G915_TKL_WIRED: u16 = 0xC343;
+const PID_G733: u16 = 0x0AB5;
+const PID_PRO_X_WIRELESS: u16 = 0x0ABA;
 
 const HIDPP_USAGE_PAGE: u16 = 0xFF00;
+const HIDPP_HEADSET_USAGE_PAGE: u16 = 0xFF43;
 const HIDPP_LONG_USAGE: u16 = 0x0002;
 const HIDPP_LONG_REPORT_ID: u8 = 0x11;
 const HIDPP_LONG_LEN: usize = 20;
@@ -36,6 +39,7 @@ const FEAT_HIRES_WHEEL: u16 = 0x2121;
 const FEAT_CHANGE_HOST: u16 = 0x1814;
 const FEAT_HOSTS_INFO: u16 = 0x1815;
 const FEAT_REPROG_CONTROLS_V4: u16 = 0x1B04;
+const FEAT_SIDETONE: u16 = 0x8310;
 
 pub struct LogitechDevice {
     id: String,
@@ -638,7 +642,10 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn get_mouse_tuning(&mut self) -> Option<rgb_core::MouseTuningInfo> {
-        if !matches!(self.info.kind, DeviceKind::Mouse | DeviceKind::Keyboard) {
+        if !matches!(
+            self.info.kind,
+            DeviceKind::Mouse | DeviceKind::Keyboard | DeviceKind::Headset
+        ) {
             return None;
         }
         let mut info = rgb_core::MouseTuningInfo {
@@ -657,6 +664,8 @@ impl RgbDevice for LogitechDevice {
             host_count: 0,
             current_host: None,
             programmable_buttons: Vec::new(),
+            sidetone_supported: false,
+            sidetone_level: None,
         };
         let mut any = false;
 
@@ -751,7 +760,15 @@ impl RgbDevice for LogitechDevice {
         }
 
         // Programmable Controls V4 (0x1B04 — MX Master 3S, G903 Lightspeed, G915 TKL)
-        if let Ok(Some(rc_idx)) = self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350) {
+        let rc_idx_opt = match self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350) {
+            Ok(Some(idx)) => Some(idx),
+            _ => {
+                // Wake sleeping wireless mice (e.g. G903 Lightspeed) with root ping and retry once.
+                let _ = self.hidpp_tx_timeout(0x00, 0x00, &[0x00, 0x00, 0xBB], 180);
+                self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350).ok().flatten()
+            }
+        };
+        if let Some(rc_idx) = rc_idx_opt {
             self.feat_1b04_idx = Some(rc_idx);
             if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 350) {
                 let count = cnt_resp[4].min(24) as usize;
@@ -783,6 +800,17 @@ impl RgbDevice for LogitechDevice {
                         }
                     }
                 }
+            }
+        }
+
+        // Headset Sidetone (0x8310 — PRO X Wireless, G733)
+        if self.info.kind == DeviceKind::Headset {
+            if let Ok(Some(st_idx)) = self.query_feature_index(FEAT_SIDETONE, 260) {
+                info.sidetone_supported = true;
+                if let Ok(resp) = self.hidpp_tx_timeout(st_idx, 0x00, &[], 260) {
+                    info.sidetone_level = Some(resp[4].min(100));
+                }
+                any = true;
             }
         }
 
@@ -857,6 +885,12 @@ impl RgbDevice for LogitechDevice {
                 .query_feature_index(FEAT_CHANGE_HOST, 250)?
                 .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1814 Easy-Switch"))?;
             self.hidpp_tx_timeout(ch_idx, 0x10, &[host_idx], 250)?;
+        }
+        if let Some(lvl) = patch.sidetone_level {
+            let st_idx = self
+                .query_feature_index(FEAT_SIDETONE, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Headset does not expose HID++ 0x8310 Sidetone"))?;
+            self.hidpp_tx_timeout(st_idx, 0x10, &[lvl.min(100)], 250)?;
         }
         if let Some((src_cid, dst_cid_opt)) = patch.button_remap {
             let rc_idx = self
@@ -1234,7 +1268,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
         .iter()
         .filter(|d| {
             d.vid == LOGITECH_VID
-                && d.usage_page == HIDPP_USAGE_PAGE
+                && (d.usage_page == HIDPP_USAGE_PAGE || d.usage_page == HIDPP_HEADSET_USAGE_PAGE)
                 && d.output_report_len == HIDPP_LONG_LEN as u16
         })
         .collect();
@@ -1242,10 +1276,10 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     candidates.sort_by_key(|d| {
         let is_known = matches!(
             d.pid,
-            PID_G903 | PID_G903_WIRED | PID_G915_TKL | PID_G915_TKL_WIRED
+            PID_G903 | PID_G903_WIRED | PID_G915_TKL | PID_G915_TKL_WIRED | PID_G733 | PID_PRO_X_WIRELESS
         );
         let is_wireless = matches!(d.pid, PID_G903 | PID_G915_TKL);
-        (!is_known, d.usage != HIDPP_LONG_USAGE, is_wireless, d.pid)
+        (!is_known, d.usage_page != HIDPP_USAGE_PAGE, d.usage != HIDPP_LONG_USAGE, is_wireless, d.pid)
     });
 
     for info in candidates {
@@ -1254,6 +1288,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
             PID_G915_TKL => Some(("logitech-g915-tkl".to_string(), "Logitech G915 TKL".to_string(), DeviceKind::Keyboard, 95, true, 0x01)),
             PID_G903_WIRED => Some(("logitech-g903".to_string(), "Logitech G903 Lightspeed".to_string(), DeviceKind::Mouse, 2, false, 0xFF)),
             PID_G903 => Some(("logitech-g903".to_string(), "Logitech G903 Lightspeed".to_string(), DeviceKind::Mouse, 2, false, 0x01)),
+            PID_G733 => Some(("logitech-g733".to_string(), "Logitech G733 Gaming Headset".to_string(), DeviceKind::Headset, 2, false, 0xFF)),
+            PID_PRO_X_WIRELESS => Some(("logitech-prox-wireless".to_string(), "Logitech PRO X Wireless Headset".to_string(), DeviceKind::Headset, 0, false, 0xFF)),
             _ => None,
         };
 
@@ -1287,11 +1323,15 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                         name: name.clone(),
                         brand: DeviceBrand::Logitech,
                         kind,
-                        zones: vec![ZoneInfo {
-                            id: "all".into(),
-                            name: "All LEDs".into(),
-                            led_count: leds,
-                        }],
+                        zones: if leds > 0 {
+                            vec![ZoneInfo {
+                                id: "all".into(),
+                                name: "All LEDs".into(),
+                                led_count: leds,
+                            }]
+                        } else {
+                            Vec::new()
+                        },
                         connected: true,
                         note: Some(format!(
                             "HID++ 2.0 {:04X}:{:04X} UP=0x{:04X} U=0x{:04X} (20B, dev=0x{:02X})",
@@ -1347,8 +1387,12 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 || matches!(dev.query_feature_index(FEAT_SMARTSHIFT, 250), Ok(Some(_))));
                         let has_btns = !has_rgb
                             && matches!(dev.query_feature_index(FEAT_REPROG_CONTROLS_V4, 250), Ok(Some(_)));
+                        let has_headset_ctrl = !has_rgb
+                            && info.usage_page == HIDPP_HEADSET_USAGE_PAGE
+                            && (matches!(dev.query_feature_index(FEAT_SIDETONE, 220), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_UNIFIED_BATTERY, 220), Ok(Some(_))));
 
-                        if !has_rgb && !has_dpi && !has_ss && !has_btns {
+                        if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_headset_ctrl {
                             continue;
                         }
 
@@ -1581,5 +1625,17 @@ mod tests {
         assert_eq!(hz_to_interval_ms(500), Some(2));
         assert_eq!(hz_to_interval_ms(250), Some(4));
         assert_eq!(hz_to_interval_ms(999), None);
+    }
+
+    #[test]
+    fn headset_pids_classify_as_headset() {
+        assert_eq!(
+            guess_generic_logitech_kind(PID_G733, Some("G733 Gaming Headset")),
+            DeviceKind::Headset
+        );
+        assert_eq!(
+            guess_generic_logitech_kind(PID_PRO_X_WIRELESS, Some("PRO X Wireless Gaming Headset")),
+            DeviceKind::Headset
+        );
     }
 }

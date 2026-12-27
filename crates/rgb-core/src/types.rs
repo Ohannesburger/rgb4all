@@ -170,6 +170,7 @@ pub enum DeviceBrand {
     SteelSeries,
     Sony,
     QmkVia,
+    Microsoft,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -293,6 +294,11 @@ pub struct MouseTuningInfo {
     /// Logitech HID++ `0x1B04` programmable buttons/controls (`MX Master 3S`, `G903`, `G915`).
     #[serde(default)]
     pub programmable_buttons: Vec<ProgrammableButtonInfo>,
+    /// Logitech HID++ `0x8310` headset sidetone support & current level (0..=100).
+    #[serde(default)]
+    pub sidetone_supported: bool,
+    #[serde(default)]
+    pub sidetone_level: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -313,6 +319,8 @@ pub struct MouseTuningPatch {
     pub switch_host: Option<u8>,
     #[serde(default)]
     pub button_remap: Option<(u16, Option<u16>)>,
+    #[serde(default)]
+    pub sidetone_level: Option<u8>,
     #[serde(default)]
     pub divert_cid: Option<(u16, bool)>,
 }
