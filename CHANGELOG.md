@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.8.3] - 2026-12-27
+
+### Native PC Telemetry, Wireless Headsets & Gamepads, Universal Button Remapper, HA Auto-Refresh & Bold Tray Icons
+- **Headsets & Gamepads (`driver-logitech`, `plugin-battery`):** Added **Logitech G733 (`046D:0AB5`)** 2-zone RGB, **Logitech PRO X Wireless (`046D:0ABA`)** Non-RGB Peripheral with HID++ `0x8310` Sidetone (`0–100%`), **F710 / Xbox** XInput battery polling, and pure-HID **DualShock 4 / DualShock 3** battery decoders, plus battery card deduplication (`PRO X Wireless`, `G733`, `MX Master 3S`).
+- **Universal Button Remapper & G903 Tuning Cache (`driver-logitech`, `rgb-ui`):** Added HID++ wake-ping retry (`0x1B04`), `cached_tuning` retention for sleeping wireless mice, and G903 Lightspeed default CID fallback.
+- **Native PC Telemetry (`GET /api/telemetry`, `lhm.rs`, `pawnio.rs`):** Zero-external-LHM Win32 + NVML + PawnIO RAPL/MSR (`cpu_power_w`, `cpu_clock_mhz`, `cpu_core_voltage_v`, GPU & RAM metrics) for PhoneBox & Home Assistant.
+- **Home Assistant & Updater Polish (`plugins.rs`, `updater.rs`, `app.rs`):** Startup auto-refresh, 15s background polling, optimistic toggle UI, MSI-style Win32 GDI progress bar during updates, "Service/Servis" wording, bold full-bleed 64×64 tray icons (`Mono White`, `Mono Cyan`, `Color Mascot`), and EN/TR Trademark Disclaimer.
+
 ## [v0.8.3-beta.9] - 2026-12-27
 
 ### G903 Programmable Buttons + Tuning Cache, PRO X Wireless Dedupe, Bold Full-Bleed Tray Icons & Hero-Only README
