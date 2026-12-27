@@ -188,9 +188,41 @@ fn logitech_slot_key(id: &str) -> Option<String> {
 
 impl BatteryPluginState {
     pub fn load_or_default(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
+        let mut s: Self = match std::fs::read_to_string(path) {
             Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
             Err(_) => Self::default(),
+        };
+        s.deduplicate_devices();
+        s
+    }
+
+    pub fn deduplicate_devices(&mut self) {
+        let mut i = 0;
+        while i < self.devices.len() {
+            if let Some(key) = logitech_slot_key(&self.devices[i].id) {
+                if let Some(j) = (0..i).find(|&idx| {
+                    logitech_slot_key(&self.devices[idx].id).as_deref() == Some(&key)
+                }) {
+                    let i_is_bat = self.devices[i].id.starts_with("logitech-bat-");
+                    let j_is_bat = self.devices[j].id.starts_with("logitech-bat-");
+                    let remove_i = match (i_is_bat, j_is_bat) {
+                        (true, false) => true,
+                        (false, true) => false,
+                        _ => {
+                            self.devices[i].percent.is_none()
+                                && self.devices[j].percent.is_some()
+                        }
+                    };
+                    if remove_i {
+                        self.devices.remove(i);
+                        continue;
+                    } else {
+                        self.devices.remove(j);
+                        continue;
+                    }
+                }
+            }
+            i += 1;
         }
     }
 
@@ -309,6 +341,7 @@ impl BatteryPluginState {
                 recompute_drain_metrics(card, self.config.low_battery_threshold);
             }
         }
+        self.deduplicate_devices();
     }
 
     pub fn snapshot(&self) -> BatteryDashboardSnapshot {

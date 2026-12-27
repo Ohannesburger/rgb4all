@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { FileDown, RefreshCw, ShieldAlert } from "lucide-react";
 import {
   BootstrapInfo,
+  TrayIconStyle,
   UpdateCheckResponse,
   daemonRequest,
   setAutostart,
@@ -16,7 +17,9 @@ interface SettingsPageProps {
   theme: ThemeMode;
   onSetTheme: (t: ThemeMode) => void;
   bootstrap: BootstrapInfo | null;
+  liveTrayStyle?: TrayIconStyle;
   onReloadBootstrap: () => void;
+  onRefreshStatus: () => void;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
@@ -25,24 +28,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   theme,
   onSetTheme,
   bootstrap,
+  liveTrayStyle,
   onReloadBootstrap,
+  onRefreshStatus,
 }) => {
   const t = strings[lang];
+  const [includeBeta, setIncludeBeta] = useState(true);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResponse | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateProgress, setUpdateProgress] = useState(0);
   const [reportMsg, setReportMsg] = useState<string | null>(null);
 
+  const activeTray = liveTrayStyle ?? bootstrap?.tray_icon_style ?? "mono_white";
+
   async function checkUpdates() {
-    const res = await daemonRequest<UpdateCheckResponse>("GET", "/api/update/check");
+    const res = await daemonRequest<UpdateCheckResponse>(
+      "GET",
+      `/api/update/check?include_beta=${includeBeta ? "true" : "false"}`,
+    );
     setUpdateInfo(res);
   }
 
-  async function applyUpdate() {
+  async function applyUpdate(forceStable = false) {
     setUpdating(true);
-    setUpdateProgress(25);
+    setUpdateProgress(35);
     try {
-      await daemonRequest("POST", "/api/update/apply");
+      await daemonRequest("POST", "/api/update/apply", {
+        include_beta: forceStable ? false : includeBeta,
+        force_stable: forceStable,
+      });
       setUpdateProgress(100);
     } finally {
       setUpdating(false);
@@ -111,7 +125,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t" style={{ borderColor: "var(--border-hairline)" }}>
           <div>
             <div className="text-xs mb-1.5" style={{ color: "var(--text-secondary)" }}>
               {t.trayIconStyle}
@@ -119,19 +133,24 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <div className="flex gap-1.5">
               {(
                 [
-                  { id: "white", label: t.trayWhite },
-                  { id: "cyan", label: t.trayCyan },
-                  { id: "color", label: t.trayColor },
+                  { id: "mono_white", label: t.trayWhite },
+                  { id: "mono_cyan", label: t.trayCyan },
+                  { id: "color_mascot", label: t.trayColor },
                 ] as const
               ).map((item) => (
                 <button
                   key={item.id}
-                  onClick={() => void setTrayIconStyle(item.id).then(onReloadBootstrap)}
+                  onClick={() =>
+                    void setTrayIconStyle(item.id).then(() => {
+                      onReloadBootstrap();
+                      onRefreshStatus();
+                    })
+                  }
                   className="flex-1 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
                   style={{
                     backgroundColor:
-                      bootstrap?.tray_icon_style === item.id ? "var(--accent)" : "var(--bg-elevated)",
-                    color: bootstrap?.tray_icon_style === item.id ? "#ffffff" : "var(--text-primary)",
+                      activeTray === item.id ? "var(--accent)" : "var(--bg-elevated)",
+                    color: activeTray === item.id ? "#ffffff" : "var(--text-primary)",
                     borderColor: "var(--border-hairline)",
                   }}
                 >
@@ -141,14 +160,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
           </div>
 
-          <label className="flex items-center justify-between text-xs pt-5 cursor-pointer">
+          <div className="flex items-center justify-between text-xs pt-5">
             <span>{t.startWithWindows}</span>
-            <input
-              type="checkbox"
-              checked={Boolean(bootstrap?.autostart)}
-              onChange={(e) => void setAutostart(e.target.checked).then(onReloadBootstrap)}
+            <button
+              type="button"
+              className="pill-toggle"
+              data-on={bootstrap?.autostart ? "true" : "false"}
+              onClick={() =>
+                void setAutostart(!bootstrap?.autostart).then(onReloadBootstrap)
+              }
             />
-          </label>
+          </div>
         </div>
       </section>
 
@@ -158,11 +180,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           className="rounded-xl p-5 border space-y-3"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
         >
-          <h2 className="text-sm font-semibold">{t.updatesTitle}</h2>
-          <div className="flex gap-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">{t.updatesTitle}</h2>
+            <div className="flex items-center gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+              <span>{t.includeBeta}</span>
+              <button
+                type="button"
+                className="pill-toggle"
+                data-on={includeBeta ? "true" : "false"}
+                onClick={() => setIncludeBeta((v) => !v)}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
             <button
               onClick={() => void checkUpdates()}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
               style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
             >
               <RefreshCw size={13} />
@@ -170,19 +204,28 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </button>
             {updateInfo?.update_available && (
               <button
-                onClick={() => void applyUpdate()}
+                onClick={() => void applyUpdate(false)}
                 className="px-3 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer"
                 style={{ backgroundColor: "var(--accent)" }}
               >
                 {t.applyUpdate}
               </button>
             )}
+            {updateInfo?.is_beta_ahead_of_stable && (
+              <button
+                onClick={() => void applyUpdate(true)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+                style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
+              >
+                {t.rollbackStable}
+              </button>
+            )}
           </div>
           {updateInfo && (
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
               {updateInfo.update_available
-                ? `v${updateInfo.latest_version} available`
-                : t.upToDate}
+                ? `${updateInfo.latest_version} available`
+                : `${t.upToDate} (${updateInfo.current_version})`}
             </p>
           )}
           {updating && (
@@ -202,7 +245,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <h2 className="text-sm font-semibold">{t.diagnosticsTitle}</h2>
           <button
             onClick={() => void generateReport()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
             style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
           >
             <FileDown size={13} />

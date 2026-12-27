@@ -74,6 +74,20 @@ export interface Profile {
   overrides: Record<string, DeviceState>;
 }
 
+export interface LhmSnapshot {
+  cpu_temp_c?: number | null;
+  gpu_temp_c?: number | null;
+  cpu_power_w?: number | null;
+  gpu_power_w?: number | null;
+  cpu_load_pct?: number | null;
+  gpu_load_pct?: number | null;
+  ram_used_pct?: number | null;
+  cpu_clock_mhz?: number | null;
+  cpu_core_voltage_v?: number | null;
+}
+
+export type TrayIconStyle = "mono_white" | "mono_cyan" | "color_mascot";
+
 export interface ProgrammableButtonInfo {
   cid: number;
   flags: number;
@@ -101,19 +115,6 @@ export interface MouseTuningInfo {
   sidetone_level?: number | null;
 }
 
-export interface MouseTuningPatch {
-  dpi?: number;
-  polling_hz?: number;
-  smartshift_mode?: number;
-  smartshift_threshold?: number;
-  hires_scroll?: boolean;
-  scroll_inverted?: boolean;
-  switch_host?: number;
-  button_remap?: [number, number | null];
-  sidetone_level?: number;
-  divert_cid?: [number, boolean];
-}
-
 export type ButtonAction =
   | { type: "default" }
   | { type: "hardware_remap"; target_cid: number }
@@ -127,6 +128,7 @@ export interface StatusResponse {
   version: string;
   master_power: boolean;
   active_profile?: string | null;
+  lhm?: LhmSnapshot;
   profiles: Profile[];
   devices: DeviceSnapshot[];
   conflicts: string[];
@@ -134,7 +136,16 @@ export interface StatusResponse {
   global_hotkeys_enabled: boolean;
   lock_screen_blackout_enabled: boolean;
   fullscreen_polling_boost: boolean;
+  tray_icon_style?: TrayIconStyle;
 }
+
+export type BatteryChargeState =
+  | "Discharging"
+  | "Charging"
+  | "Full"
+  | "Sleeping"
+  | "Wired"
+  | "Offline";
 
 export interface BatteryDeviceCard {
   id: string;
@@ -144,11 +155,12 @@ export interface BatteryDeviceCard {
   connection: string;
   percent?: number | null;
   voltage_mv?: number | null;
-  charging: boolean;
-  full: boolean;
-  wired: boolean;
-  sleeping: boolean;
-  low_battery: boolean;
+  state: BatteryChargeState;
+  last_seen_epoch_sec: number;
+  history: [number, number][];
+  drain_pct_per_hr?: number | null;
+  est_hours_left?: number | null;
+  low_battery_alert: boolean;
 }
 
 export interface BatteryDashboardSnapshot {
@@ -168,22 +180,28 @@ export interface BatteryDashboardSnapshot {
   last_poll_epoch_sec?: number | null;
 }
 
-export interface FanCurvePoint {
-  temp_c: number;
-  pct: number;
-}
-
-export interface FanCurveConfig {
-  name: string;
-  temp_sensor_id?: string | null;
-  points: FanCurvePoint[];
-  hysteresis?: {
-    up_c: number;
-    down_c: number;
-    response_up_sec: number;
-    response_down_sec: number;
-  };
-}
+export type FanCurveConfig =
+  | {
+      kind: "Graph";
+      name: string;
+      hidden?: boolean;
+      temp_source_id: string;
+      points: [number, number][];
+      hysteresis?: {
+        up_c: number;
+        down_c: number;
+        response_up_sec: number;
+        response_down_sec: number;
+        ignore_at_limits?: boolean;
+      };
+    }
+  | {
+      kind: "Mix";
+      name: string;
+      hidden?: boolean;
+      function: string;
+      curve_names: string[];
+    };
 
 export interface ControlCardSnap {
   id: string;
@@ -207,21 +225,26 @@ export interface TempSensorSnap {
   temp_c?: number | null;
 }
 
+export interface FanControlCardConfig {
+  id: string;
+  nickname: string;
+  enabled: boolean;
+  hidden: boolean;
+  selected_curve?: string | null;
+  manual_control: boolean;
+  manual_pct: number;
+}
+
 export interface FanDashboardSnapshot {
   config: {
     installed: boolean;
     enabled: boolean;
-    read_only_mode: boolean;
+    active_control: boolean;
+    show_hidden: boolean;
+    control_unit: "Percent" | "Rpm";
+    active_preset?: string | null;
     curves: FanCurveConfig[];
-    controls: Array<{
-      id: string;
-      nickname: string;
-      enabled: boolean;
-      hidden: boolean;
-      selected_curve?: string | null;
-      manual_control: boolean;
-      manual_pct: number;
-    }>;
+    controls: FanControlCardConfig[];
   };
   temp_sensors: TempSensorSnap[];
   control_cards: ControlCardSnap[];
@@ -244,6 +267,8 @@ export interface HaDashboardSnapshot {
     installed: boolean;
     enabled: boolean;
     ha_url: string;
+    favorite_entity_ids: string[];
+    synced_entity_ids: string[];
     mqtt_host: string;
     mqtt_port: number;
     poll_interval_sec: number;
@@ -265,15 +290,16 @@ export interface BootstrapInfo {
   launch_mode: string;
   daemon_url: string;
   autostart: boolean;
-  tray_icon_style: "white" | "cyan" | "color";
+  tray_icon_style: TrayIconStyle;
 }
 
 export interface UpdateCheckResponse {
   current_version: string;
-  latest_version?: string | null;
+  latest_version: string;
   update_available: boolean;
+  is_prerelease?: boolean;
+  is_beta_ahead_of_stable?: boolean;
   release_url?: string | null;
-  notes?: string | null;
 }
 
 interface TauriInternals {
@@ -323,11 +349,11 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return t.invoke<BootstrapInfo>("get_ui_bootstrap");
   }
   return {
-    version: "0.8.4-beta.1",
+    version: "0.8.4-beta.2",
     launch_mode: "normal",
     daemon_url: "http://127.0.0.1:7878",
     autostart: false,
-    tray_icon_style: "white",
+    tray_icon_style: "mono_white",
   };
 }
 
@@ -339,12 +365,27 @@ export async function setAutostart(enabled: boolean): Promise<boolean> {
   return enabled;
 }
 
-export async function setTrayIconStyle(style: "white" | "cyan" | "color"): Promise<string> {
+export async function setTrayIconStyle(style: TrayIconStyle): Promise<TrayIconStyle> {
   const t = getTauri();
   if (t) {
-    return t.invoke<string>("set_tray_icon_style", { style });
+    return t.invoke<TrayIconStyle>("set_tray_icon_style", { style });
   }
   return style;
+}
+
+export async function saveDownloadFile(filename: string, content: string): Promise<string> {
+  const t = getTauri();
+  if (t) {
+    return t.invoke<string>("save_download_file", { filename, content });
+  }
+  const blob = new Blob([content], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+  return filename;
 }
 
 export async function openExternalUrl(url: string): Promise<void> {

@@ -50,6 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   version,
 }) => {
   const t = strings[lang];
+  const cleanVer = version.replace(/^v/i, "");
 
   const tabs: Array<{
     id: NavTab;
@@ -84,7 +85,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header
-      className="h-13 shrink-0 px-4 flex items-center justify-between border-b"
+      className="h-14 shrink-0 px-4 flex items-center justify-between border-b"
       style={{
         backgroundColor: "var(--bg-surface)",
         borderColor: "var(--border-hairline)",
@@ -92,17 +93,16 @@ export const TopBar: React.FC<TopBarProps> = ({
     >
       {/* Left: Brand + top tabs */}
       <div className="flex items-center gap-5">
-        <div className="flex items-center gap-2 pr-2">
-          <div
-            className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs text-white"
-            style={{ background: "linear-gradient(135deg, #2f6fed, #00b4ff)" }}
-          >
-            r4a
-          </div>
+        <div className="flex items-center gap-2.5 pr-2">
+          <img
+            src="/logo-icon.png"
+            alt="rgb4all"
+            className="w-8 h-8 rounded-lg object-contain"
+          />
           <div className="leading-tight">
             <div className="text-sm font-semibold tracking-tight">rgb4all</div>
             <div className="text-[10px]" style={{ color: "var(--text-secondary)" }}>
-              v{version}
+              v{cleanVer}
             </div>
           </div>
         </div>
@@ -114,9 +114,9 @@ export const TopBar: React.FC<TopBarProps> = ({
               <button
                 key={tab.id}
                 onClick={() => onSelectTab(tab.id)}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer hover:bg-[var(--bg-elevated)]"
                 style={{
-                  backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                  backgroundColor: active ? "var(--accent-soft)" : undefined,
                   color: active
                     ? "var(--accent-hover)"
                     : tab.uninstalled
@@ -156,7 +156,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           onClick={onTogglePower}
-          className="px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
+          className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors"
           style={{
             backgroundColor: masterPower ? "var(--accent)" : "var(--bg-elevated)",
             color: masterPower ? "#ffffff" : "var(--text-primary)",
@@ -168,7 +168,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           onClick={onBlackout}
-          className="px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer border transition-colors"
+          className="px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer border transition-colors hover:bg-[var(--bg-hover)]"
           style={{
             backgroundColor: "var(--bg-elevated)",
             borderColor: "var(--border-hairline)",
@@ -181,7 +181,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           onClick={onCycleTheme}
           title={t.themeLabel}
-          className="p-2 rounded-lg cursor-pointer border transition-colors"
+          className="p-2 rounded-lg cursor-pointer border transition-colors hover:bg-[var(--bg-hover)]"
           style={{
             backgroundColor: "var(--bg-elevated)",
             borderColor: "var(--border-hairline)",
@@ -193,7 +193,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           onClick={onToggleLang}
-          className="px-2 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors"
+          className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer border transition-colors hover:bg-[var(--bg-hover)]"
           style={{
             backgroundColor: "var(--bg-elevated)",
             borderColor: "var(--border-hairline)",

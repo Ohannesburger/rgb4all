@@ -80,11 +80,11 @@ fn get_ui_bootstrap(state: State<'_, TauriState>) -> BootstrapInfo {
         .lock()
         .map(|g| g.clone())
         .unwrap_or_else(|_| BootstrapInfo {
-            version: "0.8.4-beta.1".into(),
+            version: "0.8.4-beta.2".into(),
             launch_mode: "normal".into(),
             daemon_url: "http://127.0.0.1:7878".into(),
             autostart: false,
-            tray_icon_style: "white".into(),
+            tray_icon_style: "mono_white".into(),
         })
 }
 
@@ -107,9 +107,9 @@ async fn set_tray_icon_style(
     style: String,
 ) -> Result<String, String> {
     let normalized = match style.to_lowercase().as_str() {
-        "cyan" => "cyan",
-        "color" => "color",
-        _ => "white",
+        "mono_cyan" | "cyan" => "mono_cyan",
+        "color_mascot" | "color" => "color_mascot",
+        _ => "mono_white",
     }
     .to_string();
 
@@ -129,6 +129,31 @@ async fn set_tray_icon_style(
         g.tray_icon_style = normalized.clone();
     }
     Ok(normalized)
+}
+
+#[tauri::command]
+fn save_download_file(filename: String, content: String) -> Result<String, String> {
+    let safe_name = std::path::Path::new(&filename)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("rgb4all-export.json");
+    let base_dir = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+        .map(|home| {
+            let dl = home.join("Downloads");
+            if dl.is_dir() {
+                dl
+            } else {
+                let desk = home.join("Desktop");
+                if desk.is_dir() { desk } else { home }
+            }
+        })
+        .unwrap_or_else(std::env::temp_dir);
+    let out = base_dir.join(safe_name);
+    std::fs::write(&out, content).map_err(|e| format!("Write failed ({}): {e}", out.display()))?;
+    Ok(out.display().to_string())
 }
 
 #[tauri::command]
@@ -179,6 +204,7 @@ pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
             get_ui_bootstrap,
             set_autostart,
             set_tray_icon_style,
+            save_download_file,
             open_external_url,
         ])
         .run(tauri::generate_context!())

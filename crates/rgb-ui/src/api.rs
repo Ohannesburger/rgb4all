@@ -930,10 +930,17 @@ impl ApiWorker {
                         ApiCommand::ExportFanConfigFile => {
                             match client.get_plugin_json::<serde_json::Value>("/api/plugins/fan/export") {
                                 Ok(val) => {
-                                    let out = std::env::current_exe()
-                                        .ok()
-                                        .and_then(|p| p.parent().map(|d| d.join("fan-config-backup.json")))
-                                        .unwrap_or_else(|| PathBuf::from("fan-config-backup.json"));
+                                    let out = std::env::var_os("USERPROFILE")
+                                        .map(PathBuf::from)
+                                        .map(|home| {
+                                            let dl = home.join("Downloads");
+                                            if dl.is_dir() {
+                                                dl.join("rgb4all-fan-config.json")
+                                            } else {
+                                                home.join("Desktop").join("rgb4all-fan-config.json")
+                                            }
+                                        })
+                                        .unwrap_or_else(|| PathBuf::from("rgb4all-fan-config.json"));
                                     match serde_json::to_string_pretty(&val)
                                         .map_err(|e| e.to_string())
                                         .and_then(|s| std::fs::write(&out, s).map_err(|e| e.to_string()))

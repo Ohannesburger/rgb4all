@@ -5,6 +5,8 @@ interface DeviceSvgProps {
   kind: DeviceKind;
   color: RgbColor;
   enabled: boolean;
+  deviceName?: string;
+  zoneCount?: number;
   interactive?: boolean;
   buttons?: ProgrammableButtonInfo[];
   selectedCid?: number | null;
@@ -39,6 +41,8 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
   kind,
   color,
   enabled,
+  deviceName = "",
+  zoneCount = 0,
   interactive = false,
   buttons = [],
   selectedCid = null,
@@ -67,7 +71,7 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
       <svg viewBox="0 0 320 260" className={className}>
         <defs>
           <filter id={`glow-${uid}`} x="-40%" y="-40%" width="180%" height="180%">
-            <feGaussianBlur stdDeviation="6" result="blur" />
+            <feGaussianBlur stdDeviation="5" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -75,17 +79,14 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
           </filter>
         </defs>
 
-        {/* Mouse body */}
         <path
           d="M160 32 C122 32 106 62 106 112 L106 178 C106 218 130 232 160 232 C190 232 214 218 214 178 L214 112 C214 62 198 32 160 32 Z"
           fill="var(--svg-shell)"
           stroke="var(--svg-stroke)"
           strokeWidth="2"
         />
-        {/* Button split lines */}
         <path d="M110 102 Q160 108 210 102" fill="none" stroke="var(--svg-stroke)" strokeWidth="1.4" />
         <line x1="160" y1="34" x2="160" y2="104" stroke="var(--svg-stroke)" strokeWidth="1.4" />
-        {/* Scroll wheel */}
         <rect
           x="153"
           y="58"
@@ -97,12 +98,9 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
           strokeWidth="1.8"
           filter={enabled ? `url(#glow-${uid})` : undefined}
         />
-        {/* DPI button */}
         <rect x="155" y="114" width="10" height="14" rx="3" fill="var(--bg-elevated)" stroke="var(--svg-stroke)" strokeWidth="1.2" />
-        {/* Side buttons */}
         <rect x="108" y="110" width="6" height="22" rx="2" fill="var(--bg-elevated)" stroke="var(--svg-stroke)" strokeWidth="1.2" />
         <rect x="108" y="138" width="6" height="22" rx="2" fill="var(--bg-elevated)" stroke="var(--svg-stroke)" strokeWidth="1.2" />
-        {/* Logo RGB glow */}
         <circle
           cx="160"
           cy="178"
@@ -163,7 +161,7 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
       <svg viewBox="0 0 320 200" className={className}>
         <defs>
           <filter id={`glow-${uid}`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="5" result="blur" />
+            <feGaussianBlur stdDeviation="4" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -216,7 +214,7 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
       <svg viewBox="0 0 320 240" className={className}>
         <defs>
           <filter id={`glow-${uid}`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="6" result="blur" />
+            <feGaussianBlur stdDeviation="5" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -262,7 +260,7 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
       <svg viewBox="0 0 320 200" className={className}>
         <defs>
           <filter id={`glow-${uid}`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="5" result="blur" />
+            <feGaussianBlur stdDeviation="4" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -303,7 +301,7 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
       <svg viewBox="0 0 260 220" className={className}>
         <defs>
           <filter id={`glow-${uid}`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="6" result="blur" />
+            <feGaussianBlur stdDeviation="5" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
@@ -326,32 +324,45 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
   }
 
   if (kind === "Memory") {
+    const dimmMatch = deviceName.match(/(\d+)\s*DIMM/i);
+    const stickCount = Math.max(
+      1,
+      Math.min(4, dimmMatch ? Number(dimmMatch[1]) : zoneCount > 0 && zoneCount <= 4 ? zoneCount : 2),
+    );
+    const gap = 36;
+    const width = 22;
+    const totalW = (stickCount - 1) * gap + width;
+    const startX = 140 - totalW / 2;
+
     return (
       <svg viewBox="0 0 280 200" className={className}>
         <defs>
           <filter id={`glow-${uid}`} x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="5" result="blur" />
+            <feGaussianBlur stdDeviation="4" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
         </defs>
-        {[82, 118, 154, 190].map((x) => (
-          <g key={x}>
-            <rect x={x} y="32" width="22" height="136" rx="4" fill="var(--svg-shell)" stroke="var(--svg-stroke)" strokeWidth="1.6" />
-            <rect
-              x={x + 4}
-              y="36"
-              width="14"
-              height="24"
-              rx="2"
-              fill={enabled ? glowColor : "var(--bg-elevated)"}
-              fillOpacity={enabled ? 0.75 : 1}
-              filter={enabled ? `url(#glow-${uid})` : undefined}
-            />
-          </g>
-        ))}
+        {Array.from({ length: stickCount }).map((_, idx) => {
+          const x = startX + idx * gap;
+          return (
+            <g key={x}>
+              <rect x={x} y="32" width={width} height="136" rx="4" fill="var(--svg-shell)" stroke="var(--svg-stroke)" strokeWidth="1.6" />
+              <rect
+                x={x + 4}
+                y="36"
+                width={width - 8}
+                height="28"
+                rx="2"
+                fill={enabled ? glowColor : "var(--bg-elevated)"}
+                fillOpacity={enabled ? 0.8 : 1}
+                filter={enabled ? `url(#glow-${uid})` : undefined}
+              />
+            </g>
+          );
+        })}
       </svg>
     );
   }
@@ -372,7 +383,6 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
     );
   }
 
-  // Motherboard / Other generic clean technical module
   return (
     <svg viewBox="0 0 260 220" className={className}>
       <rect

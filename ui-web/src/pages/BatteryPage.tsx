@@ -1,6 +1,6 @@
 import React from "react";
 import { BatteryCharging, RefreshCw, Download, Trash2 } from "lucide-react";
-import { BatteryDashboardSnapshot, daemonRequest } from "../lib/api";
+import { BatteryChargeState, BatteryDashboardSnapshot, daemonRequest } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 
 interface BatteryPageProps {
@@ -30,6 +30,23 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
   async function updateConfig(patch: Record<string, unknown>) {
     await daemonRequest("POST", "/api/plugins/battery/config", patch);
     onRefresh();
+  }
+
+  function stateLabel(st: BatteryChargeState): string {
+    switch (st) {
+      case "Charging":
+        return t.charging;
+      case "Sleeping":
+        return t.sleeping;
+      case "Full":
+        return t.full;
+      case "Wired":
+        return t.wired;
+      case "Offline":
+        return t.disconnected;
+      default:
+        return t.active;
+    }
   }
 
   if (!snapshot?.config.installed) {
@@ -69,7 +86,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
         <div className="flex gap-2">
           <button
             onClick={() => void refreshNow()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
           >
             <RefreshCw size={13} />
@@ -77,7 +94,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
           </button>
           <button
             onClick={() => void uninstall()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-hairline)",
@@ -96,7 +113,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
         style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
       >
         <div>
-          <div className="flex justify-between text-xs mb-1">
+          <div className="flex justify-between text-xs mb-2">
             <span style={{ color: "var(--text-secondary)" }}>{t.lowBatteryThreshold}</span>
             <span>{snapshot.config.low_battery_threshold}%</span>
           </div>
@@ -106,11 +123,11 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
             max={50}
             value={snapshot.config.low_battery_threshold}
             onChange={(e) => void updateConfig({ low_battery_threshold: Number(e.target.value) })}
-            className="w-full"
+            className="w-full rgb-slider"
           />
         </div>
         <div>
-          <div className="flex justify-between text-xs mb-1">
+          <div className="flex justify-between text-xs mb-2">
             <span style={{ color: "var(--text-secondary)" }}>{t.pollInterval}</span>
             <span>{snapshot.config.poll_interval_sec}s</span>
           </div>
@@ -121,7 +138,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
             step={15}
             value={snapshot.config.poll_interval_sec}
             onChange={(e) => void updateConfig({ poll_interval_sec: Number(e.target.value) })}
-            className="w-full"
+            className="w-full rgb-slider"
           />
         </div>
       </div>
@@ -130,11 +147,26 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {snapshot.devices.map((dev) => {
           const pct = dev.percent ?? 0;
-          const barColor = dev.low_battery
+          const barColor = dev.low_battery_alert
             ? "var(--danger)"
-            : dev.charging
+            : dev.state === "Charging"
               ? "var(--accent)"
-              : "var(--success)";
+              : dev.state === "Sleeping"
+                ? "var(--warning)"
+                : "var(--success)";
+
+          const pts = dev.history ?? [];
+          const spark =
+            pts.length >= 2
+              ? pts
+                  .map(([, v], idx) => {
+                    const x = (idx / (pts.length - 1)) * 120;
+                    const y = 24 - (Math.max(0, Math.min(100, v)) / 100) * 20;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                  })
+                  .join(" ")
+              : null;
+
           return (
             <div
               key={dev.id}
@@ -142,13 +174,13 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
               style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
             >
               <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="text-sm font-semibold">{dev.name}</div>
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold truncate">{dev.name}</div>
                   <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
                     {dev.brand} · {dev.connection}
                   </div>
                 </div>
-                <span className="text-sm font-bold">
+                <span className="text-sm font-bold shrink-0">
                   {dev.percent != null ? `${dev.percent}%` : "--"}
                 </span>
               </div>
@@ -160,9 +192,19 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
                 />
               </div>
 
-              <div className="flex justify-between text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                <span>{dev.charging ? t.charging : dev.sleeping ? "Sleep" : "Active"}</span>
-                {dev.voltage_mv != null && <span>{dev.voltage_mv} mV</span>}
+              <div className="flex items-center justify-between text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                <span>
+                  {stateLabel(dev.state)}
+                  {dev.est_hours_left != null ? ` · ~${Math.round(dev.est_hours_left)}h` : ""}
+                </span>
+                <span className="flex items-center gap-2">
+                  {spark && (
+                    <svg width="60" height="16" viewBox="0 0 120 26">
+                      <polyline fill="none" stroke={barColor} strokeWidth="2.5" points={spark} />
+                    </svg>
+                  )}
+                  {dev.voltage_mv != null && <span>{dev.voltage_mv} mV</span>}
+                </span>
               </div>
             </div>
           );

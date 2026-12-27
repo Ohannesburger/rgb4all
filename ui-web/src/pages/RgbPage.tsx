@@ -1,8 +1,9 @@
-import React, { useState } from "react";
-import { Check, Plus, Trash2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Check, Cpu, Flame, MemoryStick, Plus, Trash2 } from "lucide-react";
 import {
   DeviceSnapshot,
   Effect,
+  LhmSnapshot,
   Profile,
   RgbColor,
   daemonRequest,
@@ -17,6 +18,7 @@ interface RgbPageProps {
   devices: DeviceSnapshot[];
   profiles: Profile[];
   activeProfile?: string | null;
+  lhm?: LhmSnapshot;
   onRefresh: () => void;
   onSelectDevice: (id: string) => void;
 }
@@ -54,6 +56,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
   devices,
   profiles,
   activeProfile,
+  lhm,
   onRefresh,
   onSelectDevice,
 }) => {
@@ -63,6 +66,19 @@ export const RgbPage: React.FC<RgbPageProps> = ({
   const [brightness, setBrightness] = useState<number>(85);
   const [speed, setSpeed] = useState<number>(1.0);
   const [newProfileName, setNewProfileName] = useState("");
+  const syncedOnce = useRef(false);
+
+  // Sync initial Master Control state from live RGB devices once
+  useEffect(() => {
+    if (syncedOnce.current) return;
+    const firstRgb = devices.find((d) => d.info.zones.length > 0 && d.state.enabled);
+    if (firstRgb) {
+      syncedOnce.current = true;
+      setColor(firstRgb.current_color);
+      setBrightness(firstRgb.state.brightness);
+      setEffectType(firstRgb.state.effect.type);
+    }
+  }, [devices]);
 
   function buildEffect(type: string, c: RgbColor, spd: number): Effect {
     switch (type) {
@@ -133,9 +149,60 @@ export const RgbPage: React.FC<RgbPageProps> = ({
     onRefresh();
   }
 
+  const quickProfiles = profiles.slice(0, 10);
+  const extraProfiles = profiles.slice(10);
+  const rgbDevices = devices.filter((d) => d.info.zones.length > 0);
+  const nonRgbDevices = devices.filter((d) => d.info.zones.length === 0);
+
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-6">
-      {/* Master Control + Profiles Grid */}
+    <div className="max-w-6xl mx-auto p-6 space-y-5">
+      {/* Live PC Telemetry Strip */}
+      {lhm && (lhm.cpu_temp_c != null || lhm.gpu_temp_c != null) && (
+        <div
+          className="rounded-xl px-4 py-2.5 border flex flex-wrap items-center justify-between gap-4 text-xs"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
+        >
+          <div className="flex flex-wrap items-center gap-5">
+            {lhm.cpu_temp_c != null && (
+              <span className="inline-flex items-center gap-1.5">
+                <Cpu size={13} style={{ color: "var(--accent)" }} />
+                <span style={{ color: "var(--text-secondary)" }}>CPU</span>
+                <span className="font-semibold">{Math.round(lhm.cpu_temp_c)}°C</span>
+                {lhm.cpu_power_w != null && (
+                  <span style={{ color: "var(--text-secondary)" }}>· {lhm.cpu_power_w.toFixed(0)}W</span>
+                )}
+                {lhm.cpu_clock_mhz != null && (
+                  <span style={{ color: "var(--text-muted)" }}>· {Math.round(lhm.cpu_clock_mhz)} MHz</span>
+                )}
+              </span>
+            )}
+            {lhm.gpu_temp_c != null && (
+              <span className="inline-flex items-center gap-1.5">
+                <Flame size={13} style={{ color: "var(--warning)" }} />
+                <span style={{ color: "var(--text-secondary)" }}>GPU</span>
+                <span className="font-semibold">{Math.round(lhm.gpu_temp_c)}°C</span>
+                {lhm.gpu_power_w != null && (
+                  <span style={{ color: "var(--text-secondary)" }}>· {lhm.gpu_power_w.toFixed(0)}W</span>
+                )}
+              </span>
+            )}
+            {lhm.ram_used_pct != null && (
+              <span className="inline-flex items-center gap-1.5">
+                <MemoryStick size={13} style={{ color: "var(--success)" }} />
+                <span style={{ color: "var(--text-secondary)" }}>RAM</span>
+                <span className="font-semibold">{Math.round(lhm.ram_used_pct)}%</span>
+              </span>
+            )}
+          </div>
+          {activeProfile && (
+            <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+              Active: <strong style={{ color: "var(--text-primary)" }}>{activeProfile}</strong>
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Master Control + Quick Profiles */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <section
           className="lg:col-span-2 rounded-xl p-5 border space-y-5"
@@ -144,11 +211,10 @@ export const RgbPage: React.FC<RgbPageProps> = ({
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold">{t.masterControl}</h2>
             <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              {devices.length} {t.devicesCount}
+              {rgbDevices.length} RGB · {devices.length} {t.devicesCount}
             </span>
           </div>
 
-          {/* 10 Quick Presets */}
           <div>
             <div className="text-xs font-medium mb-2" style={{ color: "var(--text-secondary)" }}>
               {t.quickPresets}
@@ -198,7 +264,6 @@ export const RgbPage: React.FC<RgbPageProps> = ({
             </div>
           </div>
 
-          {/* Effect + Brightness + Speed */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
             <div>
               <label className="block text-xs font-medium mb-1.5" style={{ color: "var(--text-secondary)" }}>
@@ -227,7 +292,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
             </div>
 
             <div>
-              <div className="flex justify-between text-xs mb-1.5">
+              <div className="flex justify-between text-xs mb-2">
                 <span style={{ color: "var(--text-secondary)" }}>{t.brightness}</span>
                 <span className="font-medium">{brightness}%</span>
               </div>
@@ -238,12 +303,12 @@ export const RgbPage: React.FC<RgbPageProps> = ({
                 value={brightness}
                 onChange={(e) => setBrightness(Number(e.target.value))}
                 onMouseUp={() => void applyGlobal(effectType, color, brightness, speed)}
-                className="w-full"
+                className="w-full rgb-slider"
               />
             </div>
 
             <div>
-              <div className="flex justify-between text-xs mb-1.5">
+              <div className="flex justify-between text-xs mb-2">
                 <span style={{ color: "var(--text-secondary)" }}>{t.speed}</span>
                 <span className="font-medium">{speed.toFixed(1)}x</span>
               </div>
@@ -255,7 +320,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
                 value={speed}
                 onChange={(e) => setSpeed(Number(e.target.value))}
                 onMouseUp={() => void applyGlobal(effectType, color, brightness, speed)}
-                className="w-full"
+                className="w-full rgb-slider"
               />
             </div>
           </div>
@@ -268,13 +333,13 @@ export const RgbPage: React.FC<RgbPageProps> = ({
         >
           <div className="space-y-3">
             <h2 className="text-base font-semibold">{t.savedProfiles}</h2>
-            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-              {profiles.map((prof) => {
+            <div className="flex flex-wrap gap-1.5">
+              {quickProfiles.map((prof) => {
                 const isActive = activeProfile === prof.name;
                 return (
                   <div
                     key={prof.name}
-                    className="flex items-center justify-between px-3 py-2 rounded-lg border"
+                    className="inline-flex items-center rounded-lg border text-xs overflow-hidden"
                     style={{
                       backgroundColor: isActive ? "var(--accent-soft)" : "var(--bg-elevated)",
                       borderColor: isActive ? "var(--accent)" : "var(--border-hairline)",
@@ -282,21 +347,43 @@ export const RgbPage: React.FC<RgbPageProps> = ({
                   >
                     <button
                       onClick={() => void handleApplyProfile(prof.name)}
-                      className="text-xs font-medium text-left flex-1 cursor-pointer truncate"
+                      className="px-2.5 py-1.5 font-medium cursor-pointer hover:text-[var(--accent-hover)]"
                     >
                       {prof.name}
                     </button>
                     <button
                       onClick={() => void handleDeleteProfile(prof.name)}
-                      className="p-1 opacity-60 hover:opacity-100 cursor-pointer"
+                      className="pr-2 opacity-50 hover:opacity-100 cursor-pointer"
                       title={t.delete}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size={11} />
                     </button>
                   </div>
                 );
               })}
             </div>
+
+            {extraProfiles.length > 0 && (
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) void handleApplyProfile(e.target.value);
+                }}
+                className="w-full px-3 py-1.5 rounded-lg text-xs border outline-none"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-hairline)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <option value="">{t.moreProfiles}</option>
+                {extraProfiles.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="flex gap-2">
@@ -324,17 +411,17 @@ export const RgbPage: React.FC<RgbPageProps> = ({
         </section>
       </div>
 
-      {/* Live Device RGB Summary Strip */}
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>
-          {t.connectedDevices}
+      {/* RGB Devices */}
+      <section className="space-y-2.5">
+        <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
+          {t.rgbDevices} ({rgbDevices.length})
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {devices.map((dev) => (
+          {rgbDevices.map((dev) => (
             <button
               key={dev.info.id}
               onClick={() => onSelectDevice(dev.info.id)}
-              className="rounded-xl p-4 border flex items-center justify-between text-left cursor-pointer transition-colors"
+              className="rounded-xl p-4 border flex items-center justify-between text-left cursor-pointer transition-colors hover:border-[var(--accent)]"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-hairline)",
@@ -357,6 +444,41 @@ export const RgbPage: React.FC<RgbPageProps> = ({
           ))}
         </div>
       </section>
+
+      {/* Non-RGB Peripherals */}
+      {nonRgbDevices.length > 0 && (
+        <section className="space-y-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
+            {t.nonRgbDevices} ({nonRgbDevices.length})
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {nonRgbDevices.map((dev) => (
+              <button
+                key={dev.info.id}
+                onClick={() => onSelectDevice(dev.info.id)}
+                className="rounded-xl p-4 border flex items-center justify-between text-left cursor-pointer transition-colors hover:border-[var(--accent)]"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
+                <div className="min-w-0 pr-3">
+                  <div className="text-xs font-semibold truncate">{dev.info.name}</div>
+                  <div className="text-[11px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
+                    {dev.info.brand} · {dev.info.kind}
+                  </div>
+                </div>
+                <span
+                  className="px-2 py-0.5 rounded-md text-[10px] font-medium"
+                  style={{ backgroundColor: "var(--bg-elevated)", color: "var(--text-secondary)" }}
+                >
+                  Non-RGB
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

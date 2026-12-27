@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.8.4-beta.2] - 2026-12-28
+
+### Full API Parity, Export Fan Config, Battery Dedupe & Visual Polish
+- **Tauri Launch & Tray Style Sync (`rgb-ui`, `rgb-ui-tauri`):** Routed `LaunchMode::SetupComplete` (`--updated`) to the Tauri v2 UI with an inline update banner, aligned tray icon styles to `mono_white` / `mono_cyan` / `color_mascot`, and added `save_download_file` writing exports directly to `%USERPROFILE%\Downloads` (fixing `Program Files` permission errors).
+- **Fan Control Fixes (`FanPage.tsx`, `api.rs`):** Fixed `active_control` toggle, `Graph`/`Mix` curve schema + live draggable SVG curve editor with axis labels and right-click point removal, `show_hidden` toggle, per-card curve selector & enable pill, and **Export Fan Config**.
+- **Home Assistant & Battery Fixes (`HomePage.tsx`, `BatteryPage.tsx`, `plugin-battery`):** Fixed HA entity toggle (`domain` field), added curated `Favorites` / `Lights` / `Switches & Fans` / `All` tabs, mapped `BatteryChargeState` enum + 24h sparkline + estimated hours, and pruned stale `logitech-bat-*` duplicate cards on load/poll.
+- **Visual & Device Polish (`RgbPage.tsx`, `DevicesPage.tsx`, `DeviceSvg.tsx`, `TopBar.tsx`, `theme.css`):** Added `color-scheme` dark/light native control styling, custom pill switches & sliders, real mascot icon + fixed `v` prefix, live PC telemetry strip, Non-RGB peripheral separation, accurate battery badge matching, dynamic RAM DIMM stick count, and Beta/Stable update channel controls in Settings.
+
 ## [v0.8.4-beta.1] - 2026-12-27
 
 ### New Tauri v2 Desktop UI

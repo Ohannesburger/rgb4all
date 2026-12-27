@@ -27,7 +27,8 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   onRefresh,
 }) => {
   const t = strings[lang];
-  const [subTab, setSubTab] = useState<SubTab>("lighting");
+  const hasRgb = device.info.zones.length > 0;
+  const [subTab, setSubTab] = useState<SubTab>(hasRgb ? "lighting" : "device");
   const [tuning, setTuning] = useState<MouseTuningInfo | null>(null);
   const [actions, setActions] = useState<Record<string, ButtonAction>>({});
   const [selectedCid, setSelectedCid] = useState<number | null>(null);
@@ -90,7 +91,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   }
 
   const navItems: Array<{ id: SubTab; label: string; icon: React.ReactNode; show: boolean }> = [
-    { id: "lighting", label: t.tabLighting, icon: <Lightbulb size={15} />, show: true },
+    { id: "lighting", label: t.tabLighting, icon: <Lightbulb size={15} />, show: hasRgb },
     {
       id: "buttons",
       label: t.tabButtons,
@@ -118,7 +119,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   const selectedAction = selectedCid !== null ? actions[String(selectedCid)] : undefined;
 
   return (
-    <div className="h-[calc(100vh-3.25rem)] flex flex-col">
+    <div className="h-[calc(100vh-3.5rem)] flex flex-col">
       {/* Device detail subheader */}
       <div
         className="px-5 py-3 border-b flex items-center justify-between"
@@ -149,7 +150,6 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
 
       {/* 3-Column Detail Workspace */}
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[200px_1fr_320px] min-h-0">
-        {/* Left Sub-Sidebar */}
         <aside
           className="border-r p-3 space-y-1"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
@@ -175,13 +175,14 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
             })}
         </aside>
 
-        {/* Center Stage: Live Parametric SVG Silhouette + Callouts */}
         <main className="flex flex-col items-center justify-center p-6 overflow-auto">
           <div className="w-full max-w-md h-80 flex items-center justify-center">
             <DeviceSvg
               kind={device.info.kind}
               color={hexToRgb(colorHex)}
-              enabled={device.state.enabled}
+              enabled={hasRgb && device.state.enabled}
+              deviceName={device.info.name}
+              zoneCount={device.info.zones.length}
               interactive={subTab === "buttons"}
               buttons={tuning?.programmable_buttons ?? []}
               selectedCid={selectedCid}
@@ -194,7 +195,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
           {subTab === "buttons" && (
             <button
               onClick={() => void loadTuning()}
-              className="mt-2 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer"
+              className="mt-2 px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer hover:bg-[var(--bg-hover)]"
               style={{
                 backgroundColor: "var(--bg-surface)",
                 borderColor: "var(--border-hairline)",
@@ -207,22 +208,22 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
           )}
         </main>
 
-        {/* Right Inspector Panel */}
         <aside
           className="border-l p-5 overflow-y-auto space-y-5"
           style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
         >
-          {subTab === "lighting" && (
+          {subTab === "lighting" && hasRgb && (
             <div className="space-y-4">
               <h3 className="text-sm font-semibold">{t.tabLighting}</h3>
-              <label className="flex items-center justify-between text-xs cursor-pointer">
+              <div className="flex items-center justify-between text-xs">
                 <span>{t.deviceEnabled}</span>
-                <input
-                  type="checkbox"
-                  checked={device.state.enabled}
-                  onChange={(e) => void saveLighting(e.target.checked, brightness, colorHex)}
+                <button
+                  type="button"
+                  className="pill-toggle"
+                  data-on={device.state.enabled ? "true" : "false"}
+                  onClick={() => void saveLighting(!device.state.enabled, brightness, colorHex)}
                 />
-              </label>
+              </div>
 
               <div>
                 <div className="text-xs mb-1.5" style={{ color: "var(--text-secondary)" }}>
@@ -240,7 +241,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
               </div>
 
               <div>
-                <div className="flex justify-between text-xs mb-1.5">
+                <div className="flex justify-between text-xs mb-2">
                   <span style={{ color: "var(--text-secondary)" }}>{t.brightness}</span>
                   <span>{brightness}%</span>
                 </div>
@@ -251,7 +252,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                   value={brightness}
                   onChange={(e) => setBrightness(Number(e.target.value))}
                   onMouseUp={() => void saveLighting(device.state.enabled, brightness, colorHex)}
-                  className="w-full"
+                  className="w-full rgb-slider"
                 />
               </div>
             </div>
@@ -323,7 +324,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
               <h3 className="text-sm font-semibold">{t.tabPointer}</h3>
               {tuning.dpi !== undefined && tuning.dpi !== null && (
                 <div>
-                  <div className="flex justify-between text-xs mb-1.5">
+                  <div className="flex justify-between text-xs mb-2">
                     <span style={{ color: "var(--text-secondary)" }}>{t.dpiLabel}</span>
                     <span className="font-semibold">{tuning.dpi} DPI</span>
                   </div>
@@ -335,7 +336,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                     value={tuning.dpi}
                     onChange={(e) => setTuning({ ...tuning, dpi: Number(e.target.value) })}
                     onMouseUp={() => void patchTuning({ dpi: tuning.dpi })}
-                    className="w-full"
+                    className="w-full rgb-slider"
                   />
                 </div>
               )}
@@ -399,7 +400,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
             <div className="space-y-4">
               <h3 className="text-sm font-semibold">{t.tabAudio}</h3>
               <div>
-                <div className="flex justify-between text-xs mb-1.5">
+                <div className="flex justify-between text-xs mb-2">
                   <span style={{ color: "var(--text-secondary)" }}>{t.sidetone}</span>
                   <span>{tuning.sidetone_level ?? 0}%</span>
                 </div>
@@ -412,7 +413,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                     setTuning({ ...tuning, sidetone_level: Number(e.target.value) })
                   }
                   onMouseUp={() => void patchTuning({ sidetone_level: tuning.sidetone_level ?? 0 })}
-                  className="w-full"
+                  className="w-full rgb-slider"
                 />
               </div>
             </div>

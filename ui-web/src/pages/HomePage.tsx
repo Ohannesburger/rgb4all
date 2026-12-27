@@ -9,11 +9,15 @@ interface HomePageProps {
   onRefresh: () => void;
 }
 
+type HaFilter = "favorites" | "lights" | "switches" | "all";
+
 export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh }) => {
   const t = strings[lang];
   const [haUrl, setHaUrl] = useState(snapshot?.config.ha_url ?? "http://homeassistant.local:8123");
   const [haToken, setHaToken] = useState("");
   const [optimistic, setOptimistic] = useState<Record<string, string>>({});
+  const [filter, setFilter] = useState<HaFilter>("favorites");
+  const [showUnavailable, setShowUnavailable] = useState(false);
 
   async function install() {
     await daemonRequest("POST", "/api/plugins/ha/install");
@@ -38,18 +42,22 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
     const current = optimistic[ent.entity_id] ?? ent.state;
     const nextState = current === "on" ? "off" : "on";
     setOptimistic((prev) => ({ ...prev, [ent.entity_id]: nextState }));
-    await daemonRequest("POST", "/api/plugins/ha/entity/control", {
-      entity_id: ent.entity_id,
-      turn_on: nextState === "on",
-    });
-    setTimeout(() => {
-      onRefresh();
-      setOptimistic((prev) => {
-        const copy = { ...prev };
-        delete copy[ent.entity_id];
-        return copy;
+    try {
+      await daemonRequest("POST", "/api/plugins/ha/entity/control", {
+        entity_id: ent.entity_id,
+        domain: ent.domain,
+        turn_on: nextState === "on",
       });
-    }, 650);
+    } finally {
+      setTimeout(() => {
+        onRefresh();
+        setOptimistic((prev) => {
+          const copy = { ...prev };
+          delete copy[ent.entity_id];
+          return copy;
+        });
+      }, 650);
+    }
   }
 
   if (!snapshot?.config.installed) {
@@ -77,6 +85,18 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
     );
   }
 
+  const favIds = new Set(snapshot.config.favorite_entity_ids ?? []);
+  const effectiveFilter = filter === "favorites" && favIds.size === 0 ? "lights" : filter;
+
+  const filtered = snapshot.entities.filter((ent) => {
+    const st = (optimistic[ent.entity_id] ?? ent.state).toLowerCase();
+    if (!showUnavailable && (st === "unavailable" || st === "unknown")) return false;
+    if (effectiveFilter === "favorites") return favIds.has(ent.entity_id);
+    if (effectiveFilter === "lights") return ent.domain === "light";
+    if (effectiveFilter === "switches") return ent.domain === "switch" || ent.domain === "fan";
+    return true;
+  });
+
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-5">
       <div className="flex items-center justify-between">
@@ -90,7 +110,7 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
         <div className="flex gap-2">
           <button
             onClick={() => void daemonRequest("POST", "/api/plugins/ha/refresh").then(onRefresh)}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
             style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
           >
             <RefreshCw size={13} />
@@ -98,7 +118,7 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
           </button>
           <button
             onClick={() => void uninstall()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-hairline)",
@@ -158,16 +178,56 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
         </button>
       </div>
 
+      {/* Filter Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1.5">
+          {(
+            [
+              { id: "favorites", label: t.haFavs },
+              { id: "lights", label: t.haLights },
+              { id: "switches", label: t.haSwitches },
+              { id: "all", label: t.haAll },
+            ] as const
+          ).map((tab) => {
+            const active = effectiveFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setFilter(tab.id)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+                style={{
+                  backgroundColor: active ? "var(--accent-soft)" : "var(--bg-surface)",
+                  borderColor: active ? "var(--accent)" : "var(--border-hairline)",
+                  color: active ? "var(--accent-hover)" : "var(--text-secondary)",
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: "var(--text-secondary)" }}>
+          <span>{t.haShowUnavailable}</span>
+          <button
+            type="button"
+            className="pill-toggle"
+            data-on={showUnavailable ? "true" : "false"}
+            onClick={() => setShowUnavailable((v) => !v)}
+          />
+        </label>
+      </div>
+
       {/* Entities Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {snapshot.entities.map((ent) => {
+        {filtered.map((ent) => {
           const effectiveState = optimistic[ent.entity_id] ?? ent.state;
           const isOn = effectiveState === "on";
           return (
             <button
               key={ent.entity_id}
               onClick={() => void toggleEntity(ent)}
-              className="rounded-xl p-4 border flex items-center justify-between text-left cursor-pointer transition-colors"
+              className="rounded-xl p-4 border flex items-center justify-between text-left cursor-pointer transition-colors hover:border-[var(--accent)]"
               style={{
                 backgroundColor: isOn ? "var(--accent-soft)" : "var(--bg-surface)",
                 borderColor: isOn ? "var(--accent)" : "var(--border-hairline)",

@@ -21,6 +21,7 @@ import { SettingsPage } from "./pages/SettingsPage";
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>("rgb");
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const [updatedBanner, setUpdatedBanner] = useState<string | null>(null);
   const [lang, setLang] = useState<Lang>(
     () => (localStorage.getItem("rgb4all_lang") as Lang) || "en",
   );
@@ -35,7 +36,6 @@ export const App: React.FC = () => {
   const [ha, setHa] = useState<HaDashboardSnapshot | null>(null);
   const [serviceLive, setServiceLive] = useState(false);
 
-  // Resolve System / Dark / Light theme attribute on documentElement
   useEffect(() => {
     localStorage.setItem("rgb4all_theme", theme);
     const apply = () => {
@@ -65,6 +65,8 @@ export const App: React.FC = () => {
       setBootstrap(info);
       if (info.launch_mode === "setup") {
         setActiveTab("settings");
+      } else if (info.launch_mode.startsWith("updated:")) {
+        setUpdatedBanner(info.launch_mode.slice("updated:".length));
       }
     } catch {
       // Ignore outside Tauri
@@ -131,8 +133,27 @@ export const App: React.FC = () => {
         batteryInstalled={Boolean(battery?.config.installed)}
         fanInstalled={Boolean(fan?.config.installed)}
         haInstalled={Boolean(ha?.config.installed)}
-        version={status?.version || bootstrap?.version || "0.8.4-beta.1"}
+        version={status?.version || bootstrap?.version || "0.8.4-beta.2"}
       />
+
+      {updatedBanner && (
+        <div
+          className="px-4 py-2 text-xs border-b flex items-center justify-between"
+          style={{
+            backgroundColor: "var(--accent-soft)",
+            borderColor: "var(--accent)",
+          }}
+        >
+          <span>
+            {lang === "tr"
+              ? `rgb4all ${updatedBanner} sürümüne başarıyla güncellendi.`
+              : `rgb4all updated to ${updatedBanner}.`}
+          </span>
+          <button onClick={() => setUpdatedBanner(null)} className="font-semibold cursor-pointer">
+            ✕
+          </button>
+        </div>
+      )}
 
       <main className="flex-1 overflow-y-auto">
         {activeTab === "rgb" && (
@@ -141,6 +162,7 @@ export const App: React.FC = () => {
             devices={status?.devices ?? []}
             profiles={status?.profiles ?? []}
             activeProfile={status?.active_profile}
+            lhm={status?.lhm}
             onRefresh={() => void refreshAll()}
             onSelectDevice={(id) => {
               setSelectedDeviceId(id);
@@ -186,7 +208,9 @@ export const App: React.FC = () => {
             theme={theme}
             onSetTheme={setTheme}
             bootstrap={bootstrap}
+            liveTrayStyle={status?.tray_icon_style}
             onReloadBootstrap={() => void loadBootstrap()}
+            onRefreshStatus={() => void refreshAll()}
           />
         )}
       </main>

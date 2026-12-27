@@ -12,6 +12,19 @@ interface DevicesPageProps {
   onSelectDevice: (id: string) => void;
 }
 
+const MODEL_TOKENS = [
+  "g903",
+  "g915",
+  "mx master",
+  "pro x",
+  "prox",
+  "g733",
+  "dualsense",
+  "dualshock",
+  "f710",
+  "xbox",
+];
+
 export const DevicesPage: React.FC<DevicesPageProps> = ({
   lang,
   devices,
@@ -33,11 +46,12 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   }
 
   function findBattery(dev: DeviceSnapshot): BatteryDeviceCard | undefined {
-    return batteries.find(
-      (b) =>
-        b.id === dev.info.id ||
-        b.name.toLowerCase().includes(dev.info.name.toLowerCase().slice(0, 8)),
-    );
+    const exact = batteries.find((b) => b.id === dev.info.id);
+    if (exact) return exact;
+    const devLow = dev.info.name.toLowerCase();
+    const token = MODEL_TOKENS.find((tok) => devLow.includes(tok));
+    if (!token) return undefined;
+    return batteries.find((b) => b.name.toLowerCase().includes(token));
   }
 
   function connIcon(dev: DeviceSnapshot) {
@@ -92,7 +106,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
 
           <button
             onClick={() => void handleRefresh()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer hover:bg-[var(--bg-hover)]"
             style={{
               backgroundColor: "var(--bg-surface)",
               borderColor: "var(--border-hairline)",
@@ -120,6 +134,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {devices.map((dev) => {
             const bat = findBattery(dev);
+            const hasRgb = dev.info.zones.length > 0;
             return (
               <button
                 key={dev.info.id}
@@ -130,7 +145,6 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   borderColor: "var(--border-hairline)",
                 }}
               >
-                {/* Top row: connection + battery */}
                 <div className="flex items-center justify-between text-xs" style={{ color: "var(--text-secondary)" }}>
                   <span className="inline-flex items-center gap-1.5">
                     {connIcon(dev)}
@@ -138,22 +152,22 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   </span>
                   {bat?.percent != null && (
                     <span className="px-2 py-0.5 rounded-full text-[11px] font-medium border" style={{ borderColor: "var(--border-hairline)" }}>
-                      {bat.percent}%{bat.charging ? " ⚡" : ""}
+                      {bat.percent}%{bat.state === "Charging" ? " ⚡" : ""}
                     </span>
                   )}
                 </div>
 
-                {/* Center: Parametric Technical SVG */}
                 <div className="flex-1 flex items-center justify-center py-2 overflow-hidden">
                   <DeviceSvg
                     kind={dev.info.kind}
                     color={dev.current_color}
-                    enabled={dev.state.enabled}
+                    enabled={hasRgb && dev.state.enabled}
+                    deviceName={dev.info.name}
+                    zoneCount={dev.info.zones.length}
                     className="w-44 h-36 transition-transform group-hover:scale-105"
                   />
                 </div>
 
-                {/* Bottom row: Name + Category pill */}
                 <div className="flex items-center justify-between gap-2 pt-2">
                   <span className="text-sm font-semibold truncate">{dev.info.name}</span>
                   <span
@@ -180,6 +194,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
         >
           {devices.map((dev) => {
             const bat = findBattery(dev);
+            const hasRgb = dev.info.zones.length > 0;
             return (
               <button
                 key={dev.info.id}
@@ -198,7 +213,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                 </div>
                 <div className="flex items-center gap-3 text-xs" style={{ color: "var(--text-secondary)" }}>
                   {bat?.percent != null && <span>{bat.percent}%</span>}
-                  <span>{dev.state.enabled ? `${dev.state.brightness}%` : "Off"}</span>
+                  <span>{hasRgb ? (dev.state.enabled ? `${dev.state.brightness}%` : "Off") : "Non-RGB"}</span>
                 </div>
               </button>
             );

@@ -2,31 +2,33 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: #1e1f23;
-  --bg-surface: #27282d;
-  --bg-elevated: #31333a;
-  --bg-hover: #383a42;
-  --border-hairline: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  color-scheme: dark;
+  --bg-canvas: #18191d;
+  --bg-surface: #22242a;
+  --bg-elevated: #2c2e36;
+  --bg-hover: #343741;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
   --text-primary: #f3f4f6;
   --text-secondary: #9aa0a6;
   --text-muted: #6b7280;
   --accent: #2f6fed;
   --accent-hover: #3b82f6;
-  --accent-soft: rgba(47, 111, 237, 0.16);
+  --accent-soft: rgba(47, 111, 237, 0.18);
   --success: #22c55e;
   --warning: #f59e0b;
   --danger: #ef4444;
-  --svg-shell: #2b2d34;
-  --svg-stroke: #4b505d;
+  --svg-shell: #282a31;
+  --svg-stroke: #525866;
   --svg-accent-line: #3b82f6;
 }
 
 [data-theme="light"] {
-  --bg-canvas: #f5f6f8;
+  color-scheme: light;
+  --bg-canvas: #f3f4f7;
   --bg-surface: #ffffff;
-  --bg-elevated: #ecedf0;
-  --bg-hover: #e2e4e9;
+  --bg-elevated: #eaecf0;
+  --bg-hover: #e1e4ea;
   --border-hairline: rgba(0, 0, 0, 0.08);
   --border-strong: rgba(0, 0, 0, 0.16);
   --text-primary: #111827;
@@ -74,6 +76,55 @@ body,
   border-radius: 999px;
 }
 
-input[type="range"] {
-  accent-color: var(--accent);
+/* Custom range slider */
+input[type="range"].rgb-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  outline: none;
+  cursor: pointer;
+}
+input[type="range"].rgb-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+/* Custom pill toggle switch */
+.pill-toggle {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  transition: background-color 150ms ease, border-color 150ms ease;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pill-toggle[data-on="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.pill-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  transition: transform 150ms ease;
+}
+.pill-toggle[data-on="true"]::after {
+  transform: translateX(16px);
 }
