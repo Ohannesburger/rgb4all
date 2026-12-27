@@ -490,7 +490,7 @@ pub fn heart_icon_button(ui: &mut Ui, filled: bool, tooltip: &str) -> Response {
     resp.on_hover_text(tooltip)
 }
 
-/// BatteryHub / Windows 11-style rounded pill toggle switch.
+/// Windows 11-style rounded pill toggle switch.
 pub fn pill_toggle_switch(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
     let desired = Vec2::new(38.0, 20.0);
     let sense = if enabled { Sense::click() } else { Sense::hover() };

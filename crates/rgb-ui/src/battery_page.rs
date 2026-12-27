@@ -156,7 +156,7 @@ impl RgbUiApp {
             return;
         }
 
-        // Responsive Grid of BatteryHub Cards (strictly top_down per cell so cards never overflow)
+        // Responsive Grid of Battery Cards (strictly top_down per cell so cards never overflow)
         let avail_w = ui.available_width();
         let cols = if avail_w >= 1020.0 {
             3

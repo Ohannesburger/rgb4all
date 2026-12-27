@@ -342,11 +342,11 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "bat_title") => "Wireless Battery Dashboard",
         (Lang::Tr, "bat_title") => "Kablosuz Pil Takip Paneli",
 
-        (Lang::En, "bat_desc") => "Battery Hub-inspired wireless peripheral monitor: live %, mV voltage, Smart Sleep state, 24h drain history & tray tooltip summary.",
-        (Lang::Tr, "bat_desc") => "Battery Hub esintili kablosuz çevre birimi takibi: canlı %, mV voltaj, akıllı uyku algılama, 24 saatlik tüketim grafiği ve tepsi özeti.",
+        (Lang::En, "bat_desc") => "Wireless peripheral battery monitor: live %, mV voltage, Smart Sleep state, 24h drain history & tray tooltip summary.",
+        (Lang::Tr, "bat_desc") => "Kablosuz çevre birimi pil takibi: canlı %, mV voltaj, akıllı uyku algılama, 24 saatlik tüketim grafiği ve tepsi özeti.",
 
-        (Lang::En, "bat_settings_title") => "Battery Hub Settings",
-        (Lang::Tr, "bat_settings_title") => "Battery Hub Ayarları",
+        (Lang::En, "bat_settings_title") => "Power & Battery Settings",
+        (Lang::Tr, "bat_settings_title") => "Güç & Pil Ayarları",
 
         (Lang::En, "bat_empty") => "No wireless peripherals detected yet. Click Refresh or wake your mouse/keyboard.",
         (Lang::Tr, "bat_empty") => "Henüz kablosuz cihaz algılanmadı. Yenile'ye basın veya farenizi/klavyenizi uyandırın.",
@@ -354,8 +354,8 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "fan_title") => "Fan & Pump Control",
         (Lang::Tr, "fan_title") => "Fan ve Pompa Kontrolü",
 
-        (Lang::En, "fan_desc") => "FanControl-inspired thermal curve & mix engine: NVIDIA NVAPI, NZXT Kraken HID, and PawnIO Super I/O with BIOS/Auto fail-safe.",
-        (Lang::Tr, "fan_desc") => "FanControl esintili termal eğri ve mix motoru: NVIDIA NVAPI, NZXT Kraken HID ve BIOS/Auto korumalı PawnIO Super I/O.",
+        (Lang::En, "fan_desc") => "Thermal curve & mix engine: NVIDIA NVAPI, NZXT Kraken HID, and PawnIO Super I/O with BIOS/Auto fail-safe.",
+        (Lang::Tr, "fan_desc") => "Termal eğri ve mix motoru: NVIDIA NVAPI, NZXT Kraken HID ve BIOS/Auto korumalı PawnIO Super I/O.",
 
         (Lang::En, "fan_settings_title") => "Fan Control Settings & Fail-Safe",
         (Lang::Tr, "fan_settings_title") => "Fan Kontrol Ayarları ve Güvenlik",

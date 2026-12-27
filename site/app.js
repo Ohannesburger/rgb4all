@@ -177,7 +177,7 @@ const I18N = {
     rm053: 'Razer Bugfix — <code>tx=0x1F</code> &amp; response handshake for Cobra Pro (<code>0x00B0</code>) and modern mice',
     rm060: 'Unified <code>rgb4all.exe</code>, branded <code>.msi</code> installer &amp; <code>uninstall.exe</code>, frameless UI, Headset preview, tray auto-updater &amp; G915 sleep fix',
     rm063: 'Tray quit sync, Start with Windows, 15 effects / 28 presets (Master Control pull-down) + 16 global colors, non-freezing <code>uninstall.exe</code>, <code>zip 9.10.1</code> &amp; SHA-pinned CI',
-    rm073: 'Wireless Battery Hub (Logitech PRO X &amp; DualSense HID included), Fan &amp; Pump Curve Control (RPM/% + tester + diagnostics), compact titlebar, unified pill UI, missing driver warnings &amp; Logitech mouse DPI/Polling Rate',
+    rm073: 'Wireless Power &amp; Battery (Logitech PRO X &amp; DualSense HID included), Fan &amp; Pump Curve Control (RPM/% + tester + diagnostics), compact titlebar, unified pill UI, missing driver warnings &amp; Logitech mouse DPI/Polling Rate',
     rm080: '<strong>Home Assistant REST + MQTT Auto-Discovery:</strong> PC Online (LWT), CPU/GPU/Estimated PC Watt &amp; load/RAM sensors, curated Favorites/Lights/Switches panels, Philips Ambilight 2-stage sync + auto video-mode restore, one-click <code>User Hardware Report</code>',
     rm09: '<strong>Planned:</strong> Bug Squash &amp; Code-Signed App (Signed MSI &amp; .exe — SmartScreen-free install)',
     rm10: '<strong>Planned:</strong> Feature-Complete Major Release',
