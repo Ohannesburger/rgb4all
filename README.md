@@ -202,7 +202,7 @@ flowchart TD
 ## Quick Start
 
 ### 1. Install via `.msi` Wizard or Run Portable
-1. Download **`rgb4all-v0.8.2-installer-x64.msi`** (recommended) or **`rgb4all-v0.8.2-portable-windows-x86_64.zip`** from [**Releases**](../../releases).
+1. Download **`rgb4all-v0.8.3-installer-x64.msi`** (recommended) or **`rgb4all-v0.8.3-portable-windows-x86_64.zip`** from [**Latest Stable Release (v0.8.3)**](https://github.com/Ohannesburger/rgb4all/releases/latest).
 2. *(Optional — Intel Corsair & AMD AM4/AM5 SMBus DRAM only)* Install the signed [**PawnIO**](https://pawnio.eu) driver, place `SmbusI801.bin` (**Intel**) and/or `SmbusPIIX4.bin` (**AMD**) next to `rgb4all.exe` (or in `C:\Program Files\PawnIO\`), set `safe_mode = false` under `[drivers.corsair]` / `[drivers.amd]`, and run `rgb4all.exe` as Administrator. Both Intel and AMD SMBus drivers work side-by-side.
 3. Launch `rgb4all.exe` — it opens the frameless Windows UI and auto-starts the background daemon (`serve`) in the Windows System Tray. You can enable **"Start rgb4all with Windows"** under **System & Updates**, or use `Check for updates...` in the tray/UI for one-click SHA-256 verified updates.
 
