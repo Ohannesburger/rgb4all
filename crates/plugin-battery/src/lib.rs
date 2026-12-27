@@ -165,6 +165,12 @@ pub fn now_epoch_sec() -> u64 {
 
 fn logitech_slot_key(id: &str) -> Option<String> {
     let low = id.to_ascii_lowercase();
+    if low == "logitech-prox-wireless" || low.starts_with("logitech-bat-0aba-") {
+        return Some("0aba".into());
+    }
+    if low == "logitech-g733" || low.starts_with("logitech-bat-0ab5-") {
+        return Some("0ab5".into());
+    }
     let rest = low
         .strip_prefix("logitech-bat-")
         .or_else(|| low.strip_prefix("logitech-"))?;
@@ -422,6 +428,12 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
             if d.info.id.contains("g903") {
                 skip_logi_pids.insert(0xC539u16);
                 skip_logi_pids.insert(0xC086u16);
+            }
+            if d.info.id.contains("prox") {
+                skip_logi_pids.insert(0x0ABAu16);
+            }
+            if d.info.id.contains("g733") {
+                skip_logi_pids.insert(0x0AB5u16);
             }
         }
     }
@@ -958,5 +970,49 @@ mod tests {
         ds3[30] = 0x04;
         let (_, i3) = decode_dualshock3_battery(&ds3).unwrap();
         assert_eq!(i3.percent, Some(75));
+    }
+
+    #[test]
+    fn deduplicates_prox_wireless_engine_and_standalone_bat_ids() {
+        let mut st = BatteryPluginState::default();
+        st.apply_samples(
+            vec![BatterySample {
+                id: "logitech-bat-0aba-ff".into(),
+                name: "PRO X Wireless Gaming Headset".into(),
+                brand: DeviceBrand::Logitech,
+                kind: DeviceKind::Headset,
+                connection: "HID++ Wireless".into(),
+                raw: RawBatteryInfo {
+                    percent: Some(62),
+                    voltage_mv: Some(3879),
+                    charging: false,
+                    full: false,
+                    wired: false,
+                    sleeping: false,
+                },
+            }],
+            1_000,
+        );
+        st.apply_samples(
+            vec![BatterySample {
+                id: "logitech-prox-wireless".into(),
+                name: "Logitech PRO X Wireless Headset".into(),
+                brand: DeviceBrand::Logitech,
+                kind: DeviceKind::Headset,
+                connection: "Lightspeed 2.4GHz".into(),
+                raw: RawBatteryInfo {
+                    percent: Some(62),
+                    voltage_mv: Some(3880),
+                    charging: false,
+                    full: false,
+                    wired: false,
+                    sleeping: false,
+                },
+            }],
+            1_060,
+        );
+        assert_eq!(st.devices.len(), 1);
+        assert_eq!(st.devices[0].id, "logitech-prox-wireless");
+        assert_eq!(st.devices[0].percent, Some(62));
     }
 }

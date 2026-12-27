@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.8.3-beta.9] - 2026-12-27
+
+### G903 Programmable Buttons + Tuning Cache, PRO X Wireless Dedupe, Bold Full-Bleed Tray Icons & Hero-Only README
+- **G903 Programmable Buttons & Tuning Cache (`driver-logitech`):** Added `cached_tuning` preservation so sleeping wireless mice retain DPI/button configuration in the UI, plus standard G903 Lightspeed programmable CIDs (`Middle`, `Back`, `Forward`, `Tilt L/R`, `DPI Cycle`) fallback when `0x1B04` is asleep.
+- **PRO X Wireless & G733 Battery Deduplication (`plugin-battery`):** Added `0x0ABA` (`PRO X Wireless`) and `0x0AB5` (`G733`) to `skip_logi_pids` and normalized `logitech-prox-wireless` / `logitech-bat-0aba-*` slot keys so only one battery card appears.
+- **Dedicated Bold Full-Bleed Tray Icons (`crates/rgb-daemon/assets/tray_*_64.rgba`):** Replaced thin-line mono/color tray icons with high-contrast, solid-filled 64×64 silhouettes scaled to match standard Windows 16×16/24×24 tray icons.
+- **GitHub README Cleanup (`README.md`, `docs/README.tr.md`):** Kept only the clean UI preview and `01-website-hero-16x9.mp4` link on GitHub, removing the multi-video strip and Brand Kit showcase clutter.
+
 ## [v0.8.3-beta.8] - 2026-12-27
 
 ### G733 RGB, PRO X Wireless Non-RGB & Sidetone, F710/Xbox/DS3/DS4 Gamepads, Universal Button Remapper & Service Naming

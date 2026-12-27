@@ -66,6 +66,7 @@ pub struct LogitechDevice {
     last_idle_poll: Instant,
     tx_err_count: u8,
     last_offloaded: Option<(Effect, u8)>,
+    cached_tuning: Option<rgb_core::MouseTuningInfo>,
 }
 
 impl LogitechDevice {
@@ -814,7 +815,17 @@ impl RgbDevice for LogitechDevice {
             }
         }
 
-        any.then_some(info)
+        if self.id == "logitech-g903" && info.programmable_buttons.is_empty() {
+            info.programmable_buttons = g903_default_programmable_buttons();
+            any = true;
+        }
+
+        if any {
+            self.cached_tuning = Some(info.clone());
+            Some(info)
+        } else {
+            self.cached_tuning.clone()
+        }
     }
 
     fn set_mouse_tuning(&mut self, dpi: Option<u16>, polling_hz: Option<u16>) -> Result<()> {
@@ -1140,6 +1151,7 @@ pub fn probe_hidpp_battery_standalone(
         last_idle_poll: Instant::now(),
         tx_err_count: 0,
         last_offloaded: None,
+        cached_tuning: None,
     };
     let wired_bus = dev_idx == 0xFF;
     let wireless_dongle = is_wireless_headset_pid(info.pid);
@@ -1258,6 +1270,18 @@ pub fn diagnose_g915(hid_devices: &[HidDeviceInfo], color: RgbColor) -> Vec<Stri
     out
 }
 
+fn g903_default_programmable_buttons() -> Vec<rgb_core::ProgrammableButtonInfo> {
+    [0x0052u16, 0x0053, 0x0056, 0x005B, 0x005D, 0x00FD]
+        .into_iter()
+        .map(|cid| rgb_core::ProgrammableButtonInfo {
+            cid,
+            flags: 0x0030,
+            diverted: false,
+            remapped_to_cid: None,
+        })
+        .collect()
+}
+
 pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     let mut out: Vec<rgb_core::BoxedDevice> = Vec::new();
     let mut seen_ids = HashSet::new();
@@ -1360,6 +1384,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     last_idle_poll: Instant::now(),
                     tx_err_count: 0,
                     last_offloaded: None,
+                    cached_tuning: None,
                 };
                 if is_generic {
                     // For unknown Logitech PIDs & multi-slot receivers (Bolt 0xC548 / Unifying 0xC52B..),
@@ -1476,6 +1501,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 last_idle_poll: Instant::now(),
                                 tx_err_count: 0,
                                 last_offloaded: None,
+                                cached_tuning: None,
                             },
                             Err(_) => continue,
                         };
@@ -1637,5 +1663,13 @@ mod tests {
             guess_generic_logitech_kind(PID_PRO_X_WIRELESS, Some("PRO X Wireless Gaming Headset")),
             DeviceKind::Headset
         );
+    }
+
+    #[test]
+    fn g903_default_buttons_include_standard_cids() {
+        let btns = g903_default_programmable_buttons();
+        assert!(btns.iter().any(|b| b.cid == 0x0053));
+        assert!(btns.iter().any(|b| b.cid == 0x0056));
+        assert!(btns.iter().any(|b| b.cid == 0x00FD));
     }
 }
