@@ -96,6 +96,7 @@ const I18N = {
     cs2: '<strong>2.</strong> GitHub Issue\'da model adını yaz',
     cs3: '<strong>3.</strong> Yeni sürümde test et veya PR aç',
     crowdCta: 'Donanım Raporu Gönder (Issue)',
+    trademarkDisclaimer: 'rgb4all içinde adı geçen tüm ürün adları, logolar ve ticari markalar ilgili sahiplerinin mülkiyetindedir ve yalnızca donanım tanımlama ve uyumluluk amacıyla kullanılmaktadır. rgb4all bağımsız bir açık kaynak projesidir; adı geçen üreticilerle herhangi bir bağlantısı, onayı veya sponsorluğu yoktur.',
   },
   en: {
     navDemo: 'Live Preview',
@@ -194,6 +195,7 @@ const I18N = {
     cs2: '<strong>2.</strong> Post your model in a GitHub Issue',
     cs3: '<strong>3.</strong> Test the build or open a PR',
     crowdCta: 'Submit Hardware Report (Issue)',
+    trademarkDisclaimer: 'All product names, logos, and brands mentioned in rgb4all are the property of their respective owners and are used solely for hardware identification and compatibility purposes. rgb4all is an independent open-source project and is not affiliated with, endorsed by, or sponsored by any of the mentioned manufacturers.',
   },
 };
 

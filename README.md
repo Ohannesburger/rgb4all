@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo-animated.gif" width="240" alt="rgb4all animated logo"></p>
+<p align="center"><img src="assets/logo-full.png" width="520" alt="rgb4all brand banner"></p>
 
 <h1 align="center">rgb4all</h1>
 
@@ -19,7 +19,7 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.8.0-00b4ff" alt="Release v0.8.0">
+  <img src="https://img.shields.io/badge/release-v0.8.2-00b4ff" alt="Release v0.8.2">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-~6%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="~6 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
@@ -288,4 +288,5 @@ cargo build --release
 
 - **Original Work & Branding:** `rgb4all` is conceived, written, and branded by **Berkan Özkan** ([berkanozkan@ymail.com](mailto:berkanozkan@ymail.com)). Source code is licensed under [**GPL-2.0-or-later**](LICENSE). All third-party open-source crate licenses and acknowledgements are documented in [**THIRD_PARTY_NOTICES.md**](THIRD_PARTY_NOTICES.md); apart from those licensed third-party components, the `rgb4all` brand, original code, and custom artwork are copyright **© 2026 Berkan Özkan**.
 - **Hardware & SMBus/I2C Disclaimer (NO WARRANTY):** `rgb4all` interacts directly with low-level USB HID, GPU I2C, and motherboard SMBus registers and is provided **"AS IS" without warranty of any kind**. SMBus writes default to `safe_mode = true` in `config.example.toml`.
-- **Dynamic Drivers & Trademarks:** `PawnIO` (`LGPL-2.1-or-later`) and `nvapi64.dll` are loaded dynamically from the host OS and are not redistributed in release archives. *Logitech, NZXT, Colorful, iGame, Corsair, Vengeance, NVIDIA,* and *Windows* are trademarks of their respective owners, cited solely for compatibility identification.
+- **Dynamic Drivers & Trademarks:** `PawnIO` (`LGPL-2.1-or-later`) and `nvapi64.dll` are loaded dynamically from the host OS and are not redistributed in release archives.
+- **Trademark & Non-Affiliation Disclaimer:** All product names, logos, and brands mentioned in `rgb4all` are the property of their respective owners and are used solely for hardware identification and compatibility purposes. `rgb4all` is an independent open-source project and is not affiliated with, endorsed by, or sponsored by any of the mentioned manufacturers.
