@@ -13,6 +13,7 @@ pub struct TauriLaunchConfig {
     pub autostart: bool,
     pub tray_icon_style: String,
     pub on_set_autostart: Option<AutostartHook>,
+    pub on_set_ui_mode: Option<Arc<dyn Fn(&str) + Send + Sync>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -30,6 +31,7 @@ struct TauriState {
     api_token: Option<String>,
     bootstrap: Mutex<BootstrapInfo>,
     on_set_autostart: Option<AutostartHook>,
+    on_set_ui_mode: Option<Arc<dyn Fn(&str) + Send + Sync>>,
 }
 
 #[tauri::command]
@@ -132,6 +134,30 @@ async fn set_tray_icon_style(
 }
 
 #[tauri::command]
+async fn set_ui_mode(state: State<'_, TauriState>, mode: String) -> Result<String, String> {
+    let norm = match mode.to_lowercase().as_str() {
+        "modern" => "modern",
+        "web" => "web",
+        _ => "windows",
+    };
+    if let Some(ref hook) = state.on_set_ui_mode {
+        hook(norm);
+    }
+    let url = format!("{}/api/automation", state.daemon_url.trim_end_matches('/'));
+    let mut req = state
+        .client
+        .post(&url)
+        .json(&serde_json::json!({ "preferred_ui": norm }));
+    if let Some(ref tok) = state.api_token {
+        if !tok.is_empty() {
+            req = req.bearer_auth(tok);
+        }
+    }
+    let _ = req.send().await;
+    Ok(norm.to_string())
+}
+
+#[tauri::command]
 fn save_download_file(filename: String, content: String) -> Result<String, String> {
     let safe_name = std::path::Path::new(&filename)
         .file_name()
@@ -195,6 +221,7 @@ pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
             tray_icon_style: cfg.tray_icon_style,
         }),
         on_set_autostart: cfg.on_set_autostart,
+        on_set_ui_mode: cfg.on_set_ui_mode,
     };
 
     tauri::Builder::default()
@@ -204,6 +231,7 @@ pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
             get_ui_bootstrap,
             set_autostart,
             set_tray_icon_style,
+            set_ui_mode,
             save_download_file,
             open_external_url,
         ])

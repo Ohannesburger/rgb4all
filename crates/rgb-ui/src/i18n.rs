@@ -474,17 +474,20 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "settings_lbl_uimode") => "Default Tray Interface:",
         (Lang::Tr, "settings_lbl_uimode") => "Varsayılan Görev Çubuğu Arayüzü:",
 
-        (Lang::En, "settings_use_win_ui") => "Windows UI (Default)",
-        (Lang::Tr, "settings_use_win_ui") => "Windows UI (Varsayılan)",
+        (Lang::En, "settings_use_win_ui") => "Classic UI (Default)",
+        (Lang::Tr, "settings_use_win_ui") => "Klasik UI (Varsayılan)",
+
+        (Lang::En, "settings_use_modern_ui") => "Modern UI (Beta)",
+        (Lang::Tr, "settings_use_modern_ui") => "Modern UI (Beta)",
 
         (Lang::En, "settings_use_web_ui") => "Web UI (Low RAM)",
         (Lang::Tr, "settings_use_web_ui") => "Web UI (Düşük RAM)",
 
         (Lang::En, "settings_uimode_hint") => {
-            "Windows UI opens by default. Switch to Web UI if you prefer zero desktop window RAM (~5 MB total background usage)."
+            "Classic Windows UI opens by default. You can test the optional Modern UI (Beta) on next launch, or pick Web UI (~5 MB RAM)."
         }
         (Lang::Tr, "settings_uimode_hint") => {
-            "Varsayılan olarak Windows UI açılır. Daha düşük RAM kullanımı isterseniz Web UI seçebilirsiniz (~5 MB toplam arka plan kullanımı)."
+            "Varsayılan olarak Klasik Windows UI açılır. İsterseniz bir sonraki açılışta Modern UI (Beta) deneyebilir veya Web UI (~5 MB RAM) seçebilirsiniz."
         }
 
         (Lang::En, "settings_lbl_tray_icon") => "System Tray Icon:",

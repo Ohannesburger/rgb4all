@@ -177,8 +177,10 @@ pub fn module_search_dirs() -> Vec<PathBuf> {
 /// when `rgb4all.exe` runs elevated as Administrator.
 pub fn pawnio_dll_search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Ok(pf) = std::env::var("ProgramFiles") {
-        dirs.push(PathBuf::from(pf).join("PawnIO"));
+    for env_key in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+        if let Ok(pf) = std::env::var(env_key) {
+            dirs.push(PathBuf::from(pf).join("PawnIO"));
+        }
     }
     dirs.push(PathBuf::from(r"C:\Program Files\PawnIO"));
     if let Ok(exe) = std::env::current_exe() {
@@ -186,6 +188,7 @@ pub fn pawnio_dll_search_dirs() -> Vec<PathBuf> {
             dirs.push(dir.to_path_buf());
         }
     }
+    dirs.push(PathBuf::from(r"C:\Windows\System32"));
     dirs
 }
 

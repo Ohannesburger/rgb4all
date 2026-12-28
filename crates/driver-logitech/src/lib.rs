@@ -1184,6 +1184,12 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
     if is_wireless_headset_pid(pid) {
         return DeviceKind::Headset;
     }
+    if matches!(pid, 0xB01D | 0xB023 | 0xB024 | 0xB034 | 0xB019 | 0xB01A | 0xB028) {
+        return DeviceKind::Mouse;
+    }
+    if matches!(pid, 0xB366 | 0xB35B | 0xB361 | 0xB36F | 0xB371) {
+        return DeviceKind::Keyboard;
+    }
     let p = product.unwrap_or("").to_ascii_lowercase();
     if p.contains("g733")
         || p.contains("g933")
@@ -1198,6 +1204,7 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
     } else if p.contains("mouse")
         || p.contains("mx master")
         || p.contains("mx anywhere")
+        || p.contains("mx ergo")
         || p.contains("vertical")
         || p.contains("ergo")
         || p.contains("g502")
@@ -1210,6 +1217,7 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
         DeviceKind::Mouse
     } else if p.contains("keyboard")
         || p.contains("mx keys")
+        || p.contains("mx mech")
         || p.contains("g815")
         || p.contains("g915")
         || p.contains("g512")
@@ -1394,7 +1402,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     let slots: &[u8] = if is_receiver {
                         &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06]
                     } else {
-                        &[0xFF, 0x01]
+                        &[0xFF, 0x01, 0x00]
                     };
                     let mut pushed_any = false;
                     for &probe_idx in slots {
@@ -1412,16 +1420,19 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 || matches!(dev.query_feature_index(FEAT_SMARTSHIFT, 250), Ok(Some(_))));
                         let has_btns = !has_rgb
                             && matches!(dev.query_feature_index(FEAT_REPROG_CONTROLS_V4, 250), Ok(Some(_)));
-                        let has_headset_ctrl = !has_rgb
+                        let real_name = dev.query_device_name();
+                        let has_bt_hidpp = !has_rgb
                             && info.usage_page == HIDPP_HEADSET_USAGE_PAGE
-                            && (matches!(dev.query_feature_index(FEAT_SIDETONE, 220), Ok(Some(_)))
-                                || matches!(dev.query_feature_index(FEAT_UNIFIED_BATTERY, 220), Ok(Some(_))));
+                            && (real_name.is_some()
+                                || matches!(dev.query_feature_index(FEAT_SIDETONE, 220), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_UNIFIED_BATTERY, 220), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_BATTERY_STATUS, 220), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_HOSTS_INFO, 220), Ok(Some(_))));
 
-                        if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_headset_ctrl {
+                        if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_bt_hidpp {
                             continue;
                         }
 
-                        let real_name = dev.query_device_name();
                         let slot_id = if is_receiver {
                             format!("logitech-{:04x}-{:02x}", info.pid, probe_idx)
                         } else {

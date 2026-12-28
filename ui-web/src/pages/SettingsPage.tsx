@@ -7,6 +7,7 @@ import {
   daemonRequest,
   setAutostart,
   setTrayIconStyle,
+  tauriInvoke,
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 import { ThemeMode } from "../components/TopBar";
@@ -160,16 +161,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between text-xs pt-5">
-            <span>{t.startWithWindows}</span>
+          <div className="space-y-3 pt-5">
+            <div className="flex items-center justify-between text-xs">
+              <span>{t.startWithWindows}</span>
+              <button
+                type="button"
+                className="pill-toggle"
+                data-on={bootstrap?.autostart ? "true" : "false"}
+                onClick={() =>
+                  void setAutostart(!bootstrap?.autostart).then(onReloadBootstrap)
+                }
+              />
+            </div>
             <button
-              type="button"
-              className="pill-toggle"
-              data-on={bootstrap?.autostart ? "true" : "false"}
-              onClick={() =>
-                void setAutostart(!bootstrap?.autostart).then(onReloadBootstrap)
-              }
-            />
+              onClick={() => void tauriInvoke("set_ui_mode", { mode: "windows" }).catch(() => {})}
+              className="w-full py-1.5 px-3 rounded-lg text-xs font-medium border cursor-pointer hover:bg-[var(--bg-hover)]"
+              style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
+            >
+              {t.switchToClassicUi}
+            </button>
           </div>
         </div>
       </section>

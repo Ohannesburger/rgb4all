@@ -46,35 +46,49 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
     }
 
     #[cfg(windows)]
-    if matches!(
-        mode,
-        LaunchMode::Normal | LaunchMode::OpenSetup | LaunchMode::SetupComplete(_)
-    ) {
+    {
         let ui_cfg = crate::api::UiSettings::load();
-        let target_dir = crate::installer::detect_active_install_dir();
-        let setup_status = crate::installer::probe_setup_status(&target_dir);
-        let install_dir = setup_status.target_dir.clone();
-        let cfg = rgb_ui_tauri::TauriLaunchConfig {
-            version: UI_VERSION.to_string(),
-            launch_mode: match &mode {
-                LaunchMode::OpenSetup => "setup".to_string(),
-                LaunchMode::SetupComplete(ver) => format!("updated:{ver}"),
-                _ => "normal".to_string(),
-            },
-            daemon_url: ui_cfg.daemon_url,
-            api_token: ui_cfg.api_token,
-            autostart: setup_status.startup_task_enabled,
-            tray_icon_style: "mono_white".to_string(),
-            on_set_autostart: Some(std::sync::Arc::new(move |enable| {
-                crate::installer::set_startup_task(&install_dir, enable)
-                    .map(|_| enable)
-                    .map_err(|e| e.to_string())
-            })),
-        };
-        if let Err(err) = rgb_ui_tauri::run_tauri_ui(cfg) {
-            return Err(eframe::Error::AppCreation(Box::new(std::io::Error::other(err))));
+        let force_modern = std::env::args().any(|a| a == "--modern-ui");
+        if (ui_cfg.preferred_ui == rgb_core::UiMode::Modern || force_modern)
+            && matches!(
+                mode,
+                LaunchMode::Normal | LaunchMode::OpenSetup | LaunchMode::SetupComplete(_)
+            )
+        {
+            let target_dir = crate::installer::detect_active_install_dir();
+            let setup_status = crate::installer::probe_setup_status(&target_dir);
+            let install_dir = setup_status.target_dir.clone();
+            let cfg = rgb_ui_tauri::TauriLaunchConfig {
+                version: UI_VERSION.to_string(),
+                launch_mode: match &mode {
+                    LaunchMode::OpenSetup => "setup".to_string(),
+                    LaunchMode::SetupComplete(ver) => format!("updated:{ver}"),
+                    _ => "normal".to_string(),
+                },
+                daemon_url: ui_cfg.daemon_url,
+                api_token: ui_cfg.api_token,
+                autostart: setup_status.startup_task_enabled,
+                tray_icon_style: "mono_white".to_string(),
+                on_set_autostart: Some(std::sync::Arc::new(move |enable| {
+                    crate::installer::set_startup_task(&install_dir, enable)
+                        .map(|_| enable)
+                        .map_err(|e| e.to_string())
+                })),
+                on_set_ui_mode: Some(std::sync::Arc::new(|mode_str| {
+                    let mut cfg = crate::api::UiSettings::load();
+                    cfg.preferred_ui = match mode_str {
+                        "modern" => rgb_core::UiMode::Modern,
+                        "web" => rgb_core::UiMode::Web,
+                        _ => rgb_core::UiMode::Windows,
+                    };
+                    cfg.save();
+                })),
+            };
+            if let Err(err) = rgb_ui_tauri::run_tauri_ui(cfg) {
+                return Err(eframe::Error::AppCreation(Box::new(std::io::Error::other(err))));
+            }
+            return Ok(());
         }
-        return Ok(());
     }
 
     let window_title = format!("rgb4all {UI_VERSION}");

@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.8.4-beta.3] - 2026-12-28
+
+### Classic UI Restored as Default, Bluetooth HID++ Discovery (`MX Mechanical` / `MX Ergo`), Battery Dedupe & PawnIO/LHM Detection
+- **Classic Windows UI Restored as Default (`rgb-core`, `rgb-ui`, `rgb-ui-tauri`):** Restored the mature native `egui` UI (`UiMode::Windows`) as the default desktop interface. The experimental Tauri v2 UI remains available as an optional toggle (`UiMode::Modern` / `--modern-ui`) in **Settings → Preferred Interface**.
+- **Logitech Bluetooth LE HID++ (`UP=0xFF43`) Discovery & Battery Deduplication (`driver-logitech`, `plugin-battery`):** Added `0xB366` (**MX Mechanical**) and `0xB01D` (**MX Ergo**) PID classification and `0xFF`/`0x01`/`0x00` Bluetooth probing so non-RGB Bluetooth Logitech peripherals appear in **Hardware** and deduplicate strictly by PID in **Power & Battery** (no duplicate cards).
+- **PawnIO & LibreHardwareMonitor Detection (`setup.rs`, `pawnio.rs`, `rgb-smbus`):** Expanded search paths across `%ProgramFiles%`, `%ProgramW6432%`, `%ProgramFiles(x86)%`, and `System32\drivers\PawnIO.sys` (detecting `PawnIO.sys` driver installations even when `PawnIOLib.dll` is placed separately), and added `LibreHardwareMonitor.exe` installation detection in diagnostic reports.
+
 ## [v0.8.4-beta.2] - 2026-12-28
 
 ### Full API Parity, Export Fan Config, Battery Dedupe & Visual Polish

@@ -279,6 +279,8 @@ pub struct UiSettings {
     #[serde(default)]
     pub include_beta_releases: bool,
     #[serde(default)]
+    pub preferred_ui: UiMode,
+    #[serde(default)]
     pub device_groups: Vec<RgbDeviceGroup>,
 }
 
@@ -294,6 +296,7 @@ impl Default for UiSettings {
             language: None,
             api_token: None,
             include_beta_releases: false,
+            preferred_ui: UiMode::Windows,
             device_groups: Vec::new(),
         }
     }
@@ -536,6 +539,11 @@ impl ApiWorker {
                             client.emit_status_result(client.post_json(&path, &state), &evt_tx);
                         }
                         ApiCommand::UpdateAutomation(patch) => {
+                            if let Some(ui_mode) = patch.preferred_ui {
+                                let mut cfg = UiSettings::load();
+                                cfg.preferred_ui = ui_mode;
+                                cfg.save();
+                            }
                             let body = serde_json::json!({
                                 "process_auto_switch_enabled": patch.process_auto_switch_enabled,
                                 "global_hotkeys_enabled": patch.global_hotkeys_enabled,

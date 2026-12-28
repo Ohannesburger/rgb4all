@@ -3027,6 +3027,7 @@ impl RgbUiApp {
                                             ui.spacing_mut().item_spacing.x = 2.0;
                                             for (lbl_key, target) in [
                                                 ("settings_use_win_ui", UiMode::Windows),
+                                                ("settings_use_modern_ui", UiMode::Modern),
                                                 ("settings_use_web_ui", UiMode::Web),
                                             ] {
                                                 let active = current_mode == target;
@@ -4242,6 +4243,7 @@ impl RgbUiApp {
                 ui.label(RichText::new(tr(lang, "settings_lbl_uimode")).size(12.0).strong());
                 for (lbl_key, target) in [
                     ("settings_use_win_ui", UiMode::Windows),
+                    ("settings_use_modern_ui", UiMode::Modern),
                     ("settings_use_web_ui", UiMode::Web),
                 ] {
                     let active = current_mode == target;

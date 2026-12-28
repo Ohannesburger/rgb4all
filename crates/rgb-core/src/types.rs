@@ -436,6 +436,7 @@ pub enum UiMode {
     #[default]
     Windows,
     Web,
+    Modern,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

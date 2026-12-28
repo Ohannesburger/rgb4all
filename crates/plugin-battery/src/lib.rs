@@ -174,13 +174,21 @@ fn logitech_slot_key(id: &str) -> Option<String> {
     let rest = low
         .strip_prefix("logitech-bat-")
         .or_else(|| low.strip_prefix("logitech-"))?;
+    if rest.len() == 4 && rest.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(rest.to_string());
+    }
     let (pid, slot) = rest.split_once('-')?;
     if pid.len() == 4
         && slot.len() == 2
         && pid.chars().all(|c| c.is_ascii_hexdigit())
         && slot.chars().all(|c| c.is_ascii_hexdigit())
     {
-        Some(format!("{pid}-{slot}"))
+        let is_receiver_pid = matches!(pid, "c548" | "c52b" | "c532" | "c534" | "c52f" | "c52e");
+        if is_receiver_pid {
+            Some(format!("{pid}-{slot}"))
+        } else {
+            Some(pid.to_string())
+        }
     } else {
         None
     }
@@ -467,6 +475,13 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
             }
             if d.info.id.contains("g733") {
                 skip_logi_pids.insert(0x0AB5u16);
+            }
+            if let Some(rest) = d.info.id.strip_prefix("logitech-") {
+                if rest.len() == 4 {
+                    if let Ok(pid) = u16::from_str_radix(rest, 16) {
+                        skip_logi_pids.insert(pid);
+                    }
+                }
             }
         }
     }
