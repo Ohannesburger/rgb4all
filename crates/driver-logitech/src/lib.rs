@@ -1329,18 +1329,34 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
             Some((id, name, kind, leds, is_g915, dev_idx)) => {
                 (id, name, kind, leds, is_g915, dev_idx, false)
             }
-            None => (
-                format!("logitech-{:04x}", info.pid),
-                info.product_string
+            None => {
+                let fallback_name = match info.pid {
+                    0xB366 => "Logitech MX Mechanical",
+                    0xB361 => "Logitech MX Mechanical Mini",
+                    0xB35B => "Logitech MX Keys",
+                    0xB36F => "Logitech MX Keys S",
+                    0xB01D => "Logitech MX Ergo",
+                    0xB034 => "Logitech MX Master 3S",
+                    0xB023 => "Logitech MX Master 3",
+                    0xB024 => "Logitech MX Anywhere 3",
+                    _ => "",
+                };
+                let resolved_name = info
+                    .product_string
                     .clone()
                     .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| format!("Logitech RGB (0x{:04X})", info.pid)),
-                guess_generic_logitech_kind(info.pid, info.product_string.as_deref()),
-                4,
-                false,
-                0x01,
-                true,
-            ),
+                    .or_else(|| (!fallback_name.is_empty()).then(|| fallback_name.to_string()))
+                    .unwrap_or_else(|| format!("Logitech Device (0x{:04X})", info.pid));
+                (
+                    format!("logitech-{:04x}", info.pid),
+                    resolved_name,
+                    guess_generic_logitech_kind(info.pid, info.product_string.as_deref()),
+                    0,
+                    false,
+                    0x01,
+                    true,
+                )
+            }
         };
         if !seen_ids.insert(id.clone()) {
             continue;
@@ -1431,6 +1447,9 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
 
                         if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_bt_hidpp {
                             continue;
+                        }
+                        if !has_rgb {
+                            dev.info.zones.clear();
                         }
 
                         let slot_id = if is_receiver {
@@ -1525,10 +1544,33 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                         }
                     }
                     if !pushed_any {
-                        tracing::debug!(
-                            "Skipping Logitech {:04X}:{:04X} (no HID++ RGB or tuning features)",
-                            info.vid, info.pid
-                        );
+                        if matches!(
+                            info.pid,
+                            0xB01D
+                                | 0xB366
+                                | 0xB034
+                                | 0xB023
+                                | 0xB024
+                                | 0xB361
+                                | 0xB35B
+                                | 0xB36F
+                                | 0xB371
+                                | 0xB028
+                        ) {
+                            dev.info.zones.clear();
+                            dev.dev_idx = 0xFF;
+                            dev.info.note = Some(format!(
+                                "HID++ 2.0 {:04X}:{:04X} Non-RGB Bluetooth Peripheral",
+                                info.vid, info.pid
+                            ));
+                            seen_ids.insert(dev.id.clone());
+                            out.push(Box::new(dev));
+                        } else {
+                            tracing::debug!(
+                                "Skipping Logitech {:04X}:{:04X} (no HID++ RGB or tuning features)",
+                                info.vid, info.pid
+                            );
+                        }
                     }
                     continue;
                 } else {

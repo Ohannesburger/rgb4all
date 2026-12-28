@@ -722,6 +722,16 @@ fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySamp
         },
         pid: 10,
     };
+    // DEVPKEY_Device_IsConnected: {83DA6326-97A6-4088-9453-A1923F573B29}, pid=15
+    const DEVPKEY_IS_CONNECTED: DevPropKey = DevPropKey {
+        fmtid: Guid {
+            data1: 0x83DA6326,
+            data2: 0x97A6,
+            data3: 0x4088,
+            data4: [0x94, 0x53, 0xA1, 0x92, 0x3F, 0x57, 0x3B, 0x29],
+        },
+        pid: 15,
+    };
 
     let mut out = Vec::new();
     let mut seen_names = HashSet::new();
@@ -769,6 +779,25 @@ fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySamp
                 continue;
             }
 
+            // Skip paired-but-disconnected Bluetooth devices cached in Windows registry.
+            let mut conn_type = 0u32;
+            let mut conn_byte = [0u8; 4];
+            let mut conn_sz = 0u32;
+            if (api.get_dev_prop)(
+                hdev,
+                &dev_data,
+                &DEVPKEY_IS_CONNECTED,
+                &mut conn_type,
+                conn_byte.as_mut_ptr(),
+                conn_byte.len() as u32,
+                &mut conn_sz,
+                0,
+            ) != 0
+                && conn_byte[0] == 0
+            {
+                continue;
+            }
+
             let mut name_buf = [0u8; 512];
             let mut name = None;
             for key in [&DEVPKEY_FRIENDLY_NAME, &DEVPKEY_NAME] {
@@ -802,7 +831,10 @@ fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySamp
             let raw_name = name.unwrap_or_else(|| format!("Bluetooth Audio ({idx})"));
             let clean_name = raw_name
                 .replace(" Hands-Free AG Audio", "")
+                .replace(" Hands-Free AG", "")
+                .replace(" Hands-Free", "")
                 .replace(" Stereo", "")
+                .replace(" Avrcp Transport", "")
                 .trim()
                 .to_string();
             let low = clean_name.to_ascii_lowercase();

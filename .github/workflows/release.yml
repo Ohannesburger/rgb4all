@@ -6,6 +6,10 @@ on:
       - "v*"
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
   id-token: write
@@ -21,16 +25,27 @@ jobs:
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          shared-key: release
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+
       - name: Setup Node & build Tauri web frontend
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: "ui-web/pnpm-lock.yaml"
 
       - name: Build ui-web
         shell: pwsh
         run: |
-          corepack enable
-          corepack prepare pnpm@9.15.9 --activate
           pnpm --dir ui-web install --frozen-lockfile
           pnpm --dir ui-web build
 

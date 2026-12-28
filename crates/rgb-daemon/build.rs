@@ -10,8 +10,8 @@ fn main() {
             res.set("CompanyName", "Berkan Ozkan");
             res.set("LegalCopyright", "Copyright (C) 2026 Berkan Ozkan (berkanozkan@ymail.com)");
             res.set("OriginalFilename", "rgb4all.exe");
-            res.set("ProductVersion", "0.8.4-beta.4");
-            res.set("FileVersion", "0.8.4-beta.4");
+            res.set("ProductVersion", "0.8.4-beta.5");
+            res.set("FileVersion", "0.8.4-beta.5");
             res.set_manifest(
                 r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <dependency>

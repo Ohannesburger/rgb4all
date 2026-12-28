@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.8.4-beta.5] - 2026-12-28
+
+### Fast Cached CI, Active/24h Battery Filter & Bluetooth MX Non-RGB Discovery
+- **Incremental CI Builds (`.github/workflows/release.yml`):** Added `Swatinem/rust-cache@v2` (`cache-on-failure: true`), `pnpm` cache via `pnpm/action-setup@v4` + `setup-node@v4`, and workflow `concurrency` cancellation so only modified crates rebuild and re-test.
+- **Power & Battery Active/Passive Split (`plugin-battery`, `battery_page.rs`):** Filtered out disconnected paired Bluetooth audio devices via `DEVPKEY_Device_IsConnected`, deduplicated `Hands-Free AG` profiles, and separated devices into **Active / Last 24h** vs a collapsible **Passive Devices (>24h / Offline)** section at the bottom.
+- **Bluetooth Logitech Non-RGB Hardware (`driver-logitech`):** Added fallback names and guaranteed Non-RGB registration for Bluetooth LE Logitech peripherals (`MX Mechanical` `0xB366`, `MX Ergo` `0xB01D`, `MX Master 3S` `0xB034`, `MX Keys`, etc.) in **Hardware → Non-RGB**.
+
 ## [v0.8.4-beta.4] - 2026-12-28
 
 ### Classic UI Polish, Bluetooth Headset Battery, Customizable Automation & Dynamic Lighting Fix
