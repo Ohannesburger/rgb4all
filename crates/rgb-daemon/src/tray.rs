@@ -169,6 +169,7 @@ fn run_tray_update_check(engine: Arc<RgbEngine>, main_tid: u32, busy: Arc<std::s
 fn open_preferred_ui(engine: &RgbEngine, panel_url: &str) {
     match engine.preferred_ui() {
         UiMode::Windows => open_windows_ui_or_fallback(panel_url),
+        UiMode::Modern => open_windows_ui_with_arg(panel_url, Some("--modern-ui")),
         UiMode::Web => open_url_silent(panel_url),
     }
 }
