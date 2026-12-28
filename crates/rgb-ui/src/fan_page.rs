@@ -411,9 +411,6 @@ impl RgbUiApp {
                             Color32::from_rgba_unmultiplied(245, 158, 11, 90),
                         )
                     };
-                    } else {
-                        Color32::from_rgba_unmultiplied(245, 158, 11, 105)
-                    };
                     let btn = egui::Button::new(RichText::new(pill_txt).size(11.0).color(fg))
                         .fill(bg)
                         .stroke(Stroke::new(1.0, border))
