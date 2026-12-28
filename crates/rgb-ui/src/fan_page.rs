@@ -311,7 +311,7 @@ impl RgbUiApp {
                     )
                 } else {
                     (
-                        DANGER_SOFT,
+                        Color32::from_rgb(248, 113, 113),
                         Color32::from_rgba_unmultiplied(239, 68, 68, 24),
                         Color32::from_rgba_unmultiplied(239, 68, 68, 90),
                     )

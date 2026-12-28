@@ -101,7 +101,7 @@ pub struct RgbUiApp {
     start_ts: Instant,
     last_frame_ts: Instant,
     auto_start_attempted: bool,
-    refreshing_devices: bool,
+    pub(crate) refreshing_devices: bool,
 
     logo_tex: Option<TextureHandle>,
     rig: RigPreviewState,
@@ -657,7 +657,7 @@ impl RgbUiApp {
             })
     }
 
-    fn spin_millirad(&self, t_sec: f32) -> i32 {
+    pub(crate) fn spin_millirad(&self, t_sec: f32) -> i32 {
         if self.refreshing_devices {
             ((t_sec * 6.5) % std::f32::consts::TAU * 1000.0) as i32
         } else {
@@ -1498,7 +1498,7 @@ impl RgbUiApp {
                     }
                 }
                 egui::Frame::new()
-                    .fill(SURFACE_ALT)
+                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 8))
                     .corner_radius(egui::CornerRadius::same(8))
                     .inner_margin(egui::Margin::symmetric(10, 8))
                     .show(ui, |ui| {
@@ -1598,7 +1598,7 @@ impl RgbUiApp {
                     }
                 }
                 egui::Frame::new()
-                    .fill(SURFACE_ALT)
+                    .fill(Color32::from_rgba_unmultiplied(255, 255, 255, 8))
                     .corner_radius(egui::CornerRadius::same(8))
                     .inner_margin(egui::Margin::symmetric(10, 8))
                     .show(ui, |ui| {
@@ -1638,7 +1638,7 @@ impl RgbUiApp {
                                     }
                                 });
                             let act_lbl = if self.new_hotkey_action == "TOGGLE_POWER" {
-                                "Power Toggle".to_string()
+                                "Power Toggle"
                             } else {
                                 localize_profile_name(lang, &self.new_hotkey_action)
                             };
@@ -1648,7 +1648,7 @@ impl RgbUiApp {
                                 .show_ui(ui, |ui| {
                                     for act in &action_opts {
                                         let lbl = if act == "TOGGLE_POWER" {
-                                            "Power Toggle".to_string()
+                                            "Power Toggle"
                                         } else {
                                             localize_profile_name(lang, act)
                                         };
@@ -1685,7 +1685,7 @@ impl RgbUiApp {
                                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                                 for (idx, hk) in hk_list.iter().enumerate() {
                                     let act_txt = if hk.action == "TOGGLE_POWER" {
-                                        "Power".to_string()
+                                        "Power"
                                     } else {
                                         localize_profile_name(lang, &hk.action)
                                     };

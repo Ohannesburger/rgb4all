@@ -894,21 +894,21 @@ fn poll_xinput_gamepads(hid_devices: &[rgb_hid::HidDeviceInfo]) -> Vec<BatterySa
     unsafe impl Sync for XInputApi {}
 
     extern "system" {
-        fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
-        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
+        fn LoadLibraryA(lp_lib_file_name: *const u8) -> *mut c_void;
+        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const u8) -> *mut c_void;
     }
 
     static API: OnceLock<Option<XInputApi>> = OnceLock::new();
     let api = API.get_or_init(|| unsafe {
-        let mut h = LoadLibraryA(c"xinput1_4.dll".as_ptr());
+        let mut h = LoadLibraryA(b"xinput1_4.dll\0".as_ptr());
         if h.is_null() {
-            h = LoadLibraryA(c"xinput1_3.dll".as_ptr());
+            h = LoadLibraryA(b"xinput1_3.dll\0".as_ptr());
         }
         if h.is_null() {
             return None;
         }
-        let st_p = GetProcAddress(h, c"XInputGetState".as_ptr());
-        let bat_p = GetProcAddress(h, c"XInputGetBatteryInformation".as_ptr());
+        let st_p = GetProcAddress(h, b"XInputGetState\0".as_ptr());
+        let bat_p = GetProcAddress(h, b"XInputGetBatteryInformation\0".as_ptr());
         if st_p.is_null() || bat_p.is_null() {
             return None;
         }

@@ -110,7 +110,7 @@ impl RgbUiApp {
                         Color32::from_rgba_unmultiplied(34, 197, 94, 80),
                     );
                 }
-                let t_sec = ui.input(|i| i.time);
+                let t_sec = ui.input(|i| i.time as f32);
                 let spin_angle = self.spin_millirad(t_sec);
                 if self.refreshing_devices {
                     ui.ctx().request_repaint();
