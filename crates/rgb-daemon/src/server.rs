@@ -66,6 +66,7 @@ struct StatusResponse {
     openrgb_sdk_clients: Vec<String>,
     hardware_offload: bool,
     process_rules: Vec<ProcessRule>,
+    hotkeys: Vec<rgb_core::types::HotkeyBinding>,
     language: Option<String>,
     preferred_ui: UiMode,
     tray_icon_style: TrayIconStyle,
@@ -106,6 +107,8 @@ struct AutomationReq {
     language: Option<String>,
     preferred_ui: Option<UiMode>,
     tray_icon_style: Option<TrayIconStyle>,
+    process_rules: Option<Vec<ProcessRule>>,
+    hotkeys: Option<Vec<rgb_core::types::HotkeyBinding>>,
 }
 
 #[derive(Deserialize)]
@@ -371,6 +374,7 @@ fn build_status(st: &AppState) -> StatusResponse {
         openrgb_sdk_clients: st.openrgb_sdk.connected_clients(),
         hardware_offload: engine.hardware_offload_enabled(),
         process_rules: engine.process_rules(),
+        hotkeys: engine.hotkeys(),
         language: engine.language(),
         preferred_ui: engine.preferred_ui(),
         tray_icon_style: engine.tray_icon_style(),
@@ -539,6 +543,13 @@ async fn post_automation(
     }
     if let Some(style) = req.tray_icon_style {
         st.engine.set_tray_icon_style(style);
+    }
+    if let Some(rules) = req.process_rules {
+        st.engine.set_process_rules(rules);
+    }
+    if let Some(hk) = req.hotkeys {
+        st.engine.set_hotkeys(hk);
+        st.automation.reload_hotkeys(&st.engine);
     }
     st.automation.sync(&st.engine);
     Json(build_status(&st))

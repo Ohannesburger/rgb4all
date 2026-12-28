@@ -71,6 +71,8 @@ pub struct StatusResponse {
     #[serde(default)]
     pub process_rules: Vec<ProcessRule>,
     #[serde(default)]
+    pub hotkeys: Vec<rgb_core::types::HotkeyBinding>,
+    #[serde(default)]
     pub language: Option<String>,
     #[serde(default)]
     pub preferred_ui: UiMode,
@@ -341,6 +343,8 @@ pub struct AutomationPatch {
     pub language: Option<String>,
     pub preferred_ui: Option<UiMode>,
     pub tray_icon_style: Option<rgb_core::TrayIconStyle>,
+    pub process_rules: Option<Vec<ProcessRule>>,
+    pub hotkeys: Option<Vec<rgb_core::types::HotkeyBinding>>,
 }
 
 #[derive(Debug, Clone)]
@@ -386,6 +390,7 @@ pub enum ApiCommand {
     ImportFanControl(String),
     ApplyFanPreset(FanPreset),
     BrowseFanJsonFile(String),
+    BrowseExeFile(String),
     ResetFanAuto,
     FanTest {
         mode: String,
@@ -459,6 +464,7 @@ pub enum ApiEvent {
     },
     SetupOperationError(String),
     FolderSelected(PathBuf),
+    ExeFileSelected(String),
     BatterySnapshot(BatteryDashboardSnapshot),
     FanSnapshot(FanDashboardSnapshot),
     FanImportError(String),
@@ -556,6 +562,8 @@ impl ApiWorker {
                                 "language": patch.language,
                                 "preferred_ui": patch.preferred_ui,
                                 "tray_icon_style": patch.tray_icon_style,
+                                "process_rules": patch.process_rules,
+                                "hotkeys": patch.hotkeys,
                             });
                             client.emit_status_result(
                                 client.post_json("/api/automation", &body),
@@ -1088,12 +1096,22 @@ impl ApiWorker {
                         }
                         ApiCommand::StopVendorConflicts(dir) => {
                             stop_conflicting_vendor_apps();
+                            if let Ok(st) = client.post_empty("/api/devices/refresh") {
+                                let _ = evt_tx.send(ApiEvent::Status(st));
+                            }
                             let st = probe_setup_status(&dir);
                             let _ = evt_tx.send(ApiEvent::SetupOperationDone {
                                 message: "Stopped conflicting vendor RGB processes/services".into(),
                                 status: st,
                                 uninstalled: false,
                             });
+                        }
+                        ApiCommand::BrowseExeFile(title) => {
+                            if let Some(path) = rgb_core::win_os::browse_for_exe_file(&title) {
+                                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                                    let _ = evt_tx.send(ApiEvent::ExeFileSelected(name.to_string()));
+                                }
+                            }
                         }
                         ApiCommand::BrowseFolder(title) => {
                             if let Some(dir) = rgb_core::win_os::browse_for_folder(&title) {

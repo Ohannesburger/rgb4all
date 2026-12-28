@@ -452,6 +452,7 @@ pub struct HardwareBackendStatus {
     pub pawnio_superio_ready: bool,
     pub pawnio_cpu_ready: bool,
     pub superio_chip_name: Option<String>,
+    pub lhm_installed: bool,
     pub lhm_bridge_ready: bool,
     pub note: Option<String>,
 }

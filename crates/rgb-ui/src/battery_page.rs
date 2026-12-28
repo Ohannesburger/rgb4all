@@ -110,15 +110,21 @@ impl RgbUiApp {
                         Color32::from_rgba_unmultiplied(34, 197, 94, 80),
                     );
                 }
+                let t_sec = ui.input(|i| i.time);
+                let spin_angle = self.spin_millirad(t_sec);
+                if self.refreshing_devices {
+                    ui.ctx().request_repaint();
+                }
                 if styled_icon_button(
                     ui,
-                    Some(VectorIcon::Refresh { spin_angle: 0 }),
+                    Some(VectorIcon::Refresh { spin_angle }),
                     tr(lang, "refresh"),
                     BtnStyle::Ghost,
-                    self.daemon_online,
+                    self.daemon_online && !self.refreshing_devices,
                 )
                 .clicked()
                 {
+                    self.refreshing_devices = true;
                     self.worker.send(ApiCommand::RefreshBattery);
                 }
                 if styled_icon_button(

@@ -873,6 +873,15 @@ pub fn write_clipboard_text(text: &str) -> bool {
 
 /// Open a native Windows file dialog (`GetOpenFileNameW`) filtered to `.json` files.
 pub fn browse_for_json_file(title: &str) -> Option<PathBuf> {
+    browse_for_file(title, "JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0\0")
+}
+
+/// Open a native Windows file dialog (`GetOpenFileNameW`) filtered to `.exe` executables.
+pub fn browse_for_exe_file(title: &str) -> Option<PathBuf> {
+    browse_for_file(title, "Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0\0")
+}
+
+fn browse_for_file(title: &str, filter_spec: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         use std::ffi::{c_void, OsStr};
@@ -916,7 +925,7 @@ pub fn browse_for_json_file(title: &str) -> Option<PathBuf> {
         const OFN_NOCHANGEDIR: u32 = 0x0000_0008;
         const OFN_EXPLORER: u32 = 0x0008_0000;
 
-        let filter: Vec<u16> = OsStr::new("JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0\0")
+        let filter: Vec<u16> = OsStr::new(filter_spec)
             .encode_wide()
             .collect();
         let title_w: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
@@ -959,7 +968,7 @@ pub fn browse_for_json_file(title: &str) -> Option<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        let _ = title;
+        let _ = (title, filter_spec);
         None
     }
 }

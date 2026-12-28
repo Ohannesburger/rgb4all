@@ -366,6 +366,13 @@ pub struct ProcessRule {
     pub profile: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HotkeyBinding {
+    pub mods: String,
+    pub key: String,
+    pub action: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutomationConfig {
     #[serde(default)]
@@ -384,6 +391,8 @@ pub struct AutomationConfig {
     pub openrgb_sdk_enabled: bool,
     #[serde(default = "default_process_rules")]
     pub process_rules: Vec<ProcessRule>,
+    #[serde(default = "default_hotkeys")]
+    pub hotkeys: Vec<HotkeyBinding>,
 }
 
 fn default_desktop_polling_hz() -> u16 {
@@ -415,6 +424,36 @@ fn default_process_rules() -> Vec<ProcessRule> {
     ]
 }
 
+fn default_hotkeys() -> Vec<HotkeyBinding> {
+    vec![
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "0".into(),
+            action: "TOGGLE_POWER".into(),
+        },
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "1".into(),
+            action: "Work".into(),
+        },
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "2".into(),
+            action: "Gaming".into(),
+        },
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "3".into(),
+            action: "Cinema".into(),
+        },
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "4".into(),
+            action: "Night".into(),
+        },
+    ]
+}
+
 impl Default for AutomationConfig {
     fn default() -> Self {
         Self {
@@ -426,6 +465,7 @@ impl Default for AutomationConfig {
             fullscreen_polling_hz: default_fullscreen_polling_hz(),
             openrgb_sdk_enabled: true,
             process_rules: default_process_rules(),
+            hotkeys: default_hotkeys(),
         }
     }
 }
@@ -476,6 +516,10 @@ pub struct PersistedState {
     pub preferred_ui: UiMode,
     #[serde(default)]
     pub tray_icon_style: TrayIconStyle,
+    #[serde(default)]
+    pub process_rules: Option<Vec<ProcessRule>>,
+    #[serde(default)]
+    pub hotkeys: Option<Vec<HotkeyBinding>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

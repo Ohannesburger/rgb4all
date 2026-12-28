@@ -198,6 +198,22 @@ impl AutomationManager {
             }
         }
     }
+
+    pub fn reload_hotkeys(&self, engine: &Arc<RgbEngine>) {
+        let mut g = self.inner.lock().unwrap();
+        if let Some(h) = g.hotkeys.take() {
+            #[cfg(windows)]
+            stop_msg_thread(h, "Global hotkeys listener reloading");
+            #[cfg(not(windows))]
+            drop(h);
+        }
+        if engine.global_hotkeys_enabled() {
+            #[cfg(windows)]
+            {
+                g.hotkeys = spawn_hotkey_thread(Arc::clone(engine));
+            }
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -298,17 +314,54 @@ fn run_process_watcher(
 }
 
 #[cfg(windows)]
+fn parse_hotkey_mods(mods_str: &str) -> u32 {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN,
+    };
+    let mut flags = MOD_NOREPEAT;
+    for part in mods_str.split('+') {
+        match part.trim().to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => flags |= MOD_CONTROL,
+            "alt" => flags |= MOD_ALT,
+            "shift" => flags |= MOD_SHIFT,
+            "win" | "super" => flags |= MOD_WIN,
+            _ => {}
+        }
+    }
+    if flags == MOD_NOREPEAT {
+        flags |= MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+    }
+    flags
+}
+
+#[cfg(windows)]
+fn parse_hotkey_vk(key_str: &str) -> Option<u32> {
+    let k = key_str.trim().to_ascii_uppercase();
+    if k.len() == 1 {
+        let b = k.as_bytes()[0];
+        if b.is_ascii_digit() || b.is_ascii_uppercase() {
+            return Some(b as u32);
+        }
+    }
+    if let Some(num) = k.strip_prefix('F').and_then(|s| s.parse::<u32>().ok()) {
+        if (1..=12).contains(&num) {
+            return Some(0x70 + (num - 1));
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
 fn spawn_hotkey_thread(engine: Arc<RgbEngine>) -> Option<MsgThreadHandle> {
     use std::sync::mpsc;
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT,
-    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
     let stop = Arc::new(AtomicBool::new(false));
     let stop_t = Arc::clone(&stop);
     let (tx, rx) = mpsc::sync_channel::<u32>(1);
+    let configured = engine.hotkeys();
 
     let join = std::thread::Builder::new()
         .name("rgb4all-hotkeys".into())
@@ -316,22 +369,22 @@ fn spawn_hotkey_thread(engine: Arc<RgbEngine>) -> Option<MsgThreadHandle> {
             let tid = unsafe { GetCurrentThreadId() };
             let _ = tx.send(tid);
 
-            let mods = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT;
-            let bindings: &[(i32, u32, &str)] = &[
-                (1, 0x30, "TOGGLE_POWER"), // Ctrl+Alt+Shift+0
-                (2, 0x31, "Work"),         // Ctrl+Alt+Shift+1
-                (3, 0x32, "Gaming"),       // Ctrl+Alt+Shift+2
-                (4, 0x33, "Cinema"),       // Ctrl+Alt+Shift+3
-                (5, 0x34, "Night"),        // Ctrl+Alt+Shift+4
-            ];
-
+            let mut bindings: Vec<(i32, String, String)> = Vec::new();
             let mut registered = Vec::new();
-            for &(id, vk, label) in bindings {
+            for (idx, hb) in configured.iter().enumerate() {
+                let Some(vk) = parse_hotkey_vk(&hb.key) else {
+                    tracing::warn!("Unsupported hotkey key '{}' for '{}'", hb.key, hb.action);
+                    continue;
+                };
+                let mods = parse_hotkey_mods(&hb.mods);
+                let id = (idx as i32) + 1;
+                let chord = format!("{}+{}", hb.mods, hb.key);
                 let ok = unsafe { RegisterHotKey(std::ptr::null_mut(), id, mods, vk) };
                 if ok != 0 {
                     registered.push(id);
+                    bindings.push((id, chord, hb.action.clone()));
                 } else {
-                    tracing::warn!("RegisterHotKey failed for Ctrl+Alt+Shift+{} ({})", (vk - 0x30), label);
+                    tracing::warn!("RegisterHotKey failed for {} ({})", chord, hb.action);
                 }
             }
             tracing::info!("Global hotkeys listener started ({} chord(s) registered)", registered.len());
@@ -343,8 +396,7 @@ fn spawn_hotkey_thread(engine: Arc<RgbEngine>) -> Option<MsgThreadHandle> {
                 {
                     if msg.message == WM_HOTKEY {
                         let id = msg.wParam as i32;
-                        if let Some(&(_, vk, action)) = bindings.iter().find(|b| b.0 == id) {
-                            let chord = format!("Ctrl+Alt+Shift+{}", (vk - 0x30));
+                        if let Some((_, chord, action)) = bindings.iter().find(|b| b.0 == id) {
                             if action == "TOGGLE_POWER" {
                                 let next = !engine.master_power();
                                 let en = if next {

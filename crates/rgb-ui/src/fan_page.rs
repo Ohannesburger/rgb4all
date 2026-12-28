@@ -301,14 +301,50 @@ impl RgbUiApp {
                 }
             });
 
+            if let Some((ok, msg)) = self.fan_export_status.clone() {
+                ui.add_space(6.0);
+                let (fg, bg, border) = if ok {
+                    (
+                        EMERALD_SOFT,
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 24),
+                        Color32::from_rgba_unmultiplied(34, 197, 94, 90),
+                    )
+                } else {
+                    (
+                        DANGER_SOFT,
+                        Color32::from_rgba_unmultiplied(239, 68, 68, 24),
+                        Color32::from_rgba_unmultiplied(239, 68, 68, 90),
+                    )
+                };
+                egui::Frame::new()
+                    .fill(bg)
+                    .stroke(egui::Stroke::new(1.0, border))
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(msg).size(11.5).color(fg));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.small_button("×").clicked() {
+                                        self.fan_export_status = None;
+                                    }
+                                },
+                            );
+                        });
+                    });
+            }
+
             // Backend status pills with Not Installed warnings & clickable official links
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                 let b = &snap.backends;
-                for (lbl, ok, url, desc_tr, desc_en) in [
+                for (lbl, ok, installed, url, desc_tr, desc_en) in [
                     (
                         "NVAPI",
+                        b.nvapi_ready,
                         b.nvapi_ready,
                         "https://www.nvidia.com/Download/index.aspx",
                         "NVIDIA GPU fan/sıcaklık/RGB arayüzü (nvapi64.dll).",
@@ -317,6 +353,7 @@ impl RgbUiApp {
                     (
                         "NZXT HID",
                         b.nzxt_ready,
+                        b.nzxt_ready,
                         "https://nzxt.com/software/cam",
                         "NZXT Kraken USB HID pompa/fan kontrolü (CAM yazılımı gerekmez).",
                         "NZXT Kraken USB HID pump/fan control (CAM software not required).",
@@ -324,6 +361,7 @@ impl RgbUiApp {
                     (
                         b.superio_chip_name.as_deref().unwrap_or("PawnIO Super I/O"),
                         b.pawnio_superio_ready,
+                        b.pawnio_installed,
                         "https://pawnio.eu/",
                         "Anakart fanları ve Corsair RAM için imzalı PawnIO sürücüsü gerekir.",
                         "Signed PawnIO driver required for motherboard fans & Corsair RAM.",
@@ -331,6 +369,7 @@ impl RgbUiApp {
                     (
                         "Intel MSR",
                         b.pawnio_cpu_ready,
+                        b.pawnio_installed,
                         "https://pawnio.eu/",
                         "CPU Package sıcaklığı için imzalı PawnIO sürücüsü gerekir.",
                         "Signed PawnIO driver required for CPU Package temperature.",
@@ -338,6 +377,7 @@ impl RgbUiApp {
                     (
                         "LHM Bridge",
                         b.lhm_bridge_ready,
+                        b.lhm_installed,
                         "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases",
                         "İsteğe bağlı yedek sensör sunucusu (:8085).",
                         "Optional fallback telemetry server (:8085).",
@@ -345,19 +385,32 @@ impl RgbUiApp {
                 ] {
                     let pill_txt = if ok {
                         lbl.to_string()
+                    } else if installed {
+                        format!("{lbl} · {}", tr(lang, "installed_idle"))
                     } else if is_tr {
                         format!("{lbl} · Kurulu Değil")
                     } else {
                         format!("{lbl} · Not Installed")
                     };
-                    let fg = if ok { EMERALD_SOFT } else { WARN_SOFT };
-                    let bg = if ok {
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 22)
+                    let (fg, bg, border) = if ok {
+                        (
+                            EMERALD_SOFT,
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 22),
+                            Color32::from_rgba_unmultiplied(34, 197, 94, 85),
+                        )
+                    } else if installed {
+                        (
+                            CYAN_SOFT,
+                            Color32::from_rgba_unmultiplied(0, 180, 255, 20),
+                            Color32::from_rgba_unmultiplied(0, 180, 255, 75),
+                        )
                     } else {
-                        Color32::from_rgba_unmultiplied(245, 158, 11, 24)
+                        (
+                            WARN_SOFT,
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 24),
+                            Color32::from_rgba_unmultiplied(245, 158, 11, 90),
+                        )
                     };
-                    let border = if ok {
-                        Color32::from_rgba_unmultiplied(34, 197, 94, 85)
                     } else {
                         Color32::from_rgba_unmultiplied(245, 158, 11, 105)
                     };

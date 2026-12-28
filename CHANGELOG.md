@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.8.4-beta.4] - 2026-12-28
+
+### Classic UI Polish, Bluetooth Headset Battery, Customizable Automation & Dynamic Lighting Fix
+- **Standard Bluetooth Headset Battery (`plugin-battery`):** Added Windows SetupAPI `DEVPKEY_Bluetooth_Battery` polling (`poll_windows_bluetooth_batteries`) so standard Bluetooth headphones and audio devices appear in **Power & Battery** alongside vendor HID++ peripherals.
+- **Fan Control & PawnIO/LHM Status (`fan_page.rs`, `plugin-fan`, `rgb-daemon`):** Added visible **Export Fan Config** success/error banner in `fan_page.rs` and surfaced `lhm_installed` + `pawnio_installed` as **Installed (idle)** instead of **Not Installed** when installed in `C:\Program Files\...`.
+- **Conflict Badge, Version Footer & Import External Modal (`app.rs`, `i18n.rs`):** Moved `Conflict: Windows Dynamic Lighting` and `OpenRGB SDK` pills so they remain visible when the hamburger sidebar is expanded; removed duplicate topbar version text so version + `x64` appear cleanly at the bottom; added missing `"btn_close"` localization key fixing `?` on the Import External Cancel/Close button.
+- **Power & Battery Refresh Spinner (`battery_page.rs`, `app.rs`):** Wired the spinning `Refresh` icon animation to `refreshing_devices` and cleared it on `ApiEvent::BatterySnapshot`.
+- **Customizable Process Auto-Switch & Global Hotkeys (`rgb-core`, `rgb-daemon`, `rgb-ui`):** Added `.exe` file picker (`Browse .exe...`), rule add/delete UI, customizable Global Hotkey modifier/key/action bindings persisted to `state.json`, and **Set Web UI Address** button in Settings.
+- **Stop Vendor Conflict Fix (`installer.rs`, `api.rs`):** Updated `stop_conflicting_vendor_apps()` to clear `AmbientLightingEnabled`, `ControlledByThirdParty`, and `UseSystemAmbientLighting` under `HKCU\Software\Microsoft\Lighting` (opening `ms-settings:personalization-lighting` if still active) and immediately refresh daemon conflict state.
+
 ## [v0.8.4-beta.3] - 2026-12-28
 
 ### Classic UI Restored as Default, Bluetooth HID++ Discovery (`MX Mechanical` / `MX Ergo`), Battery Dedupe & PawnIO/LHM Detection

@@ -188,6 +188,11 @@ pub struct RgbUiApp {
     pub(crate) fan_global_test_pct: f32,
     pub(crate) fan_test_include_pumps: bool,
     pub(crate) fan_per_test_pct: HashMap<String, f32>,
+    new_rule_exe: String,
+    new_rule_profile: String,
+    new_hotkey_mods: String,
+    new_hotkey_key: String,
+    new_hotkey_action: String,
     mouse_tuning: HashMap<String, rgb_core::MouseTuningInfo>,
     mouse_dpi_draft: HashMap<String, u16>,
     mouse_hz_draft: HashMap<String, u16>,
@@ -329,6 +334,11 @@ impl RgbUiApp {
             settings_import_buf: String::new(),
             ha_export_status: None,
             fan_export_status: None,
+            new_rule_exe: String::new(),
+            new_rule_profile: "Gaming".to_string(),
+            new_hotkey_mods: "Ctrl+Alt+Shift".to_string(),
+            new_hotkey_key: "5".to_string(),
+            new_hotkey_action: "TOGGLE_POWER".to_string(),
             active_group_idx: None,
             show_group_modal: false,
             group_draft_name: String::new(),
@@ -507,7 +517,11 @@ impl RgbUiApp {
                     self.setup_plan.target_dir = dir.clone();
                     self.worker.send(ApiCommand::ProbeSetup(dir));
                 }
+                ApiEvent::ExeFileSelected(exe) => {
+                    self.new_rule_exe = exe;
+                }
                 ApiEvent::BatterySnapshot(snap) => {
+                    self.refreshing_devices = false;
                     self.battery_snap = Some(snap);
                 }
                 ApiEvent::FanSnapshot(snap) => {
@@ -1467,6 +1481,96 @@ impl RgbUiApp {
                         ..Default::default()
                     }));
             }
+            if auto_sw {
+                let mut rules = self
+                    .status
+                    .as_ref()
+                    .map(|s| s.process_rules.clone())
+                    .unwrap_or_default();
+                let profile_names: Vec<String> = self
+                    .status
+                    .as_ref()
+                    .map(|s| s.profiles.iter().map(|p| p.name.clone()).collect())
+                    .unwrap_or_else(|| vec!["Gaming".into(), "Work".into(), "Cinema".into()]);
+                if !profile_names.iter().any(|p| p == &self.new_rule_profile) {
+                    if let Some(first) = profile_names.first() {
+                        self.new_rule_profile = first.clone();
+                    }
+                }
+                egui::Frame::new()
+                    .fill(SURFACE_ALT)
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.new_rule_exe)
+                                    .desired_width(140.0)
+                                    .hint_text("game.exe"),
+                            );
+                            if ui.button(tr(lang, "browse_exe")).clicked() {
+                                self.worker
+                                    .send(ApiCommand::BrowseExeFile(tr(lang, "browse_exe").to_string()));
+                            }
+                            egui::ComboBox::from_id_salt("new_rule_prof_combo")
+                                .selected_text(localize_profile_name(lang, &self.new_rule_profile))
+                                .width(110.0)
+                                .show_ui(ui, |ui| {
+                                    for pname in &profile_names {
+                                        ui.selectable_value(
+                                            &mut self.new_rule_profile,
+                                            pname.clone(),
+                                            localize_profile_name(lang, pname),
+                                        );
+                                    }
+                                });
+                            if ui
+                                .add_enabled(
+                                    online && !self.new_rule_exe.trim().is_empty(),
+                                    egui::Button::new(tr(lang, "add_rule")),
+                                )
+                                .clicked()
+                            {
+                                let proc_name = self.new_rule_exe.trim().to_string();
+                                rules.retain(|r| !r.process.eq_ignore_ascii_case(&proc_name));
+                                rules.push(rgb_core::ProcessRule {
+                                    process: proc_name,
+                                    profile: self.new_rule_profile.clone(),
+                                });
+                                self.new_rule_exe.clear();
+                                self.worker.send(ApiCommand::UpdateAutomation(AutomationPatch {
+                                    process_rules: Some(rules.clone()),
+                                    ..Default::default()
+                                }));
+                            }
+                        });
+                        if !rules.is_empty() {
+                            ui.add_space(4.0);
+                            let mut remove_idx: Option<usize> = None;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                for (idx, r) in rules.iter().enumerate() {
+                                    let lbl = format!(
+                                        "{} -> {}  ×",
+                                        r.process,
+                                        localize_profile_name(lang, &r.profile)
+                                    );
+                                    if ui.small_button(lbl).clicked() && online {
+                                        remove_idx = Some(idx);
+                                    }
+                                }
+                            });
+                            if let Some(idx) = remove_idx {
+                                rules.remove(idx);
+                                self.worker.send(ApiCommand::UpdateAutomation(AutomationPatch {
+                                    process_rules: Some(rules),
+                                    ..Default::default()
+                                }));
+                            }
+                        }
+                    });
+            }
             if draw_auto_row(
                 ui,
                 &mut hotkeys,
@@ -1480,6 +1584,127 @@ impl RgbUiApp {
                         global_hotkeys_enabled: Some(hotkeys),
                         ..Default::default()
                     }));
+            }
+            if hotkeys {
+                let mut hk_list = self
+                    .status
+                    .as_ref()
+                    .map(|s| s.hotkeys.clone())
+                    .unwrap_or_default();
+                let mut action_opts = vec!["TOGGLE_POWER".to_string()];
+                if let Some(st) = self.status.as_ref() {
+                    for p in &st.profiles {
+                        action_opts.push(p.name.clone());
+                    }
+                }
+                egui::Frame::new()
+                    .fill(SURFACE_ALT)
+                    .corner_radius(egui::CornerRadius::same(8))
+                    .inner_margin(egui::Margin::symmetric(10, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                            egui::ComboBox::from_id_salt("hk_mods_combo")
+                                .selected_text(&self.new_hotkey_mods)
+                                .width(115.0)
+                                .show_ui(ui, |ui| {
+                                    for m in [
+                                        "Ctrl+Alt+Shift",
+                                        "Ctrl+Alt",
+                                        "Ctrl+Shift",
+                                        "Alt+Shift",
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut self.new_hotkey_mods,
+                                            m.to_string(),
+                                            m,
+                                        );
+                                    }
+                                });
+                            egui::ComboBox::from_id_salt("hk_key_combo")
+                                .selected_text(&self.new_hotkey_key)
+                                .width(55.0)
+                                .show_ui(ui, |ui| {
+                                    for k in [
+                                        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "F1",
+                                        "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10",
+                                        "F11", "F12", "R", "G", "B",
+                                    ] {
+                                        ui.selectable_value(
+                                            &mut self.new_hotkey_key,
+                                            k.to_string(),
+                                            k,
+                                        );
+                                    }
+                                });
+                            let act_lbl = if self.new_hotkey_action == "TOGGLE_POWER" {
+                                "Power Toggle".to_string()
+                            } else {
+                                localize_profile_name(lang, &self.new_hotkey_action)
+                            };
+                            egui::ComboBox::from_id_salt("hk_act_combo")
+                                .selected_text(act_lbl)
+                                .width(115.0)
+                                .show_ui(ui, |ui| {
+                                    for act in &action_opts {
+                                        let lbl = if act == "TOGGLE_POWER" {
+                                            "Power Toggle".to_string()
+                                        } else {
+                                            localize_profile_name(lang, act)
+                                        };
+                                        ui.selectable_value(
+                                            &mut self.new_hotkey_action,
+                                            act.clone(),
+                                            lbl,
+                                        );
+                                    }
+                                });
+                            if ui
+                                .add_enabled(online, egui::Button::new(tr(lang, "add_hotkey")))
+                                .clicked()
+                            {
+                                hk_list.retain(|h| {
+                                    !(h.mods.eq_ignore_ascii_case(&self.new_hotkey_mods)
+                                        && h.key.eq_ignore_ascii_case(&self.new_hotkey_key))
+                                });
+                                hk_list.push(rgb_core::types::HotkeyBinding {
+                                    mods: self.new_hotkey_mods.clone(),
+                                    key: self.new_hotkey_key.clone(),
+                                    action: self.new_hotkey_action.clone(),
+                                });
+                                self.worker.send(ApiCommand::UpdateAutomation(AutomationPatch {
+                                    hotkeys: Some(hk_list.clone()),
+                                    ..Default::default()
+                                }));
+                            }
+                        });
+                        if !hk_list.is_empty() {
+                            ui.add_space(4.0);
+                            let mut remove_idx: Option<usize> = None;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                for (idx, hk) in hk_list.iter().enumerate() {
+                                    let act_txt = if hk.action == "TOGGLE_POWER" {
+                                        "Power".to_string()
+                                    } else {
+                                        localize_profile_name(lang, &hk.action)
+                                    };
+                                    let lbl =
+                                        format!("{}+{} -> {}  ×", hk.mods, hk.key, act_txt);
+                                    if ui.small_button(lbl).clicked() && online {
+                                        remove_idx = Some(idx);
+                                    }
+                                }
+                            });
+                            if let Some(idx) = remove_idx {
+                                hk_list.remove(idx);
+                                self.worker.send(ApiCommand::UpdateAutomation(AutomationPatch {
+                                    hotkeys: Some(hk_list),
+                                    ..Default::default()
+                                }));
+                            }
+                        }
+                    });
             }
             if draw_auto_row(
                 ui,
@@ -3155,6 +3380,22 @@ impl RgbUiApp {
                                     );
                                     if ui.button(tr(lang, "btn_save")).clicked() {
                                         let norm = normalize_base_url(&self.url_input);
+                                        self.url_input = norm.clone();
+                                        self.settings.daemon_url = norm.clone();
+                                        self.settings.save();
+                                        self.worker.send(ApiCommand::Configure {
+                                            base_url: norm,
+                                            token: self.settings.api_token.clone(),
+                                        });
+                                        self.worker.send(ApiCommand::FetchStatus);
+                                    }
+                                    if ui.button(tr(lang, "set_web_ui_addr")).clicked() {
+                                        let raw = if self.url_input.trim().is_empty() {
+                                            "http://127.0.0.1:7878".to_string()
+                                        } else {
+                                            self.url_input.clone()
+                                        };
+                                        let norm = normalize_base_url(&raw);
                                         self.url_input = norm.clone();
                                         self.settings.daemon_url = norm.clone();
                                         self.settings.save();
@@ -5360,24 +5601,12 @@ impl eframe::App for RgbUiApp {
                                 ui.image((tex.id(), Vec2::splat(22.0)));
                             }
                             paint_brand_title_sized(ui, 16.5);
-                            pill_badge(
-                                ui,
-                                UI_VERSION,
-                                CYAN_SOFT,
-                                Color32::from_rgba_unmultiplied(0, 180, 255, 34),
-                                Color32::from_rgba_unmultiplied(0, 180, 255, 95),
-                            );
                             if win_w >= 720.0 {
                                 if this.daemon_online {
-                                    let dver = this
-                                        .status
-                                        .as_ref()
-                                        .map(|s| s.version.as_str())
-                                        .unwrap_or(UI_VERSION);
                                     icon_pill_badge(
                                         ui,
                                         VectorIcon::Check,
-                                        &format!("{} ({dver})", tr(lang, "daemon_online")),
+                                        tr(lang, "daemon_online"),
                                         EMERALD_SOFT,
                                         Color32::from_rgba_unmultiplied(34, 197, 94, 24),
                                         Color32::from_rgba_unmultiplied(34, 197, 94, 80),
@@ -5406,6 +5635,9 @@ impl eframe::App for RgbUiApp {
                                 NavTab::System => tr(lang, "nav_system"),
                             };
                             ui.label(RichText::new(page_title).size(12.5).color(TEXT_MUTED));
+                            if win_w >= 680.0 {
+                                this.draw_topbar_pills(ui);
+                            }
                         }
 
                         let right_reserve = if !use_sidebar { 225.0 } else { 118.0 };

@@ -590,7 +590,255 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
         }
     }
 
+    // Standard Windows Bluetooth audio headsets / peripherals (SetupAPI DEVPKEY_Bluetooth_Battery)
+    let claimed_names: Vec<String> = samples
+        .iter()
+        .map(|s| s.name.to_ascii_lowercase())
+        .collect();
+    for sample in poll_windows_bluetooth_batteries(&claimed_names) {
+        if claimed_ids.insert(sample.id.clone()) {
+            samples.push(sample);
+        }
+    }
+
     samples
+}
+
+#[cfg(windows)]
+fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySample> {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct DevPropKey {
+        fmtid: Guid,
+        pid: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct SpDevInfoData {
+        cb_size: u32,
+        class_guid: Guid,
+        dev_inst: u32,
+        reserved: usize,
+    }
+
+    type LoadLibraryAFn = unsafe extern "system" fn(*const u8) -> *mut c_void;
+    type GetProcAddressFn = unsafe extern "system" fn(*mut c_void, *const u8) -> *mut c_void;
+    type SetupDiGetClassDevsWFn =
+        unsafe extern "system" fn(*const Guid, *const u16, *mut c_void, u32) -> *mut c_void;
+    type SetupDiEnumDeviceInfoFn =
+        unsafe extern "system" fn(*mut c_void, u32, *mut SpDevInfoData) -> i32;
+    type SetupDiGetDevicePropertyWFn = unsafe extern "system" fn(
+        *mut c_void,
+        *const SpDevInfoData,
+        *const DevPropKey,
+        *mut u32,
+        *mut u8,
+        u32,
+        *mut u32,
+        u32,
+    ) -> i32;
+    type SetupDiDestroyDeviceInfoListFn = unsafe extern "system" fn(*mut c_void) -> i32;
+
+    extern "system" {
+        fn LoadLibraryA(lp_lib_file_name: *const u8) -> *mut c_void;
+        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const u8) -> *mut c_void;
+    }
+    let _ = (LoadLibraryA as LoadLibraryAFn, GetProcAddress as GetProcAddressFn);
+
+    struct SetupApi {
+        get_class_devs: SetupDiGetClassDevsWFn,
+        enum_dev_info: SetupDiEnumDeviceInfoFn,
+        get_dev_prop: SetupDiGetDevicePropertyWFn,
+        destroy_list: SetupDiDestroyDeviceInfoListFn,
+    }
+    unsafe impl Send for SetupApi {}
+    unsafe impl Sync for SetupApi {}
+
+    static API: OnceLock<Option<SetupApi>> = OnceLock::new();
+    let Some(api) = API.get_or_init(|| unsafe {
+        let h = LoadLibraryA(b"setupapi.dll\0".as_ptr());
+        if h.is_null() {
+            return None;
+        }
+        let p1 = GetProcAddress(h, b"SetupDiGetClassDevsW\0".as_ptr());
+        let p2 = GetProcAddress(h, b"SetupDiEnumDeviceInfo\0".as_ptr());
+        let p3 = GetProcAddress(h, b"SetupDiGetDevicePropertyW\0".as_ptr());
+        let p4 = GetProcAddress(h, b"SetupDiDestroyDeviceInfoList\0".as_ptr());
+        if p1.is_null() || p2.is_null() || p3.is_null() || p4.is_null() {
+            return None;
+        }
+        Some(SetupApi {
+            get_class_devs: std::mem::transmute(p1),
+            enum_dev_info: std::mem::transmute(p2),
+            get_dev_prop: std::mem::transmute(p3),
+            destroy_list: std::mem::transmute(p4),
+        })
+    }) else {
+        return Vec::new();
+    };
+
+    const DIGCF_PRESENT: u32 = 0x02;
+    const DIGCF_ALLCLASSES: u32 = 0x04;
+    // DEVPKEY_Bluetooth_Battery: {104EA319-6EE2-4701-BD47-8DDBF425BBE5}, pid=2
+    const DEVPKEY_BT_BATTERY: DevPropKey = DevPropKey {
+        fmtid: Guid {
+            data1: 0x104EA319,
+            data2: 0x6EE2,
+            data3: 0x4701,
+            data4: [0xBD, 0x47, 0x8D, 0xDB, 0xF4, 0x25, 0xBB, 0xE5],
+        },
+        pid: 2,
+    };
+    // DEVPKEY_Device_FriendlyName: {A45C254E-DF1C-4EFD-8020-67D146A850E0}, pid=14
+    const DEVPKEY_FRIENDLY_NAME: DevPropKey = DevPropKey {
+        fmtid: Guid {
+            data1: 0xA45C254E,
+            data2: 0xDF1C,
+            data3: 0x4EFD,
+            data4: [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0],
+        },
+        pid: 14,
+    };
+    // DEVPKEY_NAME: {B725F130-47EF-101A-A5F1-02608C9EEBAC}, pid=10
+    const DEVPKEY_NAME: DevPropKey = DevPropKey {
+        fmtid: Guid {
+            data1: 0xB725F130,
+            data2: 0x47EF,
+            data3: 0x101A,
+            data4: [0xA5, 0xF1, 0x02, 0x60, 0x8C, 0x9E, 0xEB, 0xAC],
+        },
+        pid: 10,
+    };
+
+    let mut out = Vec::new();
+    let mut seen_names = HashSet::new();
+    unsafe {
+        let hdev = (api.get_class_devs)(
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            DIGCF_PRESENT | DIGCF_ALLCLASSES,
+        );
+        if hdev.is_null() || hdev as isize == -1 {
+            return out;
+        }
+        let mut idx = 0u32;
+        loop {
+            let mut dev_data = SpDevInfoData {
+                cb_size: std::mem::size_of::<SpDevInfoData>() as u32,
+                class_guid: Guid { data1: 0, data2: 0, data3: 0, data4: [0; 8] },
+                dev_inst: 0,
+                reserved: 0,
+            };
+            if (api.enum_dev_info)(hdev, idx, &mut dev_data) == 0 {
+                break;
+            }
+            idx += 1;
+
+            let mut prop_type = 0u32;
+            let mut pct_byte = [0u8; 4];
+            let mut req_sz = 0u32;
+            if (api.get_dev_prop)(
+                hdev,
+                &dev_data,
+                &DEVPKEY_BT_BATTERY,
+                &mut prop_type,
+                pct_byte.as_mut_ptr(),
+                pct_byte.len() as u32,
+                &mut req_sz,
+                0,
+            ) == 0
+            {
+                continue;
+            }
+            let pct = pct_byte[0];
+            if pct > 100 {
+                continue;
+            }
+
+            let mut name_buf = [0u8; 512];
+            let mut name = None;
+            for key in [&DEVPKEY_FRIENDLY_NAME, &DEVPKEY_NAME] {
+                let mut nt = 0u32;
+                let mut nsz = 0u32;
+                if (api.get_dev_prop)(
+                    hdev,
+                    &dev_data,
+                    key,
+                    &mut nt,
+                    name_buf.as_mut_ptr(),
+                    name_buf.len() as u32,
+                    &mut nsz,
+                    0,
+                ) != 0
+                    && nsz >= 2
+                {
+                    let u16_slice: Vec<u16> = name_buf[..(nsz as usize).min(name_buf.len())]
+                        .chunks_exact(2)
+                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .take_while(|&ch| ch != 0)
+                        .collect();
+                    let s = String::from_utf16_lossy(&u16_slice).trim().to_string();
+                    if !s.is_empty() {
+                        name = Some(s);
+                        break;
+                    }
+                }
+            }
+
+            let raw_name = name.unwrap_or_else(|| format!("Bluetooth Audio ({idx})"));
+            let clean_name = raw_name
+                .replace(" Hands-Free AG Audio", "")
+                .replace(" Stereo", "")
+                .trim()
+                .to_string();
+            let low = clean_name.to_ascii_lowercase();
+            if claimed_names.iter().any(|c| c.contains(&low) || low.contains(c.as_str()))
+                || !seen_names.insert(low.clone())
+            {
+                continue;
+            }
+            let slug: String = low
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect();
+            out.push(BatterySample {
+                id: format!("bt-audio-{}", slug.trim_matches('-')),
+                name: clean_name,
+                brand: DeviceBrand::Generic,
+                kind: DeviceKind::Headset,
+                connection: "Bluetooth".to_string(),
+                raw: RawBatteryInfo {
+                    percent: Some(pct),
+                    voltage_mv: None,
+                    charging: false,
+                    full: pct >= 99,
+                    wired: false,
+                    sleeping: false,
+                },
+            });
+        }
+        (api.destroy_list)(hdev);
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn poll_windows_bluetooth_batteries(_claimed_names: &[String]) -> Vec<BatterySample> {
+    Vec::new()
 }
 
 #[cfg(windows)]

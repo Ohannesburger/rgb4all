@@ -971,6 +971,7 @@ impl PluginManager {
                     let mut all_ctrls = Vec::new();
                     let mut bstat = HardwareBackendStatus {
                         pawnio_installed: is_pawnio_driver_installed(),
+                        lhm_installed: crate::setup::check_lhm_installed(),
                         ..Default::default()
                     };
 

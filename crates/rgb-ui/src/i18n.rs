@@ -131,6 +131,24 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "btn_cancel") => "Cancel",
         (Lang::Tr, "btn_cancel") => "İptal",
 
+        (Lang::En, "btn_close") => "Close",
+        (Lang::Tr, "btn_close") => "Kapat",
+
+        (Lang::En, "browse_exe") => "Browse .exe...",
+        (Lang::Tr, "browse_exe") => ".exe Seç...",
+
+        (Lang::En, "add_rule") => "+ Add Rule",
+        (Lang::Tr, "add_rule") => "+ Kural Ekle",
+
+        (Lang::En, "add_hotkey") => "+ Add Hotkey",
+        (Lang::Tr, "add_hotkey") => "+ Kısayol Ekle",
+
+        (Lang::En, "set_web_ui_addr") => "Set Web UI Address",
+        (Lang::Tr, "set_web_ui_addr") => "Web UI Adresini Ayarla",
+
+        (Lang::En, "installed_idle") => "Installed (idle)",
+        (Lang::Tr, "installed_idle") => "Kurulu (boşta)",
+
         (Lang::En, "prof_name_ph") => "Scenario name",
         (Lang::Tr, "prof_name_ph") => "Senaryo adı",
 
@@ -693,6 +711,12 @@ mod tests {
             "done_open_log",
             "done_open_app",
             "btn_browse",
+            "btn_close",
+            "browse_exe",
+            "add_rule",
+            "add_hotkey",
+            "set_web_ui_addr",
+            "installed_idle",
         ];
         for k in keys {
             assert_ne!(tr(Lang::En, k), "?", "missing EN key {k}");
