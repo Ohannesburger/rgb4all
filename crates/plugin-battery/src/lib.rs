@@ -815,10 +815,23 @@ fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySamp
                 .chars()
                 .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
                 .collect();
+            let brand = if low.contains("sony") || low.contains("wh-") || low.contains("wf-") {
+                DeviceBrand::Sony
+            } else if low.contains("logi") {
+                DeviceBrand::Logitech
+            } else if low.contains("razer") {
+                DeviceBrand::Razer
+            } else if low.contains("steelseries") || low.contains("arctis") {
+                DeviceBrand::SteelSeries
+            } else if low.contains("corsair") {
+                DeviceBrand::Corsair
+            } else {
+                DeviceBrand::Bluetooth
+            };
             out.push(BatterySample {
                 id: format!("bt-audio-{}", slug.trim_matches('-')),
                 name: clean_name,
-                brand: DeviceBrand::Generic,
+                brand,
                 kind: DeviceKind::Headset,
                 connection: "Bluetooth".to_string(),
                 raw: RawBatteryInfo {

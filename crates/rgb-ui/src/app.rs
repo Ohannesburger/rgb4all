@@ -6034,6 +6034,7 @@ fn brand_sort_key(b: DeviceBrand) -> u8 {
         DeviceBrand::Sony => 8,
         DeviceBrand::QmkVia => 9,
         DeviceBrand::Microsoft => 10,
+        DeviceBrand::Bluetooth => 11,
     }
 }
 
@@ -6050,6 +6051,7 @@ fn brand_from_sort_key(k: u8) -> Option<DeviceBrand> {
         8 => Some(DeviceBrand::Sony),
         9 => Some(DeviceBrand::QmkVia),
         10 => Some(DeviceBrand::Microsoft),
+        11 => Some(DeviceBrand::Bluetooth),
         _ => None,
     }
 }

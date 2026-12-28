@@ -171,6 +171,7 @@ pub enum DeviceBrand {
     Sony,
     QmkVia,
     Microsoft,
+    Bluetooth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
