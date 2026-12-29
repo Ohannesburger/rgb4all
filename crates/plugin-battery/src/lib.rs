@@ -719,22 +719,22 @@ fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySamp
 
     static API: OnceLock<Option<SetupApi>> = OnceLock::new();
     let Some(api) = API.get_or_init(|| unsafe {
-        let h = LoadLibraryA(b"setupapi.dll\0".as_ptr());
+        let h = LoadLibraryA(c"setupapi.dll".as_ptr().cast());
         if h.is_null() {
             return None;
         }
-        let p1 = GetProcAddress(h, b"SetupDiGetClassDevsW\0".as_ptr());
-        let p2 = GetProcAddress(h, b"SetupDiEnumDeviceInfo\0".as_ptr());
-        let p3 = GetProcAddress(h, b"SetupDiGetDevicePropertyW\0".as_ptr());
-        let p4 = GetProcAddress(h, b"SetupDiDestroyDeviceInfoList\0".as_ptr());
+        let p1 = GetProcAddress(h, c"SetupDiGetClassDevsW".as_ptr().cast());
+        let p2 = GetProcAddress(h, c"SetupDiEnumDeviceInfo".as_ptr().cast());
+        let p3 = GetProcAddress(h, c"SetupDiGetDevicePropertyW".as_ptr().cast());
+        let p4 = GetProcAddress(h, c"SetupDiDestroyDeviceInfoList".as_ptr().cast());
         if p1.is_null() || p2.is_null() || p3.is_null() || p4.is_null() {
             return None;
         }
         Some(SetupApi {
-            get_class_devs: std::mem::transmute(p1),
-            enum_dev_info: std::mem::transmute(p2),
-            get_dev_prop: std::mem::transmute(p3),
-            destroy_list: std::mem::transmute(p4),
+            get_class_devs: std::mem::transmute::<*mut c_void, SetupDiGetClassDevsWFn>(p1),
+            enum_dev_info: std::mem::transmute::<*mut c_void, SetupDiEnumDeviceInfoFn>(p2),
+            get_dev_prop: std::mem::transmute::<*mut c_void, SetupDiGetDevicePropertyWFn>(p3),
+            destroy_list: std::mem::transmute::<*mut c_void, SetupDiDestroyDeviceInfoListFn>(p4),
         })
     }) else {
         return Vec::new();
@@ -866,8 +866,10 @@ fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySamp
                     && nsz >= 2
                 {
                     let u16_slice: Vec<u16> = name_buf[..(nsz as usize).min(name_buf.len())]
-                        .chunks_exact(2)
-                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&c| u16::from_le_bytes(c))
                         .take_while(|&ch| ch != 0)
                         .collect();
                     let s = String::from_utf16_lossy(&u16_slice).trim().to_string();
@@ -978,15 +980,15 @@ fn poll_xinput_gamepads(hid_devices: &[rgb_hid::HidDeviceInfo]) -> Vec<BatterySa
 
     static API: OnceLock<Option<XInputApi>> = OnceLock::new();
     let api = API.get_or_init(|| unsafe {
-        let mut h = LoadLibraryA(b"xinput1_4.dll\0".as_ptr());
+        let mut h = LoadLibraryA(c"xinput1_4.dll".as_ptr().cast());
         if h.is_null() {
-            h = LoadLibraryA(b"xinput1_3.dll\0".as_ptr());
+            h = LoadLibraryA(c"xinput1_3.dll".as_ptr().cast());
         }
         if h.is_null() {
             return None;
         }
-        let st_p = GetProcAddress(h, b"XInputGetState\0".as_ptr());
-        let bat_p = GetProcAddress(h, b"XInputGetBatteryInformation\0".as_ptr());
+        let st_p = GetProcAddress(h, c"XInputGetState".as_ptr().cast());
+        let bat_p = GetProcAddress(h, c"XInputGetBatteryInformation".as_ptr().cast());
         if st_p.is_null() || bat_p.is_null() {
             return None;
         }
