@@ -204,7 +204,7 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
             match rgb_ui_tauri::run_tauri_ui(cfg) {
                 Ok(()) => return Ok(()),
                 Err(err) => {
-                    tracing::warn!(
+                    eprintln!(
                         "Modern UI (WebView2) unavailable ({err}); falling back to Classic UI"
                     );
                 }
