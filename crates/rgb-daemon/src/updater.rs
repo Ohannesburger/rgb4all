@@ -659,7 +659,6 @@ pub fn run_update_cli(args: &[String]) -> Result<()> {
     println!("Restarting rgb4all daemon cleanly...");
     schedule_clean_restart(&cur_exe, false, Some(&bundle.version))?;
     std::thread::sleep(std::time::Duration::from_millis(350));
-    drop(prog);
     std::process::exit(0);
 }
 
