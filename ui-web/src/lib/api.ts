@@ -435,6 +435,13 @@ export interface FanDashboardSnapshot {
   temp_sensors: TempSensorSnap[];
   control_cards: ControlCardSnap[];
   suspended: boolean;
+  test_status?: {
+    mode: string;
+    target_control_id?: string | null;
+    target_pct: number;
+    remaining_sec: number;
+    include_pumps: boolean;
+  } | null;
 }
 
 export interface HaEntityCard {
