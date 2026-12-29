@@ -1906,7 +1906,7 @@ impl RgbUiApp {
                     ))
                     .monospace()
                     .size(11.5)
-                    .color(TEXT_SECONDARY),
+                    .color(TEXT_MUTED),
                 );
                 if !pawnio_ok {
                     pill_badge(
@@ -4560,7 +4560,18 @@ impl RgbUiApp {
                     };
                     if styled_icon_button(ui, Some(VectorIcon::Refresh { spin_angle: 0 }), restart_lbl, BtnStyle::SubtleCyan, true).clicked() {
                         if current_mode == UiMode::Web {
-                            let _ = open_in_browser(&self.settings.daemon_url);
+                            #[cfg(windows)]
+                            {
+                                let _ = std::process::Command::new("cmd")
+                                    .args(["/C", "start", "", &self.settings.daemon_url])
+                                    .spawn();
+                            }
+                            #[cfg(not(windows))]
+                            {
+                                let _ = std::process::Command::new("xdg-open")
+                                    .arg(&self.settings.daemon_url)
+                                    .spawn();
+                            }
                             std::process::exit(0);
                         } else if let Ok(exe) = std::env::current_exe() {
                             let mut cmd = std::process::Command::new(exe);
