@@ -1033,7 +1033,7 @@ mod tests {
         assert!(!ps.lock_screen_blackout_enabled);
         assert!(ps.hardware_offload);
         assert!(ps.language.is_none());
-        assert_eq!(ps.preferred_ui, UiMode::Windows);
+        assert_eq!(ps.preferred_ui, UiMode::Modern);
     }
 
     #[test]
