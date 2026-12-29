@@ -840,36 +840,21 @@ pub const BUILTIN_PROFILE_NAMES: &[&str] = &[
     "Work",
     "Gaming",
     "Cinema",
+    "Spectrum",
+    "Rainbow",
+    "Red",
     "AI Load",
     "Night",
-    "Tam Kırmızı",
-    "Tam Beyaz",
-    "Cyan",
     "Cyberpunk",
-    "Off",
-    "Full Green",
-    "Full Blue",
-    "Purple",
-    "Orange",
-    "Yellow",
-    "Magenta",
-    "Turquoise",
-    "Emerald",
-    "Gold",
-    "Crimson",
-    "Sakura Pink",
-    "Warm White",
     "Aurora",
     "Sunset",
     "Fire",
-    "Spectrum",
     "Police",
-    "Rainbow",
+    "Off",
 ];
 
 fn default_profiles() -> Vec<Profile> {
     vec![
-        // Top 10 Quick Profiles
         Profile {
             name: "Work".into(),
             brightness: 80,
@@ -889,6 +874,14 @@ fn default_profiles() -> Vec<Profile> {
             brightness: 30,
             effect: Effect::Static {
                 color: RgbColor::new(140, 40, 255),
+            },
+            overrides: HashMap::new(),
+        },
+        Profile {
+            name: "Red".into(),
+            brightness: 100,
+            effect: Effect::Static {
+                color: RgbColor::new(213, 0, 28),
             },
             overrides: HashMap::new(),
         },
@@ -914,30 +907,6 @@ fn default_profiles() -> Vec<Profile> {
             overrides: HashMap::new(),
         },
         Profile {
-            name: "Tam Kırmızı".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 0, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Tam Beyaz".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 255, 255),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Cyan".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 180, 255),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
             name: "Cyberpunk".into(),
             brightness: 100,
             effect: Effect::Cyberpunk { speed: 1.0 },
@@ -947,103 +916,6 @@ fn default_profiles() -> Vec<Profile> {
             name: "Off".into(),
             brightness: 0,
             effect: Effect::Off,
-            overrides: HashMap::new(),
-        },
-        // Additional Global Default Colors & Effects (shown in Master Control Pull-Down)
-        Profile {
-            name: "Full Green".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 255, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Full Blue".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 68, 255),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Purple".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(157, 0, 255),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Orange".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 85, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Yellow".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 238, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Magenta".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 0, 170),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Turquoise".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 255, 213),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Emerald".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 230, 118),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Gold".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 179, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Crimson".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 23, 68),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Sakura Pink".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 102, 204),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Warm White".into(),
-            brightness: 90,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 224, 178),
-            },
             overrides: HashMap::new(),
         },
         Profile {

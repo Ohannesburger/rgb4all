@@ -282,13 +282,32 @@ export const RgbPage: React.FC<RgbPageProps> = ({
     onRefresh();
   }
 
+  const LEGACY_SINGLE_COLOR_PROFILES = new Set([
+    "tam kırmızı",
+    "tam beyaz",
+    "cyan",
+    "full green",
+    "full blue",
+    "purple",
+    "orange",
+    "yellow",
+    "magenta",
+    "turquoise",
+    "emerald",
+    "gold",
+    "crimson",
+    "sakura pink",
+    "warm white",
+  ]);
   // Strictly show 6 standard presets in the quick grid
   const standardPresets = STANDARD_6_PRESETS.map((stdName) => {
     const found = profiles.find((p) => p.name.toLowerCase() === stdName.toLowerCase());
     return { label: stdName, target: found?.name ?? stdName };
   });
   const extraProfiles = profiles.filter(
-    (p) => !STANDARD_6_PRESETS.some((s) => s.toLowerCase() === p.name.toLowerCase()),
+    (p) =>
+      !STANDARD_6_PRESETS.some((s) => s.toLowerCase() === p.name.toLowerCase()) &&
+      !LEGACY_SINGLE_COLOR_PROFILES.has(p.name.toLowerCase()),
   );
   const rgbDevices = devices.filter((d) => d.info.zones.length > 0);
   const recentHistory = history.slice(0, 5);

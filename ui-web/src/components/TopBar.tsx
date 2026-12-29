@@ -111,19 +111,19 @@ export const TopBar: React.FC<TopBarProps> = ({
           void windowToggleMaximize();
         }
       }}
-      className="shrink-0 px-3 py-2 flex items-center justify-between gap-2 border-b min-h-[62px] select-none"
+      className="w-full shrink-0 px-3 py-2 flex items-center justify-between gap-2 border-b min-h-[62px] select-none"
       style={{
         backgroundColor: "var(--bg-surface)",
         borderColor: "var(--border-hairline)",
       }}
     >
-      {/* Left: Hamburger + (when collapsed: 44x44 Logo + Brand/Service; when open: Page title) */}
+      {/* Left: Hamburger + Unified Brand & Service Active (always anchored here, never duplicated) */}
       <div className="flex items-center gap-3 shrink-0">
         <button
           type="button"
           onClick={onToggleSidebar}
           aria-label={t.toggleSidebar}
-          className="ui-target-44 w-11 h-11 rounded-xl border cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+          className="ui-target-44 w-11 h-11 rounded-xl border cursor-pointer hover:bg-[var(--bg-hover)]"
           style={{
             backgroundColor: "var(--bg-elevated)",
             borderColor: "var(--border-hairline)",
@@ -133,37 +133,31 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Menu size={19} strokeWidth={1.75} />
         </button>
 
-        {sidebarCollapsed ? (
-          <div className="flex items-center gap-2.5 shrink-0">
-            <img
-              src="/logo-icon.png"
-              alt="rgb4all"
-              className="w-11 h-11 rounded-xl object-contain shrink-0"
-            />
-            <div className="flex flex-col justify-center leading-none">
-              <span className="text-base font-bold tracking-tight">rgb4all</span>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <img
+            src="/logo-icon.png"
+            alt="rgb4all"
+            className="w-11 h-11 rounded-xl object-contain shrink-0"
+          />
+          <div className="flex flex-col justify-center leading-none">
+            <span className="text-base font-bold tracking-tight">rgb4all</span>
+            <span
+              className="inline-flex items-center gap-1.5 mt-1 text-xs font-medium whitespace-nowrap"
+              style={{ color: serviceLive ? "var(--success)" : "var(--danger)" }}
+            >
               <span
-                className="inline-flex items-center gap-1.5 mt-1 text-xs font-medium whitespace-nowrap"
-                style={{ color: serviceLive ? "var(--success)" : "var(--danger)" }}
-              >
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: serviceLive ? "var(--success)" : "var(--danger)" }}
-                />
-                {serviceLive ? t.serviceLive : t.serviceOffline}
-              </span>
-            </div>
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: serviceLive ? "var(--success)" : "var(--danger)" }}
+              />
+              {serviceLive ? t.serviceLive : t.serviceOffline}
+            </span>
           </div>
-        ) : (
-          <span className="text-sm font-bold tracking-tight" style={{ color: "var(--text-secondary)" }}>
-            {activeItem?.label}
-          </span>
-        )}
+        </div>
       </div>
 
-      {/* Center: All 6 navigation items inline ONLY when sidebar is collapsed */}
+      {/* Center: 6 navigation items ONLY when sidebar is collapsed */}
       {sidebarCollapsed ? (
-        <nav className="flex-1 flex items-center justify-center gap-1 overflow-x-auto min-w-0 px-1">
+        <nav className="topbar-nav-anim flex-1 flex items-center justify-center gap-1 overflow-x-auto min-w-0 px-1">
           {items.map((tab) => {
             const active = activeTab === tab.id;
             return (
@@ -172,7 +166,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => onSelectTab(tab.id)}
-                className="min-h-[44px] px-3 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                className="min-h-[44px] px-3 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer hover:bg-[var(--bg-hover)]"
                 style={{
                   backgroundColor: active ? "var(--accent-soft)" : "transparent",
                   color: active
@@ -195,7 +189,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
       ) : (
-        <div className="flex-1 h-full" />
+        <div className="flex-1 h-full flex items-center pl-4">
+          <span className="text-sm font-semibold tracking-tight" style={{ color: "var(--text-muted)" }}>
+            {activeItem?.label}
+          </span>
+        </div>
       )}
 
       {/* Right: Conflict indicator (optional) + Native Frameless Window Controls */}
@@ -221,7 +219,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           aria-label="Minimize"
           onClick={() => void windowMinimize()}
-          className="ui-target-44 w-11 h-11 rounded-xl cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+          className="ui-target-44 w-11 h-11 rounded-xl cursor-pointer hover:bg-[var(--bg-hover)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <Minus size={16} strokeWidth={1.75} />
@@ -230,7 +228,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           aria-label="Maximize"
           onClick={() => void windowToggleMaximize()}
-          className="ui-target-44 w-11 h-11 rounded-xl cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+          className="ui-target-44 w-11 h-11 rounded-xl cursor-pointer hover:bg-[var(--bg-hover)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <Square size={14} strokeWidth={1.75} />
@@ -239,7 +237,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           aria-label="Close"
           onClick={() => void windowClose()}
-          className="ui-target-44 w-11 h-11 rounded-xl cursor-pointer transition-colors hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+          className="ui-target-44 w-11 h-11 rounded-xl cursor-pointer hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
           style={{ color: "var(--text-secondary)" }}
         >
           <X size={17} strokeWidth={1.75} />
@@ -253,7 +251,7 @@ interface SidebarNavProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   lang: Lang;
-  serviceLive: boolean;
+  collapsed: boolean;
   batteryInstalled: boolean;
   fanInstalled: boolean;
   haInstalled: boolean;
@@ -264,7 +262,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   activeTab,
   onSelectTab,
   lang,
-  serviceLive,
+  collapsed,
   batteryInstalled,
   fanInstalled,
   haInstalled,
@@ -275,31 +273,19 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   const cleanVer = version.replace(/^v/i, "");
 
   return (
-    <aside className="hero-sidebar hidden md:flex w-[240px] shrink-0 m-3 mr-0 p-3.5 flex-col justify-between">
-      <div className="space-y-4">
-        {/* Stacked brand + Service status (single source when sidebar is open) */}
-        <div className="flex items-center gap-3 px-1.5 pt-1">
-          <img
-            src="/logo-icon.png"
-            alt="rgb4all"
-            className="w-11 h-11 rounded-xl object-contain shrink-0"
-          />
-          <div className="flex flex-col justify-center leading-tight min-w-0">
-            <span className="text-base font-bold tracking-tight truncate">rgb4all</span>
-            <span
-              className="inline-flex items-center gap-1.5 mt-1 text-xs font-medium"
-              style={{ color: serviceLive ? "var(--success)" : "var(--danger)" }}
-            >
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: serviceLive ? "var(--success)" : "var(--danger)" }}
-              />
-              {serviceLive ? t.serviceLive : t.serviceOffline}
-            </span>
-          </div>
-        </div>
-
-        {/* 6 Nav Routes */}
+    <aside
+      aria-hidden={collapsed}
+      className="hero-sidebar-wrap hidden md:flex shrink-0 overflow-hidden"
+      style={{
+        width: collapsed ? 0 : 240,
+        margin: collapsed ? "12px 0 12px 0" : "12px 0 12px 12px",
+        opacity: collapsed ? 0 : 1,
+        transform: collapsed ? "translateX(-16px)" : "translateX(0)",
+        pointerEvents: collapsed ? "none" : "auto",
+      }}
+    >
+      <div className="hero-sidebar w-[240px] p-3.5 flex flex-col justify-between h-full">
+        {/* 6 Nav Routes (no duplicate logo/brand/service here) */}
         <nav className="space-y-1">
           {items.map((tab) => {
             const active = activeTab === tab.id;
@@ -309,7 +295,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => onSelectTab(tab.id)}
-                className="w-full min-h-[44px] px-3 rounded-xl text-sm font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors hover:bg-[var(--bg-hover)]"
+                className="w-full min-h-[44px] px-3 rounded-xl text-sm font-semibold flex items-center justify-between gap-2 cursor-pointer hover:bg-[var(--bg-hover)]"
                 style={{
                   backgroundColor: active ? "var(--accent-soft)" : "transparent",
                   color: active
@@ -338,15 +324,15 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             );
           })}
         </nav>
-      </div>
 
-      {/* Footer: version only (language switcher lives in Settings) */}
-      <div
-        className="pt-3 mt-3 border-t px-2"
-        style={{ borderColor: "var(--border-hairline)" }}
-      >
-        <div className="text-xs font-mono truncate" style={{ color: "var(--text-muted)" }}>
-          v{cleanVer} · x64
+        {/* Footer: version */}
+        <div
+          className="pt-3 mt-3 border-t px-2"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <div className="text-xs font-mono truncate" style={{ color: "var(--text-muted)" }}>
+            v{cleanVer} · x64
+          </div>
         </div>
       </div>
     </aside>

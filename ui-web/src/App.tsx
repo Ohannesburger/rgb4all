@@ -176,11 +176,53 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.4-beta.7";
+  const version = status?.version || bootstrap?.version || "0.8.4-beta.8";
 
   return (
-    <div className="h-screen flex overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>
-      {!sidebarCollapsed && (
+    <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>
+      {/* Unified full-width frameless TopBar */}
+      <TopBar
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          setSelectedDeviceId(null);
+        }}
+        lang={lang}
+        serviceLive={serviceLive}
+        sidebarCollapsed={sidebarCollapsed}
+        onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+        batteryInstalled={Boolean(battery?.config.installed)}
+        fanInstalled={Boolean(fan?.config.installed)}
+        haInstalled={Boolean(ha?.config.installed)}
+        conflicts={status?.conflicts ?? []}
+        onStopConflicts={() => void handleStopConflicts()}
+      />
+
+      {updatedBanner && (
+        <div
+          className="px-4 py-2 text-xs border-b flex items-center justify-between"
+          style={{
+            backgroundColor: "var(--accent-soft)",
+            borderColor: "var(--accent)",
+          }}
+        >
+          <span>
+            {lang === "tr"
+              ? `rgb4all ${updatedBanner} sürümüne başarıyla güncellendi.`
+              : `rgb4all updated to ${updatedBanner}.`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setUpdatedBanner(null)}
+            className="ui-target-44 font-semibold cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Fluid Sidebar + Animated Main Page below TopBar */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
         <SidebarNav
           activeTab={activeTab}
           onSelectTab={(tab) => {
@@ -188,56 +230,14 @@ export const App: React.FC = () => {
             setSelectedDeviceId(null);
           }}
           lang={lang}
-          serviceLive={serviceLive}
+          collapsed={sidebarCollapsed}
           batteryInstalled={Boolean(battery?.config.installed)}
           fanInstalled={Boolean(fan?.config.installed)}
           haInstalled={Boolean(ha?.config.installed)}
           version={version}
         />
-      )}
 
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <TopBar
-          activeTab={activeTab}
-          onSelectTab={(tab) => {
-            setActiveTab(tab);
-            setSelectedDeviceId(null);
-          }}
-          lang={lang}
-          serviceLive={serviceLive}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
-          batteryInstalled={Boolean(battery?.config.installed)}
-          fanInstalled={Boolean(fan?.config.installed)}
-          haInstalled={Boolean(ha?.config.installed)}
-          conflicts={status?.conflicts ?? []}
-          onStopConflicts={() => void handleStopConflicts()}
-        />
-
-        {updatedBanner && (
-          <div
-            className="px-4 py-2 text-xs border-b flex items-center justify-between"
-            style={{
-              backgroundColor: "var(--accent-soft)",
-              borderColor: "var(--accent)",
-            }}
-          >
-            <span>
-              {lang === "tr"
-                ? `rgb4all ${updatedBanner} sürümüne başarıyla güncellendi.`
-                : `rgb4all updated to ${updatedBanner}.`}
-            </span>
-            <button
-              type="button"
-              onClick={() => setUpdatedBanner(null)}
-              className="ui-target-44 font-semibold cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-        )}
-
-        <main className="flex-1 overflow-y-auto min-w-0">
+        <main key={activeTab} className="flex-1 overflow-y-auto min-w-0 page-enter">
           {activeTab === "rgb" && (
             <RgbPage
               lang={lang}

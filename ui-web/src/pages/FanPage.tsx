@@ -1,9 +1,12 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Download, Fan, FileDown, Play, Plus, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import {
   FanCurveConfig,
   FanDashboardSnapshot,
+  PcTelemetrySnapshot,
+  SetupStatus,
   daemonRequest,
+  probeSetupStatus,
   runFanTest,
   saveDownloadFile,
 } from "../lib/api";
@@ -33,7 +36,16 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
   const [customCurveName, setCustomCurveName] = useState("");
   const [customCurveSensor, setCustomCurveSensor] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
+  const [telemetry, setTelemetry] = useState<PcTelemetrySnapshot | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  useEffect(() => {
+    void probeSetupStatus().then((st) => st && setSetupStatus(st));
+    void daemonRequest<PcTelemetrySnapshot>("GET", "/api/telemetry")
+      .then(setTelemetry)
+      .catch(() => {});
+  }, [snapshot?.config.installed]);
 
   const visibleCards = useMemo(() => {
     if (!snapshot) return [];
@@ -45,13 +57,27 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
   const backendBadges = useMemo(() => {
     if (!snapshot) return [];
     const backends = new Set(snapshot.control_cards.map((c) => c.backend.toLowerCase()));
+    const hasNvapi = Array.from(backends).some((b) => b.includes("nvapi") || b.includes("nvidia"));
+    const hasNzxt = Array.from(backends).some((b) => b.includes("nzxt") || b.includes("kraken"));
+    const hasPawn = Array.from(backends).some((b) => b.includes("pawn") || b.includes("super"));
+    const hasLhm = Array.from(backends).some((b) => b.includes("lhm"));
+
+    const statusFor = (active: boolean, installed: boolean | undefined, idleLabel = "Not Installed") =>
+      active ? "Active" : installed ? "Installed" : idleLabel;
+
     return [
-      { label: "NVAPI", active: Array.from(backends).some((b) => b.includes("nvapi") || b.includes("nvidia")) },
-      { label: "NZXT HID", active: Array.from(backends).some((b) => b.includes("nzxt") || b.includes("kraken")) },
-      { label: "PawnIO", active: Array.from(backends).some((b) => b.includes("pawn") || b.includes("super")) },
-      { label: "LHM", active: Array.from(backends).some((b) => b.includes("lhm")) },
+      { label: "NVAPI", state: statusFor(hasNvapi, setupStatus?.nvapi_found) },
+      { label: "NZXT HID", state: hasNzxt ? "Active" : "Idle" },
+      {
+        label: "PawnIO",
+        state: statusFor(hasPawn || Boolean(telemetry?.pawnioActive), setupStatus?.pawnio_found),
+      },
+      {
+        label: "LHM",
+        state: statusFor(hasLhm || Boolean(telemetry?.lhmActive), setupStatus?.lhm_found),
+      },
     ];
-  }, [snapshot]);
+  }, [snapshot, setupStatus, telemetry]);
 
   async function install() {
     await daemonRequest("POST", "/api/plugins/fan/install");
@@ -230,19 +256,35 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
             >
               {snapshot.config.active_control ? t.activeControlMode : t.readOnlyMode}
             </span>
-            {backendBadges.map((b) => (
-              <span
-                key={b.label}
-                className="px-2.5 py-1 rounded-full text-[11px] font-mono border"
-                style={{
-                  backgroundColor: b.active ? "var(--success-soft)" : "var(--bg-elevated)",
-                  borderColor: b.active ? "var(--success)" : "var(--border-hairline)",
-                  color: b.active ? "var(--success)" : "var(--text-muted)",
-                }}
-              >
-                {b.label}: {b.active ? "Active" : "Idle"}
-              </span>
-            ))}
+            {backendBadges.map((b) => {
+              const isActive = b.state === "Active";
+              const isInstalled = b.state === "Installed";
+              return (
+                <span
+                  key={b.label}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-mono border"
+                  style={{
+                    backgroundColor: isActive
+                      ? "var(--success-soft)"
+                      : isInstalled
+                        ? "var(--accent-soft)"
+                        : "var(--bg-elevated)",
+                    borderColor: isActive
+                      ? "var(--success)"
+                      : isInstalled
+                        ? "var(--accent)"
+                        : "var(--border-hairline)",
+                    color: isActive
+                      ? "var(--success)"
+                      : isInstalled
+                        ? "var(--accent-hover)"
+                        : "var(--text-muted)",
+                  }}
+                >
+                  {b.label}: {b.state}
+                </span>
+              );
+            })}
           </div>
 
           <button

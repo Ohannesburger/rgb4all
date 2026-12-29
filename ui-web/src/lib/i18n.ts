@@ -12,7 +12,7 @@ export const strings = {
     toggleSidebar: "Toggle sidebar",
 
     // Global & Status
-    appSubtitle: "Unified Multi-Vendor Rust RGB Controller",
+    appSubtitle: "Unified Multi-Vendor Hardware Hub — RGB, Fan & Pump Control, Wireless Battery & Home Assistant",
     powerOn: "Power: ON",
     powerOff: "Power: OFF",
     blackout: "Blackout",
@@ -237,7 +237,7 @@ export const strings = {
     toggleSidebar: "Menüyü aç/kapat",
 
     // Global & Status
-    appSubtitle: "Unified Multi-Vendor Rust RGB Controller",
+    appSubtitle: "Birleşik Çoklu Marka Donanım Merkezi — RGB, Fan & Pompa Kontrolü, Kablosuz Pil & Home Assistant",
     powerOn: "Güç: AÇIK",
     powerOff: "Güç: KAPALI",
     blackout: "Karart",

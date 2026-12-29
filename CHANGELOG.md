@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.8.4-beta.8] - 2026-12-29
+
+### Unified Full-Width TopBar, Fluid Animations, Cleaner Profiles & Accurate Fan Backend Status
+- **Unified Full-Width Frameless TopBar & Fluid Transitions (`App.tsx`, `TopBar.tsx`, `theme.css`):** Moved `TopBar` to span `100%` width above the collapsible sidebar so branding (`44x44` logo + `rgb4all` + `Service Active`) stays anchored top-left with zero duplication or layout clash in both open and collapsed states. Added GPU-composited transitions (`220ms` sidebar slide/width, `160ms` page enter, `180ms` topbar nav strip, `120ms` tactile button press, spring pill toggle, honoring `prefers-reduced-motion`).
+- **Removed Separate Update Progress Popup (`crates/rgb-daemon/src/updater.rs`):** Disabled the standalone Win32 `UpdateProgressWindow` popup so update progress stays cleanly inside **Settings → Updates**.
+- **Cleaned Default Profiles (`crates/rgb-core/src/types.rs`, `RgbPage.tsx`):** Removed the 14 single-color built-in presets (`Tam Kırmızı`, `Tam Beyaz`, `Cyan`, `Full Green`, `Full Blue`, `Purple`, `Orange`, `Yellow`, `Magenta`, `Turquoise`, `Emerald`, `Gold`, `Crimson`, `Sakura Pink`, `Warm White`) so Quick Profiles remains uncluttered.
+- **Accurate Fan Backend Status Pills (`FanPage.tsx`):** `NVAPI`, `NZXT HID`, `PawnIO`, and `LHM` badges now reflect `Active`, `Installed`, or `Not Installed` (`Idle` for NZXT HID) using live `probeSetupStatus()` + `/api/telemetry`.
+- **Settings Polish (`SettingsPage.tsx`, `i18n.ts`):** Moved **User Interface Style Selection** (+ **Restart to Apply**) into **Appearance & Theme** directly below **System Tray Icon**, and updated the app subtitle to **Unified Multi-Vendor Hardware Hub — RGB, Fan & Pump Control, Wireless Battery & Home Assistant**.
+
 ## [v0.8.4-beta.7] - 2026-12-29
 
 ### Frameless Window, Larger Typography, Hardware 5s Telemetry, Editable Fan Curves & UI Switcher

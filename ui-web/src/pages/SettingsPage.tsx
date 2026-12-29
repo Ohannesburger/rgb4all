@@ -374,6 +374,50 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             ))}
           </div>
         </div>
+
+        {/* User Interface Style Selection (moved inside Appearance & Theme, directly below System Tray Icon) */}
+        <div className="pt-3 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+          <div className="text-xs mb-2" style={{ color: "var(--text-secondary)" }}>
+            {t.defaultTrayUi}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "windows", label: t.uiWindows },
+                { id: "modern", label: t.uiModern },
+                { id: "web", label: t.uiWeb },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setSelectedUiMode(m.id)}
+                className="flex-1 min-w-[120px] min-h-[44px] rounded-xl text-xs font-semibold border cursor-pointer"
+                style={{
+                  backgroundColor: selectedUiMode === m.id ? "var(--accent)" : "var(--bg-elevated)",
+                  color: selectedUiMode === m.id ? "var(--accent-fg)" : "var(--text-primary)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
+                {m.label}
+              </button>
+            ))}
+            {selectedUiMode !== initialUiMode && (
+              <button
+                type="button"
+                onClick={() => void restartUi(selectedUiMode)}
+                className="min-h-[44px] px-4 rounded-xl text-xs font-bold border cursor-pointer whitespace-nowrap"
+                style={{
+                  backgroundColor: "var(--warning-soft)",
+                  borderColor: "var(--warning)",
+                  color: "var(--warning)",
+                }}
+              >
+                {t.restartToApply}
+              </button>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* 2. Consolidated Automation (replaces Automation tab) */}
@@ -681,49 +725,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                   .catch((e) => setNotice(String(e)))
               }
             />
-          </div>
-        </div>
-
-        <div>
-          <div className="text-xs mb-2" style={{ color: "var(--text-secondary)" }}>
-            {t.defaultTrayUi}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {(
-              [
-                { id: "windows", label: t.uiWindows },
-                { id: "modern", label: t.uiModern },
-                { id: "web", label: t.uiWeb },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => setSelectedUiMode(m.id)}
-                className="flex-1 min-w-[120px] min-h-[44px] rounded-xl text-xs font-semibold border cursor-pointer"
-                style={{
-                  backgroundColor: selectedUiMode === m.id ? "var(--accent)" : "var(--bg-elevated)",
-                  color: selectedUiMode === m.id ? "var(--accent-fg)" : "var(--text-primary)",
-                  borderColor: "var(--border-hairline)",
-                }}
-              >
-                {m.label}
-              </button>
-            ))}
-            {selectedUiMode !== initialUiMode && (
-              <button
-                type="button"
-                onClick={() => void restartUi(selectedUiMode)}
-                className="min-h-[44px] px-4 rounded-xl text-xs font-bold border cursor-pointer whitespace-nowrap"
-                style={{
-                  backgroundColor: "var(--warning-soft)",
-                  borderColor: "var(--warning)",
-                  color: "var(--warning)",
-                }}
-              >
-                {t.restartToApply}
-              </button>
-            )}
           </div>
         </div>
 
