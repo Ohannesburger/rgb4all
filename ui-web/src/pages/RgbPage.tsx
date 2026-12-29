@@ -340,21 +340,23 @@ export const RgbPage: React.FC<RgbPageProps> = ({
         </div>
       )}
 
-      {/* Asymmetric 12-col HeroUI Bento: Live Hardware Preview (Left) + Master & Profiles (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="hero-card lg:col-span-5 p-5 space-y-3">
+      {/* Asymmetric 12-col HeroUI Bento: Live Hardware Preview (Left, full height) + Master & Profiles (Right) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <section className="hero-card lg:col-span-5 p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold tracking-tight">{t.livePreview}</h2>
             <span className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
               {rgbDevices.length} RGB
             </span>
           </div>
-          <RigPreviewStage
-            devices={devices}
-            masterPower={masterPower}
-            previewStyle={previewStyle}
-            onSelectKind={onSelectKind}
-          />
+          <div className="flex-1 flex items-center justify-center">
+            <RigPreviewStage
+              devices={devices}
+              masterPower={masterPower}
+              previewStyle={previewStyle}
+              onSelectKind={onSelectKind}
+            />
+          </div>
           <p className="text-[11px] text-center" style={{ color: "var(--text-muted)" }}>
             {t.previewHint}
           </p>

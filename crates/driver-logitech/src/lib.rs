@@ -509,7 +509,9 @@ impl RgbDevice for LogitechDevice {
         if self.info.zones.is_empty() {
             return Ok(());
         }
-        self.last_offloaded = None;
+        if self.last_offloaded.take().is_some() {
+            self.host_initialized = false;
+        }
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
         }
@@ -527,7 +529,9 @@ impl RgbDevice for LogitechDevice {
         if self.info.zones.is_empty() {
             return Ok(());
         }
-        self.last_offloaded = None;
+        if self.last_offloaded.take().is_some() {
+            self.host_initialized = false;
+        }
         if !self.features_probed || self.rgb_feature_idx.is_none() {
             self.init_features();
         }

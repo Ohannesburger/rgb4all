@@ -16,13 +16,18 @@ import {
 import {
   ButtonAction,
   DeviceSnapshot,
+  EqualizerApoProfile,
+  EqualizerApoStatus,
   MouseTuningInfo,
   MouseTuningPatch,
   SystemAudioPatch,
   SystemAudioState,
+  applyEqApoProfile,
   daemonRequest,
+  getEqApoStatus,
   getSystemAudio,
   hexToRgb,
+  openExternalUrl,
   patchSystemAudio,
   rgbToHex,
 } from "../lib/api";
@@ -41,8 +46,21 @@ type SubTab = "lighting" | "buttons" | "pointer" | "audio" | "device";
 const HW_EQ_PRESETS: Record<string, number[]> = {
   Flat: [0, 0, 0, 0, 0],
   "Bass Boost": [5, 3, 0, 1, 2],
-  FPS: [-2, 0, 2, 4, 5],
+  Cinematic: [4, 1, 0, 2, 3],
   Communications: [-3, 1, 4, 3, 1],
+  FPS: [-2, 0, 2, 4, 5],
+  MOBA: [2, 1, 2, 3, 2],
+};
+
+const VOICE_PRESETS: Record<string, [number, number, number]> = {
+  "Low Voice - Loud": [2, -2, 5],
+  "Low Voice - Soft": [1, -1, 4],
+  "High Voice - Loud": [4, 0, 2],
+  "High Voice - Soft": [3, -1, 1],
+  "Broadcaster 1": [4, 1, 5],
+  "Broadcaster 2": [6, 0, 4],
+  "FM Station": [3, 2, 4],
+  "AM Radio": [-6, 8, -4],
 };
 
 export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
@@ -60,6 +78,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   const [brightness, setBrightness] = useState<number>(device.state.brightness);
   const [colorHex, setColorHex] = useState<string>(rgbToHex(device.current_color));
   const [sysAudio, setSysAudio] = useState<SystemAudioState | null>(null);
+  const [eqApo, setEqApo] = useState<EqualizerApoStatus | null>(null);
   const [recording, setRecording] = useState(false);
   const [recordSec, setRecordSec] = useState(0);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
@@ -70,8 +89,19 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   useEffect(() => {
     if (device.info.kind === "Headset") {
       void getSystemAudio().then(setSysAudio).catch(() => {});
+      void getEqApoStatus().then(setEqApo).catch(() => {});
     }
   }, [device.info.id, device.info.kind]);
+
+  async function saveEqApo(nextProfile: EqualizerApoProfile) {
+    setEqApo((prev) => (prev ? { ...prev, profile: nextProfile } : prev));
+    try {
+      const updated = await applyEqApoProfile(nextProfile);
+      setEqApo(updated);
+    } catch {
+      // ignore offline
+    }
+  }
 
   async function applySysAudio(patch: SystemAudioPatch) {
     try {
@@ -714,10 +744,16 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       </div>
                     </div>
                     <div className="grid grid-cols-5 gap-2">
-                      {(tuning.eq_bands ?? [0, 0, 0, 0, 0]).map((db, idx) => (
+                      {(tuning.eq_bands ?? [0, 0, 0, 0, 0]).map((db, idx) => {
+                        const labels3 = ["Low", "Mid", "High"];
+                        const labels5 = ["64Hz", "250Hz", "1kHz", "4kHz", "16kHz"];
+                        const len = (tuning.eq_bands ?? []).length;
+                        const bandLbl =
+                          len === 3 ? labels3[idx] : len === 5 ? labels5[idx] : `B${idx + 1}`;
+                        return (
                         <div key={idx} className="text-center space-y-1">
                           <div className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
-                            B{idx + 1}
+                            {bandLbl}
                           </div>
                           <input
                             type="range"
@@ -741,7 +777,8 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                             {db > 0 ? `+${db}` : db} dB
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 ) : (
@@ -751,13 +788,178 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       : "Onboard HID++ 0x8300 EQ is not exposed by this firmware (Windows Audio, Mic Gain & Sidetone are live)."}
                   </p>
                 )}
-
-                <p className="text-[11px] pt-2 border-t" style={{ color: "var(--text-muted)", borderColor: "var(--border-hairline)" }}>
-                  {lang === "tr"
-                    ? "Not: Yazılım tabanlı Surround / Voice DSP efektleri Windows ses sürücüsü (APO) gerektirir; donanıma yazmayan sahte ayarlar eklenmemiştir."
-                    : "Note: Software Surround / Voice DSP effects require a Windows APO audio driver and are omitted rather than simulated."}
-                </p>
               </div>
+
+              {/* Real-Time Audio DSP (Equalizer APO Bridge: Voice EQ, 5-Band EQ, Surround) */}
+              {eqApo && (
+                <div
+                  className="p-4 rounded-xl border space-y-4"
+                  style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold">
+                        {lang === "tr" ? "Gerçek Zamanlı Ses DSP (Equalizer APO)" : "Real-Time Audio DSP (Equalizer APO)"}
+                      </span>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[11px] font-mono border"
+                        style={{
+                          backgroundColor: eqApo.installed ? "var(--success-soft)" : "var(--warning-soft)",
+                          borderColor: eqApo.installed ? "var(--success)" : "var(--warning)",
+                          color: eqApo.installed ? "var(--success)" : "var(--warning)",
+                        }}
+                      >
+                        {eqApo.installed ? "Active" : "Not Installed"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {!eqApo.installed && (
+                        <button
+                          type="button"
+                          onClick={() => void openExternalUrl("https://sourceforge.net/projects/equalizerapo/")}
+                          className="hero-ctrl px-2.5 text-[11px] font-semibold cursor-pointer"
+                          style={{ color: "var(--accent-hover)" }}
+                        >
+                          Install Equalizer APO
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="pill-toggle"
+                        data-on={eqApo.profile.enabled ? "true" : "false"}
+                        onClick={() =>
+                          void saveEqApo({ ...eqApo.profile, enabled: !eqApo.profile.enabled })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* Microphone Voice EQ (140Hz / 400Hz / 3550Hz) */}
+                  <div className="space-y-3 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">Microphone Voice EQ (140 / 400 / 3550 Hz)</span>
+                      <button
+                        type="button"
+                        className="pill-toggle"
+                        data-on={eqApo.profile.voice_eq_enabled ? "true" : "false"}
+                        onClick={() =>
+                          void saveEqApo({
+                            ...eqApo.profile,
+                            voice_eq_enabled: !eqApo.profile.voice_eq_enabled,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.entries(VOICE_PRESETS).map(([pname, [low, mid, high]]) => (
+                        <button
+                          key={pname}
+                          type="button"
+                          onClick={() =>
+                            void saveEqApo({
+                              ...eqApo.profile,
+                              enabled: true,
+                              voice_eq_enabled: true,
+                              voice_preset: pname,
+                              voice_low_db: low,
+                              voice_mid_db: mid,
+                              voice_high_db: high,
+                            })
+                          }
+                          className="min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer"
+                          style={{
+                            backgroundColor:
+                              eqApo.profile.voice_preset === pname ? "var(--accent)" : "var(--bg-elevated)",
+                            color:
+                              eqApo.profile.voice_preset === pname ? "var(--accent-fg)" : "var(--text-primary)",
+                            borderColor: "var(--border-hairline)",
+                          }}
+                        >
+                          {pname}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { key: "voice_low_db", label: "LOW 140Hz" },
+                          { key: "voice_mid_db", label: "MID 400Hz" },
+                          { key: "voice_high_db", label: "HIGH 3550Hz" },
+                        ] as const
+                      ).map((b) => (
+                        <div key={b.key} className="text-center space-y-1">
+                          <div className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
+                            {b.label}
+                          </div>
+                          <input
+                            type="range"
+                            min={-15}
+                            max={15}
+                            value={eqApo.profile[b.key]}
+                            onChange={(e) =>
+                              setEqApo({
+                                ...eqApo,
+                                profile: { ...eqApo.profile, [b.key]: Number(e.target.value) },
+                              })
+                            }
+                            onMouseUp={() => void saveEqApo(eqApo.profile)}
+                            onTouchEnd={() => void saveEqApo(eqApo.profile)}
+                            className="w-full rgb-slider"
+                          />
+                          <div className="text-[11px] font-mono font-bold">
+                            {eqApo.profile[b.key] > 0 ? `+${eqApo.profile[b.key]}` : eqApo.profile[b.key]} dB
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Playback Surround & Stereo Width */}
+                  <div className="space-y-2 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold">Stereo Width / Surround Mix</span>
+                      <button
+                        type="button"
+                        className="pill-toggle"
+                        data-on={eqApo.profile.surround_enabled ? "true" : "false"}
+                        onClick={() =>
+                          void saveEqApo({
+                            ...eqApo.profile,
+                            enabled: true,
+                            surround_enabled: !eqApo.profile.surround_enabled,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(["off", "front", "wide", "traditional"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() =>
+                            void saveEqApo({
+                              ...eqApo.profile,
+                              enabled: true,
+                              surround_enabled: m !== "off",
+                              super_stereo: m,
+                            })
+                          }
+                          className="min-h-[34px] px-3 rounded-lg text-[11px] font-semibold border capitalize cursor-pointer"
+                          style={{
+                            backgroundColor:
+                              eqApo.profile.super_stereo === m ? "var(--accent)" : "var(--bg-elevated)",
+                            color:
+                              eqApo.profile.super_stereo === m ? "var(--accent-fg)" : "var(--text-primary)",
+                            borderColor: "var(--border-hairline)",
+                          }}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* Real Browser Mic Test Recorder */}
               <div

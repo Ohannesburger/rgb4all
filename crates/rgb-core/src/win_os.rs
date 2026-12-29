@@ -2317,6 +2317,137 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
     }
 }
 
+pub fn detect_equalizer_apo_dir() -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        candidates.push(std::path::PathBuf::from(pf).join("EqualizerAPO").join("config"));
+    }
+    candidates.push(std::path::PathBuf::from(r"C:\Program Files\EqualizerAPO\config"));
+    candidates.into_iter().find(|p| p.is_dir())
+}
+
+pub fn read_equalizer_apo_status(state_dir: &Path) -> crate::EqualizerApoStatus {
+    let prof_path = state_dir.join("eq_apo_profile.json");
+    let profile: crate::EqualizerApoProfile = std::fs::read_to_string(&prof_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let dir = detect_equalizer_apo_dir();
+    crate::EqualizerApoStatus {
+        installed: dir.is_some(),
+        config_path: dir.map(|d| d.join("rgb4all_eq.txt").display().to_string()),
+        profile,
+        last_error: None,
+    }
+}
+
+pub fn apply_equalizer_apo_profile(
+    state_dir: &Path,
+    profile: &crate::EqualizerApoProfile,
+) -> crate::EqualizerApoStatus {
+    let prof_path = state_dir.join("eq_apo_profile.json");
+    if let Ok(raw) = serde_json::to_string_pretty(profile) {
+        let _ = std::fs::write(&prof_path, raw);
+    }
+
+    let Some(apo_dir) = detect_equalizer_apo_dir() else {
+        return crate::EqualizerApoStatus {
+            installed: false,
+            config_path: None,
+            profile: profile.clone(),
+            last_error: None,
+        };
+    };
+
+    let eq_file = apo_dir.join("rgb4all_eq.txt");
+    let mut lines = vec!["# Managed by rgb4all".to_string()];
+    if profile.enabled {
+        if profile.voice_eq_enabled {
+            lines.push("Stage: capture".to_string());
+            lines.push(format!("Preamp: {:.1} dB", profile.voice_preamp_db.clamp(-20.0, 20.0)));
+            lines.push(format!(
+                "Filter: ON PK Fc 140 Hz Gain {:.1} dB Q 1.0",
+                profile.voice_low_db.clamp(-15.0, 15.0)
+            ));
+            lines.push(format!(
+                "Filter: ON PK Fc 400 Hz Gain {:.1} dB Q 1.0",
+                profile.voice_mid_db.clamp(-15.0, 15.0)
+            ));
+            lines.push(format!(
+                "Filter: ON PK Fc 3550 Hz Gain {:.1} dB Q 1.0",
+                profile.voice_high_db.clamp(-15.0, 15.0)
+            ));
+        }
+        if profile.headphone_eq_enabled || profile.surround_enabled {
+            lines.push("Stage: post-mix".to_string());
+            if profile.headphone_eq_enabled {
+                lines.push(format!(
+                    "Filter: ON LSC Fc 100 Hz Gain {:.1} dB",
+                    profile.bass_db.clamp(-12.0, 12.0)
+                ));
+                lines.push(format!(
+                    "Filter: ON HSC Fc 8000 Hz Gain {:.1} dB",
+                    profile.treble_db.clamp(-12.0, 12.0)
+                ));
+                lines.push(format!(
+                    "GraphicEQ: 64 {:.1}; 250 {:.1}; 1000 {:.1}; 4000 {:.1}; 16000 {:.1}",
+                    profile.bands_5[0].clamp(-12.0, 12.0),
+                    profile.bands_5[1].clamp(-12.0, 12.0),
+                    profile.bands_5[2].clamp(-12.0, 12.0),
+                    profile.bands_5[3].clamp(-12.0, 12.0),
+                    profile.bands_5[4].clamp(-12.0, 12.0),
+                ));
+            }
+            if profile.surround_enabled {
+                let cross = match profile.super_stereo.as_str() {
+                    "wide" => -0.18,
+                    "front" => 0.12,
+                    "traditional" => 0.06,
+                    _ => match profile.surround_mode.as_str() {
+                        "entertainment" => -0.10,
+                        "sports" => -0.05,
+                        _ => -0.14,
+                    },
+                };
+                if cross >= 0.0 {
+                    lines.push(format!("Copy: L=L+{cross:.2}*R R=R+{cross:.2}*L"));
+                } else {
+                    let neg = -cross;
+                    lines.push(format!("Copy: L=L-{neg:.2}*R R=R-{neg:.2}*L"));
+                }
+            }
+        }
+    } else {
+        lines.push("# Bypassed".to_string());
+    }
+
+    let mut last_error = None;
+    if let Err(e) = std::fs::write(&eq_file, lines.join("\r\n") + "\r\n") {
+        last_error = Some(e.to_string());
+    } else {
+        let main_cfg = apo_dir.join("config.txt");
+        let existing = std::fs::read_to_string(&main_cfg).unwrap_or_default();
+        if !existing.lines().any(|l| l.trim() == "Include: rgb4all_eq.txt") {
+            let sep = if existing.is_empty() || existing.ends_with('\n') {
+                ""
+            } else {
+                "\r\n"
+            };
+            let _ = std::fs::write(
+                &main_cfg,
+                format!("{existing}{sep}Include: rgb4all_eq.txt\r\n"),
+            );
+        }
+    }
+
+    crate::EqualizerApoStatus {
+        installed: true,
+        config_path: Some(eq_file.display().to_string()),
+        profile: profile.clone(),
+        last_error,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

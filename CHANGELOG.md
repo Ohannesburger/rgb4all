@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.8.5-beta.3] - 2026-12-30
+
+### WebView2 Hardening, Equalizer APO Real-Time DSP, G915 Multi-Device Color Sync & Full-Height Preview
+- **WebView2 Media-Key & Browser Hardening (`rgb-ui-tauri`, `rgb-ui`, `App.tsx`):** Added `--disable-features=HardwareMediaKeyHandling` so keyboard Play/Pause/Next/Prev media keys keep working while `rgb4all` is focused; set `WEBVIEW2_USER_DATA_FOLDER` to `%LOCALAPPDATA%\rgb4all\WebView2`; disabled accidental browser context menus, `F5`/`Ctrl+R`/`Ctrl+P`/`Ctrl+F`/`Ctrl+Wheel` zoom; and added automatic fallback to Classic UI if WebView2 Runtime is absent.
+- **G915 ↔ PC Case Multi-Device Color Sync (`engine.rs`, `driver-logitech`):** Disabled per-device hardware animation offload when multiple RGB devices are active so all brands follow the same software animation clock in lockstep, and forced `host_initialized = false` + immediate static write when leaving offload mode so static Quick Profiles never leave G915 out of sync.
+- **Equalizer APO Real-Time DSP Bridge (`types.rs`, `win_os.rs`, `server.rs`, `DeviceDetailPage.tsx`):** Added `/api/audio/eq-apo` writing `rgb4all_eq.txt` (and auto-including in `config.txt`) for live Microphone Voice EQ (`140 / 400 / 3550 Hz` + 8 Voice Presets) and Stereo Width / Surround Mix alongside Windows Core Audio and Logitech HID++ `0x8310` Sidetone + `0x8300` Hardware EQ (`Low / Mid / High` + `Cinematic`/`MOBA` presets).
+- **Full-Height Live Hardware Preview & Hover Glow (`RgbPage.tsx`, `RigPreviewStage.tsx`):** Stretched the preview card to align with Quick Profiles (`items-stretch`), enlarged the Tower Case and internal component hit targets (AIO, RAM, GPU, Fans), and added HeroUI colored hover glow + live `Inspect: <Part>` label in both **Detailed Isometric** and **Minimal Flat** modes.
+
 ## [v0.8.5-beta.2] - 2026-12-29
 
 ### Hidden PowerWatcher, Real Windows Core Audio + HID++ 0x8300 EQ & Isometric Case Geometry Fix

@@ -491,6 +491,29 @@ async fn restart_ui(state: State<'_, TauriState>, mode: String) -> Result<(), St
 }
 
 pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
+    // Prevent Chromium/WebView2 from hijacking keyboard media keys (Play/Pause/Next/Prev)
+    let cur_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    if !cur_args.contains("HardwareMediaKeyHandling") {
+        let next = if cur_args.trim().is_empty() {
+            "--disable-features=HardwareMediaKeyHandling".to_string()
+        } else {
+            format!("{cur_args} --disable-features=HardwareMediaKeyHandling")
+        };
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", next);
+    }
+    #[cfg(windows)]
+    {
+        if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+            if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+                let wv_dir = std::path::PathBuf::from(local_app_data)
+                    .join("rgb4all")
+                    .join("WebView2");
+                let _ = std::fs::create_dir_all(&wv_dir);
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", wv_dir);
+            }
+        }
+    }
+
     let state = TauriState {
         client: reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))

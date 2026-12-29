@@ -225,6 +225,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/devices/:id/mouse-tuning", get(get_mouse_tuning).post(post_mouse_tuning))
         .route("/api/devices/:id/button-actions", get(get_button_actions).post(post_button_action))
         .route("/api/audio/system", get(get_system_audio).post(post_system_audio))
+        .route("/api/audio/eq-apo", get(get_eq_apo).post(post_eq_apo))
         .route("/api/automation", post(post_automation))
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles/export", get(get_export_profiles))
@@ -492,6 +493,35 @@ async fn post_system_audio(
     .await
     .unwrap_or_default();
     Json(state)
+}
+
+async fn get_eq_apo(State(st): State<AppState>) -> Json<rgb_core::EqualizerApoStatus> {
+    let dir = st
+        .config_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .to_path_buf();
+    let res = tokio::task::spawn_blocking(move || rgb_core::win_os::read_equalizer_apo_status(&dir))
+        .await
+        .unwrap_or_default();
+    Json(res)
+}
+
+async fn post_eq_apo(
+    State(st): State<AppState>,
+    Json(profile): Json<rgb_core::EqualizerApoProfile>,
+) -> Json<rgb_core::EqualizerApoStatus> {
+    let dir = st
+        .config_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .to_path_buf();
+    let res = tokio::task::spawn_blocking(move || {
+        rgb_core::win_os::apply_equalizer_apo_profile(&dir, &profile)
+    })
+    .await
+    .unwrap_or_default();
+    Json(res)
 }
 
 #[derive(Deserialize, Default)]

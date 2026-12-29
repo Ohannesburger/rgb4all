@@ -317,6 +317,30 @@ export interface SystemAudioPatch {
   mic_muted?: boolean;
 }
 
+export interface EqualizerApoProfile {
+  enabled: boolean;
+  voice_eq_enabled: boolean;
+  voice_preamp_db: number;
+  voice_low_db: number;
+  voice_mid_db: number;
+  voice_high_db: number;
+  voice_preset: string;
+  headphone_eq_enabled: boolean;
+  bass_db: number;
+  treble_db: number;
+  bands_5: [number, number, number, number, number];
+  surround_enabled: boolean;
+  surround_mode: string;
+  super_stereo: string;
+}
+
+export interface EqualizerApoStatus {
+  installed: boolean;
+  config_path?: string | null;
+  profile: EqualizerApoProfile;
+  last_error?: string | null;
+}
+
 export type ButtonAction =
   | { type: "default" }
   | { type: "hardware_remap"; target_cid: number }
@@ -632,7 +656,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5-beta.2",
+    version: "0.8.5-beta.3",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -839,6 +863,12 @@ export const getSystemAudio = () => daemonRequest<SystemAudioState>("GET", "/api
 
 export const patchSystemAudio = (patch: SystemAudioPatch) =>
   daemonRequest<SystemAudioState>("POST", "/api/audio/system", patch);
+
+export const getEqApoStatus = () =>
+  daemonRequest<EqualizerApoStatus>("GET", "/api/audio/eq-apo");
+
+export const applyEqApoProfile = (profile: EqualizerApoProfile) =>
+  daemonRequest<EqualizerApoStatus>("POST", "/api/audio/eq-apo", profile);
 
 export const runFanTest = (controlId: string, pct = 70, durationSec = 20) =>
   daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {

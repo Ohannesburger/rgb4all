@@ -201,10 +201,14 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
                         .collect())
                 })),
             };
-            if let Err(err) = rgb_ui_tauri::run_tauri_ui(cfg) {
-                return Err(eframe::Error::AppCreation(Box::new(std::io::Error::other(err))));
+            match rgb_ui_tauri::run_tauri_ui(cfg) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    tracing::warn!(
+                        "Modern UI (WebView2) unavailable ({err}); falling back to Classic UI"
+                    );
+                }
             }
-            return Ok(());
         }
     }
 
