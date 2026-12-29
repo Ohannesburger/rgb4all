@@ -280,6 +280,7 @@ pub fn run_tray_loop(
     let engine_for_click = Arc::clone(&engine);
     let tray_rx = TrayIconEvent::receiver();
     std::thread::spawn(move || {
+        let mut last_click: Option<std::time::Instant> = None;
         while let Ok(evt) = tray_rx.recv() {
             match evt {
                 TrayIconEvent::Click {
@@ -291,6 +292,11 @@ pub fn run_tray_loop(
                     button: MouseButton::Left,
                     ..
                 } => {
+                    let now = std::time::Instant::now();
+                    if last_click.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(350)) {
+                        continue;
+                    }
+                    last_click = Some(now);
                     open_preferred_ui(&engine_for_click, &url_for_click);
                 }
                 _ => {}

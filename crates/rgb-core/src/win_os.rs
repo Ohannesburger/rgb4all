@@ -189,8 +189,8 @@ pub fn focus_existing_rgb4all_window() -> bool {
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetWindowTextW,
-            GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
-            SW_SHOW,
+            GetWindowThreadProcessId, IsIconic, PostMessageW, SetForegroundWindow, ShowWindow,
+            SC_RESTORE, SW_RESTORE, SW_SHOW, WM_SYSCOMMAND,
         };
 
         unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: isize) -> i32 {
@@ -227,6 +227,7 @@ pub fn focus_existing_rgb4all_window() -> bool {
                 if file == "rgb4all.exe" || file == "rgb4all-ui.exe" {
                     AllowSetForegroundWindow(pid);
                     if IsIconic(hwnd) != 0 {
+                        PostMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE as usize, 0);
                         ShowWindow(hwnd, SW_RESTORE);
                     } else {
                         ShowWindow(hwnd, SW_SHOW);

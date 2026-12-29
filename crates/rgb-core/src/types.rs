@@ -578,12 +578,32 @@ pub struct DiskTelemetry {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct NpuTelemetry {
+    pub name: Option<String>,
+    pub load_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkTelemetry {
+    pub name: Option<String>,
+    pub download_kbps: Option<f32>,
+    pub upload_kbps: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PcTelemetrySnapshot {
     pub cpu: CpuTelemetry,
     pub ram: RamTelemetry,
     pub gpu: GpuTelemetry,
     #[serde(default)]
     pub disk: DiskTelemetry,
+    #[serde(default)]
+    pub npu: NpuTelemetry,
+    #[serde(default)]
+    pub network: NetworkTelemetry,
     pub liquid_temp_c: Option<f32>,
     pub pc_power_w: Option<f32>,
     pub uptime_sec: Option<u64>,

@@ -18,6 +18,7 @@ import {
 } from "./lib/api";
 import { Lang } from "./lib/i18n";
 import { NavTab, SidebarNav, ThemeMode, TopBar } from "./components/TopBar";
+import { PreviewStyle } from "./components/RigPreviewStage";
 import { RgbPage } from "./pages/RgbPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { DeviceDetailPage } from "./pages/DeviceDetailPage";
@@ -44,6 +45,9 @@ export const App: React.FC = () => {
   );
   const [accent, setAccent] = useState<AccentPalette>(
     () => (localStorage.getItem("rgb4all_accent") as AccentPalette) || "miami-blue",
+  );
+  const [previewStyle, setPreviewStyle] = useState<PreviewStyle>(
+    () => (localStorage.getItem("rgb4all_preview_style") as PreviewStyle) || "isometric",
   );
 
   const [bootstrap, setBootstrap] = useState<BootstrapInfo | null>(null);
@@ -84,6 +88,10 @@ export const App: React.FC = () => {
   useEffect(() => {
     localStorage.setItem("rgb4all_sidebar_collapsed", String(sidebarCollapsed));
   }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    localStorage.setItem("rgb4all_preview_style", previewStyle);
+  }, [previewStyle]);
 
   // Auto-collapse sidebar below 860px
   useEffect(() => {
@@ -177,7 +185,7 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.4";
+  const version = status?.version || bootstrap?.version || "0.8.5-beta.1";
 
   return (
     <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>
@@ -248,6 +256,7 @@ export const App: React.FC = () => {
               masterPower={status?.master_power ?? true}
               history={status?.history ?? []}
               deviceGroups={deviceGroups}
+              previewStyle={previewStyle}
               onSaveGroups={handleSaveGroups}
               onTogglePower={() => void togglePower()}
               onBlackout={() => void blackout()}
@@ -308,6 +317,8 @@ export const App: React.FC = () => {
               onSetTheme={setTheme}
               accent={accent}
               onSetAccent={setAccent}
+              previewStyle={previewStyle}
+              onSetPreviewStyle={setPreviewStyle}
               bootstrap={bootstrap}
               status={status}
               onReloadBootstrap={() => void loadBootstrap()}

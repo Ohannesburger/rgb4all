@@ -94,10 +94,10 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 
 ---
 
-## Supported Brands & Reference Test System (`v0.8.2`)
+## Supported Brands & Reference Test System (`v0.8.4`)
 
 > [!IMPORTANT]
-> **`v0.8.2` Hardware Scope (Intel + AMD Active Together):** `rgb4all v0.8.2` supports **8 major RGB brands** — **Logitech, NZXT, Colorful (NVIDIA NVAPI + Motherboard ARGB), Corsair, AMD, MSI, Razer, and SteelSeries** (including **Headsets** in Live Hardware Preview). **Both Intel I801 (`SmbusI801.bin`) and AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM drivers share the unified `crates/rgb-smbus` crate** via signed `PawnIO` (not Intel-only or AMD-only!). Run `rgb4all.exe` **as Administrator** so `PawnIO.sys` can open Corsair DDR5 / AMD SMBus DRAM.
+> **`v0.8.4` Hardware Scope (Intel + AMD Active Together):** `rgb4all v0.8.4` supports **8 major RGB brands** — **Logitech, NZXT, Colorful (NVIDIA NVAPI + Motherboard ARGB), Corsair, AMD, MSI, Razer, and SteelSeries** (including **Headsets** in Live Hardware Preview). **Both Intel I801 (`SmbusI801.bin`) and AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM drivers share the unified `crates/rgb-smbus` crate** via signed `PawnIO` (not Intel-only or AMD-only!). Run `rgb4all.exe` **as Administrator** so `PawnIO.sys` can open Corsair DDR5 / AMD SMBus DRAM.
 
 ### Tested Reference Workstation
 - **CPU:** Intel Core i9-14900KF
@@ -108,19 +108,22 @@ Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simul
 - **Keyboard & Mouse:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
 - **OS:** Windows 11 Pro x64
 
-### `v0.8.2` Supported RGB Controllers
+### `v0.8.4` Universal Multi-Vendor Drivers
 
-| Brand | Model | Bus / Wire Protocol | Identifier | Capabilities |
+> [!NOTE]
+> **Universal Driver Coverage:** `rgb4all` drivers are written at the **protocol/bus level**, not hardcoded to individual SKU names — any compatible model within each brand family is generally supported out of the box. To confirm or add support for a specific model, please generate a zero-PII **`User Hardware Report.json`** from **Settings → User Hardware Report** and share it in a GitHub Issue.
+
+| Brand | Supported Family | Bus / Wire Protocol | Identifier | Capabilities |
 | :--- | :--- | :--- | :--- | :--- |
-| **Logitech** | **G915 TKL, G903 & HID++ 2.0** *(Lightspeed & Wired)* | USB HID++ 2.0 (`UP=0xFF00 U=0x0002`, 20B) | `046D:*` (`C545`, `C343`, `C539`, `C086`, auto-probe) | Dynamic `0x8100`/`0x8040`/`0x8071` control, **hardware offload** (`0x02` Breathing / `0x03` Rainbow = 0% RF/CPU), passive `0x1D4B` wake restore |
-| **NZXT** | **Kraken Elite / Plus / Z / X3 & Smart Device V2** | USB HID (`2024+` 512B Direct `0x26 0x14` + `Hue2` 64B) | `1E71:*` (`3012`, etc.) | Direct GRB/RGB control across pump ring & fan channels |
-| **Colorful** | **BATTLE-AX Z790M-PLUS D5 & 2F4C Motherboards** | USB HID (`UP=0xFF01`, `0x88` Windowed + `0xFF` Commit) | `2F4C:1000..1003` | 140-LED direct ARGB streaming with 150 ms MCU watchdog keepalive |
-| **Colorful** | **iGame GeForce RTX 4080 & iGame GPUs** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11-byte CRC V1 protocol, strictly gated by Colorful PCI Subsys Vendor `0x7377` |
-| **Corsair (Intel)** | **Vengeance RGB DDR4 / DDR5** | **Intel I801 SMBus** via signed `PawnIO` (`SmbusI801.bin`) | SMBus `0x18..0x1F` / `0x58..0x5F` | Regs `0x43`/`0x44` verification, CRC-8 32B block write (`0x31`) + `0x90/0xA0` word fallback |
-| **AMD (AM4 / AM5)** | **AM4 / AM5 SMBus DDR4 / DDR5 DRAM** *(Active Alongside Intel)* | **AMD PIIX4 SMBus** via signed `PawnIO` (`SmbusPIIX4.bin`) | SMBus `0x58..0x5F` (DDR4) / `0x18..0x1F` (DDR5) | Dynamic module search, CRC-8 32B block write + `0x90/0xA0` fallback (`safe_mode = true` default) |
+| **Logitech** | **HID++ 2.0 Keyboards, Mice & Headsets** *(Lightspeed, Bolt & Wired)* | USB HID++ 2.0 (`UP=0xFF00 U=0x0002`, 20B) | `046D:*` (auto-probe) | Dynamic `0x8100`/`0x8040`/`0x8071` RGB, **hardware offload** (`0x02`/`0x03` = 0% RF/CPU), DPI/Hz/buttons/sidetone, passive `0x1D4B` wake restore |
+| **NZXT** | **AIO Coolers, Fan Controllers & RGB Hubs** | USB HID (`2024+` 512B Direct `0x26 0x14` + `Hue2` 64B) | `1E71:*` (auto-probe) | Direct GRB/RGB control across pump ring & fan channels + fan/pump PWM |
+| **Colorful** | **ARGB Motherboards** | USB HID (`UP=0xFF01`, `0x88` Windowed + `0xFF` Commit) | `2F4C:*` | 140-LED direct ARGB streaming with 150 ms MCU watchdog keepalive |
+| **Colorful** | **NVIDIA GeForce GPUs** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11-byte CRC V1 protocol, strictly gated by Colorful PCI Subsys Vendor `0x7377` |
+| **Corsair (Intel)** | **SMBus RGB DDR4 / DDR5 DRAM** | **Intel I801 SMBus** via signed `PawnIO` (`SmbusI801.bin`) | SMBus `0x18..0x1F` / `0x58..0x5F` | Regs `0x43`/`0x44` verification, CRC-8 32B block write (`0x31`) + `0x90/0xA0` word fallback |
+| **AMD (AM4 / AM5)** | **SMBus DDR4 / DDR5 DRAM** *(Active Alongside Intel)* | **AMD PIIX4 SMBus** via signed `PawnIO` (`SmbusPIIX4.bin`) | SMBus `0x58..0x5F` (DDR4) / `0x18..0x1F` (DDR5) | Dynamic module search, CRC-8 32B block write + `0x90/0xA0` fallback (`safe_mode = true` default) |
 | **MSI** | **Mystic Light Motherboards** | USB HID (`Report ID 0x52`, 64B / 185B) | `1462:*` | Multi-zone steady/off control without flash writes (`save_data = 0x00`) |
 | **Razer** | **Chroma Peripherals** | USB HID (90B / 91B Win Feature Report + XOR CRC) | `1532:*` | Extended Matrix (`0x0F/0x02`) & Standard LED (`0x03/0x03`) without flash writes |
-| **SteelSeries** | **Apex / Rival / Aerox / Arctis** | USB HID (64B Output / Feature Report) | `1038:*` | Static/off color control for keyboards, mice, and headsets |
+| **SteelSeries** | **RGB Keyboards, Mice & Headsets** | USB HID (64B Output / Feature Report) | `1038:*` | Static/off color control across keyboards, mice, and headsets |
 
 ---
 

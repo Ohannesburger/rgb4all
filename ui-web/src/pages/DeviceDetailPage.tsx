@@ -1,5 +1,17 @@
-import React, { useEffect, useState } from "react";
-import { ArrowLeft, Cpu, Gauge, Lightbulb, MousePointerClick, RefreshCw, Volume2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  Cpu,
+  Gauge,
+  Headphones,
+  Lightbulb,
+  Mic,
+  MousePointerClick,
+  Play,
+  RefreshCw,
+  Square,
+  Volume2,
+} from "lucide-react";
 import {
   ButtonAction,
   DeviceSnapshot,
@@ -20,6 +32,63 @@ interface DeviceDetailPageProps {
 }
 
 type SubTab = "lighting" | "buttons" | "pointer" | "audio" | "device";
+type AudioSection = "acoustics" | "surround" | "mic";
+
+interface HeadsetAudioProfile {
+  systemVolume: number;
+  micLevel: number;
+  bassDb: number;
+  trebleDb: number;
+  advancedEq: boolean;
+  eqBands: [number, number, number, number, number];
+  acousticsPreset: string;
+  surroundEnabled: boolean;
+  surroundMode: "entertainment" | "gaming" | "sports";
+  superStereo: "off" | "front" | "wide" | "traditional";
+  voiceEnhancement: boolean;
+  masterOutput: number;
+  voiceEq: [number, number, number];
+  micPreset: string;
+  customMicPresets: string[];
+}
+
+const DEFAULT_AUDIO_PROFILE: HeadsetAudioProfile = {
+  systemVolume: 100,
+  micLevel: 75,
+  bassDb: 0,
+  trebleDb: 0,
+  advancedEq: false,
+  eqBands: [0, 0, 0, 0, 0],
+  acousticsPreset: "Flat",
+  surroundEnabled: false,
+  surroundMode: "gaming",
+  superStereo: "off",
+  voiceEnhancement: true,
+  masterOutput: 100,
+  voiceEq: [2, -1, 3],
+  micPreset: "Low Voice - Loud",
+  customMicPresets: [],
+};
+
+const VOICE_PRESET_EQ: Record<string, [number, number, number]> = {
+  "AM Radio": [-6, 8, -4],
+  "Broadcaster 1": [4, 1, 5],
+  "Broadcaster 2": [6, 0, 4],
+  "FM Station": [3, 2, 4],
+  "High Voice - Loud": [4, 0, 2],
+  "High Voice - Soft": [3, -1, 1],
+  "Low Voice - Loud": [2, -2, 5],
+  "Low Voice - Soft": [1, -1, 4],
+};
+
+const ACOUSTIC_PRESETS: Record<string, { bass: number; treble: number }> = {
+  Flat: { bass: 0, treble: 0 },
+  "Bass Boost": { bass: 6, treble: 1 },
+  Cinematic: { bass: 4, treble: 3 },
+  Communications: { bass: -2, treble: 4 },
+  FPS: { bass: -1, treble: 5 },
+  MOBA: { bass: 2, treble: 3 },
+};
 
 export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   lang,
@@ -35,6 +104,70 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   const [selectedCid, setSelectedCid] = useState<number | null>(null);
   const [brightness, setBrightness] = useState<number>(device.state.brightness);
   const [colorHex, setColorHex] = useState<string>(rgbToHex(device.current_color));
+  const [audioSection, setAudioSection] = useState<AudioSection>("mic");
+  const [audioProfile, setAudioProfile] = useState<HeadsetAudioProfile>(() => {
+    try {
+      const raw = localStorage.getItem(`rgb4all_headset_audio_${device.info.id}`);
+      return raw ? { ...DEFAULT_AUDIO_PROFILE, ...JSON.parse(raw) } : DEFAULT_AUDIO_PROFILE;
+    } catch {
+      return DEFAULT_AUDIO_PROFILE;
+    }
+  });
+  const [newMicPresetName, setNewMicPresetName] = useState("");
+  const [recording, setRecording] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
+  const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
+  const [micTestErr, setMicTestErr] = useState<string | null>(null);
+  const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const audioPlayRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        `rgb4all_headset_audio_${device.info.id}`,
+        JSON.stringify(audioProfile),
+      );
+    } catch {
+      // ignore storage quota
+    }
+  }, [audioProfile, device.info.id]);
+
+  useEffect(() => {
+    if (!recording) return;
+    const id = setInterval(() => setRecordSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [recording]);
+
+  async function toggleMicRecord() {
+    setMicTestErr(null);
+    if (recording && mediaRecRef.current) {
+      mediaRecRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((tr) => tr.stop());
+        const blob = new Blob(chunks, { type: "audio/webm" });
+        setRecordedUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return URL.createObjectURL(blob);
+        });
+      };
+      mediaRecRef.current = rec;
+      setRecordSec(0);
+      setRecording(true);
+      rec.start();
+    } catch (e) {
+      setMicTestErr(String(e));
+    }
+  }
 
   async function loadTuning() {
     try {
@@ -112,7 +245,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
       id: "audio",
       label: t.tabAudio,
       icon: <Volume2 size={15} strokeWidth={1.75} />,
-      show: Boolean(tuning?.sidetone_supported),
+      show: device.info.kind === "Headset" || Boolean(tuning?.sidetone_supported),
     },
     { id: "device", label: t.tabDevice, icon: <Cpu size={15} strokeWidth={1.75} />, show: true },
   ];
@@ -460,29 +593,401 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
             </div>
           )}
 
-          {subTab === "audio" && tuning && (
+          {subTab === "audio" && (
             <div className="space-y-4">
-              <h3 className="text-sm font-bold">{t.tabAudio}</h3>
-              <div>
-                <div className="flex justify-between text-xs mb-2">
-                  <span style={{ color: "var(--text-secondary)" }}>{t.sidetone}</span>
-                  <span className="font-mono">{tuning.sidetone_level ?? 0}%</span>
-                </div>
-                <div className="min-h-[44px] flex items-center">
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={tuning.sidetone_level ?? 0}
-                    onChange={(e) =>
-                      setTuning({ ...tuning, sidetone_level: Number(e.target.value) })
-                    }
-                    onMouseUp={() => void patchTuning({ sidetone_level: tuning.sidetone_level ?? 0 })}
-                    onTouchEnd={() => void patchTuning({ sidetone_level: tuning.sidetone_level ?? 0 })}
-                    className="w-full rgb-slider"
-                  />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold">{t.tabAudio}</h3>
+                <div
+                  className="inline-flex rounded-xl p-1 border"
+                  style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+                >
+                  {(
+                    [
+                      { id: "acoustics", label: lang === "tr" ? "Akustik" : "Acoustics", icon: <Headphones size={13} /> },
+                      { id: "surround", label: "Surround", icon: <Volume2 size={13} /> },
+                      { id: "mic", label: lang === "tr" ? "Mikrofon (Voice EQ)" : "Microphone (Voice EQ)", icon: <Mic size={13} /> },
+                    ] as const
+                  ).map((sec) => (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => setAudioSection(sec.id)}
+                      className="min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      style={{
+                        backgroundColor: audioSection === sec.id ? "var(--accent)" : "transparent",
+                        color: audioSection === sec.id ? "var(--accent-fg)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {sec.icon}
+                      <span>{sec.label}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
+
+              {audioSection === "acoustics" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span style={{ color: "var(--text-secondary)" }}>System Volume</span>
+                        <span className="font-mono">{audioProfile.systemVolume}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={audioProfile.systemVolume}
+                        onChange={(e) => setAudioProfile((p) => ({ ...p, systemVolume: Number(e.target.value) }))}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span style={{ color: "var(--text-secondary)" }}>Mic Level</span>
+                        <span className="font-mono">{audioProfile.micLevel}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={audioProfile.micLevel}
+                        onChange={(e) => setAudioProfile((p) => ({ ...p, micLevel: Number(e.target.value) }))}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                  </div>
+
+                  {tuning?.sidetone_supported && (
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span style={{ color: "var(--text-secondary)" }}>{t.sidetone}</span>
+                        <span className="font-mono">{tuning.sidetone_level ?? 0}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={tuning.sidetone_level ?? 0}
+                        onChange={(e) => setTuning({ ...tuning, sidetone_level: Number(e.target.value) })}
+                        onMouseUp={() => void patchTuning({ sidetone_level: tuning.sidetone_level ?? 0 })}
+                        onTouchEnd={() => void patchTuning({ sidetone_level: tuning.sidetone_level ?? 0 })}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span style={{ color: "var(--text-secondary)" }}>Bass</span>
+                        <span className="font-mono">{audioProfile.bassDb > 0 ? `+${audioProfile.bassDb}` : audioProfile.bassDb} dB</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-12}
+                        max={12}
+                        value={audioProfile.bassDb}
+                        onChange={(e) => setAudioProfile((p) => ({ ...p, bassDb: Number(e.target.value) }))}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span style={{ color: "var(--text-secondary)" }}>Treble</span>
+                        <span className="font-mono">{audioProfile.trebleDb > 0 ? `+${audioProfile.trebleDb}` : audioProfile.trebleDb} dB</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-12}
+                        max={12}
+                        value={audioProfile.trebleDb}
+                        onChange={(e) => setAudioProfile((p) => ({ ...p, trebleDb: Number(e.target.value) }))}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                    <span className="text-xs font-medium">Enable Advanced EQ (5-Band)</span>
+                    <button
+                      type="button"
+                      className="pill-toggle"
+                      data-on={audioProfile.advancedEq ? "true" : "false"}
+                      onClick={() => setAudioProfile((p) => ({ ...p, advancedEq: !p.advancedEq }))}
+                    />
+                  </div>
+
+                  {audioProfile.advancedEq && (
+                    <div className="grid grid-cols-5 gap-2 p-3 rounded-xl border" style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}>
+                      {["64 Hz", "250 Hz", "1 kHz", "4 kHz", "16 kHz"].map((band, idx) => (
+                        <div key={band} className="text-center space-y-1">
+                          <div className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>{band}</div>
+                          <input
+                            type="range"
+                            min={-12}
+                            max={12}
+                            value={audioProfile.eqBands[idx]}
+                            onChange={(e) => {
+                              const next = [...audioProfile.eqBands] as [number, number, number, number, number];
+                              next[idx] = Number(e.target.value);
+                              setAudioProfile((p) => ({ ...p, eqBands: next }));
+                            }}
+                            className="w-full rgb-slider"
+                          />
+                          <div className="text-[11px] font-mono">{audioProfile.eqBands[idx]} dB</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(ACOUSTIC_PRESETS).map(([name, vals]) => (
+                      <button
+                        key={name}
+                        type="button"
+                        onClick={() =>
+                          setAudioProfile((p) => ({
+                            ...p,
+                            acousticsPreset: name,
+                            bassDb: vals.bass,
+                            trebleDb: vals.treble,
+                          }))
+                        }
+                        className="min-h-[38px] px-3 rounded-xl text-xs font-semibold border cursor-pointer"
+                        style={{
+                          backgroundColor: audioProfile.acousticsPreset === name ? "var(--accent)" : "var(--bg-elevated)",
+                          color: audioProfile.acousticsPreset === name ? "var(--accent-fg)" : "var(--text-primary)",
+                          borderColor: "var(--border-hairline)",
+                        }}
+                      >
+                        {name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {audioSection === "surround" && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold">Enable Surround Sound</span>
+                    <button
+                      type="button"
+                      className="pill-toggle"
+                      data-on={audioProfile.surroundEnabled ? "true" : "false"}
+                      onClick={() => setAudioProfile((p) => ({ ...p, surroundEnabled: !p.surroundEnabled }))}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <div className="text-xs" style={{ color: "var(--text-secondary)" }}>Multi-channel Surround Mode</div>
+                    <div className="flex flex-wrap gap-2">
+                      {(["entertainment", "gaming", "sports"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          disabled={!audioProfile.surroundEnabled}
+                          onClick={() => setAudioProfile((p) => ({ ...p, surroundMode: m }))}
+                          className="min-h-[40px] px-3.5 rounded-xl text-xs font-semibold border capitalize cursor-pointer disabled:opacity-40"
+                          style={{
+                            backgroundColor: audioProfile.surroundMode === m ? "var(--accent)" : "var(--bg-elevated)",
+                            color: audioProfile.surroundMode === m ? "var(--accent-fg)" : "var(--text-primary)",
+                            borderColor: "var(--border-hairline)",
+                          }}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <div className="text-xs" style={{ color: "var(--text-secondary)" }}>Super Stereo Mode</div>
+                    <div className="flex flex-wrap gap-2">
+                      {(["off", "front", "wide", "traditional"] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          disabled={!audioProfile.surroundEnabled}
+                          onClick={() => setAudioProfile((p) => ({ ...p, superStereo: m }))}
+                          className="min-h-[40px] px-3.5 rounded-xl text-xs font-semibold border capitalize cursor-pointer disabled:opacity-40"
+                          style={{
+                            backgroundColor: audioProfile.superStereo === m ? "var(--accent)" : "var(--bg-elevated)",
+                            color: audioProfile.superStereo === m ? "var(--accent-fg)" : "var(--text-primary)",
+                            borderColor: "var(--border-hairline)",
+                          }}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {audioSection === "mic" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span style={{ color: "var(--text-secondary)" }}>Mic Level (Input Gain)</span>
+                        <span className="font-mono">{audioProfile.micLevel}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={audioProfile.micLevel}
+                        onChange={(e) => setAudioProfile((p) => ({ ...p, micLevel: Number(e.target.value) }))}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-xs mb-1">
+                        <span style={{ color: "var(--text-secondary)" }}>Master Output Level</span>
+                        <span className="font-mono">{audioProfile.masterOutput}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={audioProfile.masterOutput}
+                        onChange={(e) => setAudioProfile((p) => ({ ...p, masterOutput: Number(e.target.value) }))}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                    <span className="text-xs font-semibold">Enable Pro Voice Enhancement</span>
+                    <button
+                      type="button"
+                      className="pill-toggle"
+                      data-on={audioProfile.voiceEnhancement ? "true" : "false"}
+                      onClick={() => setAudioProfile((p) => ({ ...p, voiceEnhancement: !p.voiceEnhancement }))}
+                    />
+                  </div>
+
+                  {/* 3-Band Voice EQ */}
+                  <div className="grid grid-cols-3 gap-3 p-3 rounded-xl border" style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}>
+                    {(
+                      [
+                        { label: "LOW (140 Hz)", idx: 0 },
+                        { label: "MID (400 Hz)", idx: 1 },
+                        { label: "HIGH (3550 Hz)", idx: 2 },
+                      ] as const
+                    ).map((b) => (
+                      <div key={b.label} className="space-y-1 text-center">
+                        <div className="text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>{b.label}</div>
+                        <input
+                          type="range"
+                          min={-15}
+                          max={15}
+                          disabled={!audioProfile.voiceEnhancement}
+                          value={audioProfile.voiceEq[b.idx]}
+                          onChange={(e) => {
+                            const next = [...audioProfile.voiceEq] as [number, number, number];
+                            next[b.idx] = Number(e.target.value);
+                            setAudioProfile((p) => ({ ...p, voiceEq: next }));
+                          }}
+                          className="w-full rgb-slider"
+                        />
+                        <div className="text-xs font-mono font-bold">
+                          {audioProfile.voiceEq[b.idx] > 0 ? `+${audioProfile.voiceEq[b.idx]}` : audioProfile.voiceEq[b.idx]} dB
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Voice Presets + Create Custom */}
+                  <div className="space-y-2">
+                    <div className="text-xs" style={{ color: "var(--text-secondary)" }}>Voice Presets</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[...Object.keys(VOICE_PRESET_EQ), ...audioProfile.customMicPresets].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() =>
+                            setAudioProfile((p) => ({
+                              ...p,
+                              micPreset: preset,
+                              voiceEq: VOICE_PRESET_EQ[preset] ?? p.voiceEq,
+                            }))
+                          }
+                          className="min-h-[36px] px-3 rounded-xl text-xs font-semibold border cursor-pointer"
+                          style={{
+                            backgroundColor: audioProfile.micPreset === preset ? "var(--accent)" : "var(--bg-elevated)",
+                            color: audioProfile.micPreset === preset ? "var(--accent-fg)" : "var(--text-primary)",
+                            borderColor: "var(--border-hairline)",
+                          }}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder={lang === "tr" ? "Özel mikrofon preset adı..." : "New custom voice preset..."}
+                        value={newMicPresetName}
+                        onChange={(e) => setNewMicPresetName(e.target.value)}
+                        className="hero-ctrl flex-1 px-3 text-xs outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const name = newMicPresetName.trim();
+                          if (!name) return;
+                          setAudioProfile((p) => ({
+                            ...p,
+                            micPreset: name,
+                            customMicPresets: p.customMicPresets.includes(name)
+                              ? p.customMicPresets
+                              : [...p.customMicPresets, name],
+                          }));
+                          setNewMicPresetName("");
+                        }}
+                        className="min-h-[40px] px-3.5 rounded-xl text-xs font-bold border cursor-pointer"
+                        style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
+                      >
+                        + Create Preset
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Real Mic Test Recorder */}
+                  <div className="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3" style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void toggleMicRecord()}
+                        className="min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        style={{
+                          backgroundColor: recording ? "var(--danger)" : "var(--accent)",
+                          color: "#ffffff",
+                        }}
+                      >
+                        {recording ? <Square size={12} /> : <Mic size={13} />}
+                        <span>{recording ? "Stop" : "Mic Test"}</span>
+                      </button>
+                      {recordedUrl && (
+                        <button
+                          type="button"
+                          onClick={() => void audioPlayRef.current?.play()}
+                          className="hero-ctrl px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Play size={12} />
+                          <span>Play Sample</span>
+                        </button>
+                      )}
+                      <span className="text-xs font-mono" style={{ color: "var(--text-secondary)" }}>
+                        {String(Math.floor(recordSec / 60)).padStart(2, "0")}:{String(recordSec % 60).padStart(2, "0")}
+                      </span>
+                    </div>
+                    {recordedUrl && <audio ref={audioPlayRef} src={recordedUrl} className="hidden" />}
+                    {micTestErr && <span className="text-[11px]" style={{ color: "var(--danger)" }}>{micTestErr}</span>}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.8.5-beta.1] - 2026-12-29
+
+### Tray Launch Fix, Non-Blocking Fan Install, Fan Test/Custom Curve, NPU/Network Telemetry, Isometric Preview, Headset Mic & HeroUI Website
+- **Tray Click / Double-Click Launch & Minimize Restore (`main.rs`, `tray.rs`, `win_os.rs`):** Added `"--modern-ui"` and `"--classic-ui"` to `wants_ui` dispatch in `main.rs` (fixing tray left-click/double-click failing to open Modern UI), added `350ms` click debounce in `tray.rs`, and added `WM_SYSCOMMAND (SC_RESTORE)` + `SW_RESTORE` for minimized frameless Tauri windows.
+- **Non-Blocking Fan Plugin Install (`plugins.rs`, `FanPage.tsx`):** Moved `ensure_pawnio_modules` download out of the synchronous `POST /api/plugins/fan/install` HTTP handler into the background `spawn_fan_worker` task and added an `Installing...` loading state in `FanPage.tsx`.
+- **Fan Test, `Test All` & `+ Add Custom Curve` Fixes (`api.ts`, `FanPage.tsx`):** Fixed `runFanTest` payload (`mode: "single"`), restored **`Test All`** (`mode: "global"` / `Stop Test`) next to `Show Hidden`, fixed `+ Add Custom Curve` (auto-default curve name, channel upsert, immediate curve selection), and added a curve selector dropdown in the Curve Editor header.
+- **5-Second Auto-Dismiss Notices (`FanPage.tsx`, `RgbPage.tsx`, `SettingsPage.tsx`):** Automatically dismisses notification banners after 5 seconds.
+- **Hardware Telemetry NPU & Network + LHM `:8085` Status (`lhm.rs`, `types.rs`, `plugins.rs`, `DevicesPage.tsx`):** Added **NPU** (`%` / `°C`, shown when present) and **Network** (`↓` / `↑` throughput) to the 5-second Hardware telemetry strip, and fixed `lhm_active` so installed-but-unexposed LHM instances show `LHM Installed (Enable Web Server :8085)` instead of silently failing.
+- **Selectable Live Hardware Preview Style (`RigPreviewStage.tsx`, `SettingsPage.tsx`):** Added a new brandless **Detailed Isometric** preview (Tower Case, Headset, unbranded Mouse, Mechanical Keyboard + connector lines) as default with a **Minimal Flat** option under `Settings → Appearance & Theme → Hardware Preview Style`.
+- **Headset Acoustics, Surround & Microphone Voice EQ (`DeviceDetailPage.tsx`):** Added 3-tab **Audio & Mic** controls for headsets (`Acoustics`: System/Mic/Sidetone/Bass/Treble + 5-band EQ + presets; `Surround`: Multi-channel & Super Stereo modes; `Microphone`: Gain/Master Output + 3-band Voice EQ `140 Hz / 400 Hz / 3550 Hz` + presets + live browser `Mic Test` recorder).
+- **HeroUI Website Redesign & Universal Driver Docs (`site/style.css`, `site/index.html`, `README.md`, `docs/README.tr.md`):** Redesigned `rgb4all.com` with HeroUI Obsidian (`#09090B`), `#27272A` hairline borders, Porsche Miami Blue / Irish Green accents, and `Plus Jakarta Sans` + `JetBrains Mono` (zero `Inter` or blur blobs); updated README tables to reflect universal protocol-level driver support with `User Hardware Report` verification disclaimer.
+
 ## [0.8.4] - 2026-12-29
 
 ### Modern UI (HeroUI) Default, Tray/Minimize Restore, Fan RPM Curve Editor & Classic Parity

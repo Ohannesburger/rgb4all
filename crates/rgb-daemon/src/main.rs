@@ -132,6 +132,8 @@ fn main() -> Result<()> {
             matches!(
                 a.as_str(),
                 "--ui"
+                    | "--modern-ui"
+                    | "--classic-ui"
                     | "--settings"
                     | "--setup"
                     | "--setup-done"

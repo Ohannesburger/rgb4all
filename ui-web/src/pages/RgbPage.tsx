@@ -26,7 +26,7 @@ import {
   saveDownloadFile,
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
-import { RigPreviewStage } from "../components/RigPreviewStage";
+import { PreviewStyle, RigPreviewStage } from "../components/RigPreviewStage";
 
 interface RgbPageProps {
   lang: Lang;
@@ -36,6 +36,7 @@ interface RgbPageProps {
   masterPower: boolean;
   history: HistoryEntry[];
   deviceGroups: RgbDeviceGroup[];
+  previewStyle?: PreviewStyle;
   onSaveGroups: (groups: RgbDeviceGroup[]) => Promise<void>;
   onTogglePower: () => void;
   onBlackout: () => void;
@@ -71,6 +72,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
   masterPower,
   history,
   deviceGroups,
+  previewStyle = "isometric",
   onSaveGroups,
   onTogglePower,
   onBlackout,
@@ -92,6 +94,12 @@ export const RgbPage: React.FC<RgbPageProps> = ({
   const [externalText, setExternalText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const syncedOnce = useRef(false);
+
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(id);
+  }, [notice]);
 
   useEffect(() => {
     if (syncedOnce.current) return;
@@ -344,6 +352,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
           <RigPreviewStage
             devices={devices}
             masterPower={masterPower}
+            previewStyle={previewStyle}
             onSelectKind={onSelectKind}
           />
           <p className="text-[11px] text-center" style={{ color: "var(--text-muted)" }}>

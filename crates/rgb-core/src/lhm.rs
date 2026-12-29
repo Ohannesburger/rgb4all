@@ -19,6 +19,14 @@ pub struct LhmSnapshot {
     pub cpu_clock_mhz: Option<f32>,
     #[serde(default)]
     pub cpu_core_voltage_v: Option<f32>,
+    #[serde(default)]
+    pub npu_load_pct: Option<f32>,
+    #[serde(default)]
+    pub npu_temp_c: Option<f32>,
+    #[serde(default)]
+    pub net_download_kbps: Option<f32>,
+    #[serde(default)]
+    pub net_upload_kbps: Option<f32>,
 }
 
 pub async fn poll_lhm(client: &reqwest::Client, url: &str) -> Option<LhmSnapshot> {
@@ -44,6 +52,8 @@ fn walk_node(node: &Value, snap: &mut LhmSnapshot, parent_hint: &str) {
                     || (combined.contains("gpu") && snap.gpu_temp_c.is_none())
                 {
                     snap.gpu_temp_c = Some(temp);
+                } else if combined.contains("npu") {
+                    snap.npu_temp_c = Some(temp);
                 } else if combined.contains("cpu package")
                     || combined.contains("tctl")
                     || combined.contains("tdie")
@@ -71,10 +81,30 @@ fn walk_node(node: &Value, snap: &mut LhmSnapshot, parent_hint: &str) {
             let combined = format!("{} {}", parent_hint, text).to_lowercase();
             if combined.contains("cpu total") {
                 snap.cpu_load_pct = Some(pct);
+            } else if combined.contains("npu") {
+                snap.npu_load_pct = Some(pct);
             } else if combined.contains("gpu core") {
                 snap.gpu_load_pct = Some(pct);
             } else if combined.contains("memory") && !combined.contains("virtual") && snap.ram_used_pct.is_none() {
                 snap.ram_used_pct = Some(pct);
+            }
+        }
+    } else if sensor_type == "Throughput" || val_str.contains("/s") {
+        let kbps = if val_str.contains("MB/s") {
+            parse_unit_value(val_str, "MB/s").map(|v| v * 1024.0)
+        } else if val_str.contains("KB/s") {
+            parse_unit_value(val_str, "KB/s")
+        } else if val_str.contains("B/s") {
+            parse_unit_value(val_str, "B/s").map(|v| v / 1024.0)
+        } else {
+            None
+        };
+        if let Some(rate) = kbps {
+            let combined = format!("{} {}", parent_hint, text).to_lowercase();
+            if combined.contains("download") {
+                snap.net_download_kbps = Some(snap.net_download_kbps.unwrap_or(0.0) + rate);
+            } else if combined.contains("upload") {
+                snap.net_upload_kbps = Some(snap.net_upload_kbps.unwrap_or(0.0) + rate);
             }
         }
     }

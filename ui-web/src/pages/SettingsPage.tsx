@@ -39,6 +39,7 @@ import {
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 import { ThemeMode } from "../components/TopBar";
+import { PreviewStyle } from "../components/RigPreviewStage";
 
 interface SettingsPageProps {
   lang: Lang;
@@ -47,6 +48,8 @@ interface SettingsPageProps {
   onSetTheme: (t: ThemeMode) => void;
   accent: AccentPalette;
   onSetAccent: (a: AccentPalette) => void;
+  previewStyle: PreviewStyle;
+  onSetPreviewStyle: (s: PreviewStyle) => void;
   bootstrap: BootstrapInfo | null;
   status: StatusResponse | null;
   onReloadBootstrap: () => void;
@@ -60,6 +63,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   onSetTheme,
   accent,
   onSetAccent,
+  previewStyle,
+  onSetPreviewStyle,
   bootstrap,
   status,
   onReloadBootstrap,
@@ -71,6 +76,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [updating, setUpdating] = useState(false);
   const [updateProgress, setUpdateProgress] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(id);
+  }, [notice]);
 
   const [daemonUrlInput, setDaemonUrlInput] = useState(
     bootstrap?.daemon_url || "http://127.0.0.1:7878",
@@ -232,7 +243,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.4";
+  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.1";
 
   return (
     <div className="max-w-5xl mx-auto p-5 space-y-5">
@@ -414,6 +425,41 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 {t.restartToApply}
               </button>
             )}
+          </div>
+        </div>
+
+        {/* Live Hardware Preview Style */}
+        <div className="pt-3 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+          <div className="text-xs mb-2" style={{ color: "var(--text-secondary)" }}>
+            {lang === "tr" ? "Donanım Önizleme Stili" : "Hardware Preview Style"}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                {
+                  id: "isometric",
+                  label: lang === "tr" ? "Detaylı İzometrik" : "Detailed Isometric",
+                },
+                {
+                  id: "minimal",
+                  label: lang === "tr" ? "Minimal Düz" : "Minimal Flat",
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onSetPreviewStyle(opt.id)}
+                className="flex-1 min-w-[140px] min-h-[44px] rounded-xl text-xs font-semibold border cursor-pointer"
+                style={{
+                  backgroundColor: previewStyle === opt.id ? "var(--accent)" : "var(--bg-elevated)",
+                  color: previewStyle === opt.id ? "var(--accent-fg)" : "var(--text-primary)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
       </section>

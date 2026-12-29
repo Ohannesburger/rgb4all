@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   Bluetooth,
   Cpu,
@@ -8,6 +9,7 @@ import {
   LayoutGrid,
   List,
   MemoryStick,
+  Network,
   RefreshCw,
   Usb,
   Wifi,
@@ -269,6 +271,36 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
               {telemetry?.disk?.usedPct != null ? `${Math.round(telemetry.disk.usedPct)}%` : "--%"}
             </span>
           </span>
+
+          {(telemetry?.npu?.loadPct != null || telemetry?.npu?.tempC != null) && (
+            <span className="inline-flex items-center gap-1.5">
+              <Activity size={15} strokeWidth={1.75} style={{ color: "var(--accent)" }} />
+              <span style={{ color: "var(--text-secondary)" }}>NPU</span>
+              <strong>{telemetry?.npu?.loadPct != null ? `${Math.round(telemetry.npu.loadPct)}%` : "--%"}</strong>
+              {telemetry?.npu?.tempC != null && (
+                <span style={{ color: "var(--text-muted)" }}>{Math.round(telemetry.npu.tempC)}°C</span>
+              )}
+            </span>
+          )}
+
+          <span className="inline-flex items-center gap-1.5">
+            <Network size={15} strokeWidth={1.75} style={{ color: "var(--accent)" }} />
+            <span style={{ color: "var(--text-secondary)" }}>NET</span>
+            <strong>
+              {telemetry?.network?.downloadKbps != null
+                ? telemetry.network.downloadKbps >= 1024
+                  ? `↓${(telemetry.network.downloadKbps / 1024).toFixed(1)}M`
+                  : `↓${Math.round(telemetry.network.downloadKbps)}K`
+                : "↓--"}
+            </strong>
+            <span style={{ color: "var(--text-muted)" }}>
+              {telemetry?.network?.uploadKbps != null
+                ? telemetry.network.uploadKbps >= 1024
+                  ? `↑${(telemetry.network.uploadKbps / 1024).toFixed(1)}M`
+                  : `↑${Math.round(telemetry.network.uploadKbps)}K`
+                : "↑--"}
+            </span>
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -295,7 +327,11 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
               }}
             >
               <AlertTriangle size={13} strokeWidth={2} />
-              {t.lhmNotInstalled}
+              {lhmFound
+                ? lang === "tr"
+                  ? "LHM Kurulu (:8085 Web Sunucusu Kapalı)"
+                  : "LHM Installed (Enable Web Server :8085)"
+                : t.lhmNotInstalled}
             </span>
           )}
         </div>

@@ -118,6 +118,16 @@ export interface PcTelemetrySnapshot {
     usedPct?: number | null;
     tempC?: number | null;
   };
+  npu?: {
+    name?: string | null;
+    loadPct?: number | null;
+    tempC?: number | null;
+  };
+  network?: {
+    name?: string | null;
+    downloadKbps?: number | null;
+    uploadKbps?: number | null;
+  };
   liquidTempC?: number | null;
   pcPowerW?: number | null;
   uptimeSec?: number | null;
@@ -584,7 +594,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.4",
+    version: "0.8.5-beta.1",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -787,8 +797,26 @@ export const importAllSettingsJson = (payload: Record<string, unknown>) =>
 export const updateAutomation = (patch: AutomationPatch) =>
   daemonRequest<StatusResponse>("POST", "/api/automation", patch);
 
-export const runFanTest = (controlId: string, pct: number) =>
-  daemonRequest("POST", "/api/plugins/fan/test", { control_id: controlId, pct });
+export const runFanTest = (controlId: string, pct = 70, durationSec = 20) =>
+  daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {
+    mode: "single",
+    control_id: controlId,
+    pct,
+    duration_sec: durationSec,
+  });
+
+export const runFanTestAll = (pct = 65, durationSec = 20, includePumps = false) =>
+  daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {
+    mode: "global",
+    pct,
+    duration_sec: durationSec,
+    include_pumps: includePumps,
+  });
+
+export const stopFanTest = () =>
+  daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {
+    mode: "stop",
+  });
 
 export function rgbToCss(c: RgbColor): string {
   return `rgb(${c.r}, ${c.g}, ${c.b})`;

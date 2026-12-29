@@ -94,10 +94,10 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Desteklenen Markalar & Referans Test Sistemi (`v0.8.2`)
+## Desteklenen Markalar & Referans Test Sistemi (`v0.8.4`)
 
 > [!IMPORTANT]
-> **`v0.8.2` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.8.2` toplam **8 büyük RGB markasını** (ve canlı önizlemede **Kulaklık (`Headset`)** cihazlarını) destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri ortak `crates/rgb-smbus` crate'i ile birlikte aktif** çalışır! Corsair DDR5 / AMD SMBus RAM kontrolü için `rgb4all.exe` **Yönetici olarak** çalıştırılmalıdır.
+> **`v0.8.4` Donanım Kapsamı (Intel + AMD Birlikte Aktif):** `rgb4all v0.8.4` toplam **8 büyük RGB markasını** (ve canlı önizlemede **Kulaklık (`Headset`)** cihazlarını) destekler: **Logitech, NZXT, Colorful (NVIDIA NVAPI + Anakart ARGB), Corsair, AMD, MSI, Razer ve SteelSeries**. İmzalı `PawnIO` üzerinden **hem Intel I801 (`SmbusI801.bin`) hem de AMD AM4/AM5 PIIX4 (`SmbusPIIX4.bin`) SMBus DRAM sürücüleri ortak `crates/rgb-smbus` crate'i ile birlikte aktif** çalışır! Corsair DDR5 / AMD SMBus RAM kontrolü için `rgb4all.exe` **Yönetici olarak** çalıştırılmalıdır.
 
 ### Test Edilen Referans Sistem
 - **İşlemci (CPU):** Intel Core i9-14900KF
@@ -108,19 +108,22 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **Klavye & Fare:** Logitech G915 TKL Lightspeed & Logitech G903 Lightspeed
 - **İşletim Sistemi:** Windows 11 Pro x64
 
-### `v0.8.2` Desteklenen RGB Kontrolcüleri
+### `v0.8.4` Universal RGB Sürücü Kapsamı
 
-| Marka | Model | Veri Yolu / Protokol | Kimlik (VID:PID / Adres) | Özellikler |
+> [!NOTE]
+> **Universal Sürücü Politikası:** `rgb4all` sürücüleri tek tek model adına göre değil, **protokol ve veri yolu seviyesinde (universal)** yazılmıştır; her markanın uyumlu tüm modelleri genel olarak desteklenir. Belirli bir modelin kesin doğrulanması veya yeni cihaz eklenmesi için uygulama içinden **Ayarlar → User Hardware Report** ile kişisel veri içermeyen `User Hardware Report.json` dosyasını oluşturup GitHub Issue üzerinden paylaşmanız gerekir.
+
+| Marka | Desteklenen Aile | Veri Yolu / Protokol | Kimlik (VID:PID / Adres) | Özellikler |
 | :--- | :--- | :--- | :--- | :--- |
-| **Logitech** | **G915 TKL, G903 & HID++ 2.0** *(Lightspeed & Kablolu)* | USB HID++ 2.0 (`UP=0xFF00 U=0x0002`, 20B) | `046D:*` (`C545`, `C343`, `C539`, `C086`, oto-keşif) | `0x8100`/`0x8040`/`0x8071` kontrol, **donanım içi efekt yükleme** (`0x02` Breathing / `0x03` Rainbow = %0 RF/CPU), pasif `0x1D4B` uyanma geri yüklemesi |
-| **NZXT** | **Kraken Elite / Plus / Z / X3 & Smart Device V2** | USB HID (`2024+` 512B Doğrudan `0x26 0x14` + `Hue2` 64B) | `1E71:*` (`3012` vb.) | Pompa halkası ve fan kanallarında doğrudan GRB/RGB kontrolü |
-| **Colorful** | **BATTLE-AX Z790M-PLUS D5 & 2F4C Anakartlar** | USB HID (`UP=0xFF01`, `0x88` Pencereli + `0xFF` Commit) | `2F4C:1000..1003` | 140 LED doğrudan ARGB akışı ve 150 ms MCU watchdog keepalive koruması |
-| **Colorful** | **iGame GeForce RTX 4080 & iGame GPU'lar** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11 bayt CRC'li V1 paketi; yalnızca Colorful PCI Subsys `0x7377` doğrulamalı |
-| **Corsair (Intel)** | **Vengeance RGB DDR4 / DDR5** | İmzalı `PawnIO` üzerinden **Intel I801 SMBus** (`SmbusI801.bin`) | SMBus `0x18..0x1F` / `0x58..0x5F` | `0x43`/`0x44` kimlik doğrulaması, CRC-8 korumalı 32B blok yazma (`0x31`) + `0x90/0xA0` word fallback |
-| **AMD (AM4 / AM5)** | **AM4 / AM5 SMBus DDR4 / DDR5 DRAM** *(Intel ile Birlikte Aktif)* | İmzalı `PawnIO` üzerinden **AMD PIIX4 SMBus** (`SmbusPIIX4.bin`) | SMBus `0x58..0x5F` (DDR4) / `0x18..0x1F` (DDR5) | Dinamik modül arama, CRC-8 32B blok yazma + `0x90/0xA0` fallback (varsayılan `safe_mode = true`) |
-| **MSI** | **Mystic Light Anakartlar** | USB HID (`Report ID 0x52`, 64B / 185B) | `1462:*` | Flash yazımı olmadan çok bölgeli sabit/kapalı kontrol (`save_data = 0x00`) |
+| **Logitech** | **HID++ 2.0 Klavye, Fare & Kulaklıklar** *(Lightspeed, Bolt & Kablolu)* | USB HID++ 2.0 (`UP=0xFF00 U=0x0002`, 20B) | `046D:*` (oto-keşif) | `0x8100`/`0x8040`/`0x8071` RGB, **donanım içi efekt** (`0x02`/`0x03` = %0 RF/CPU), DPI/Hz/tuş/sidetone, pasif `0x1D4B` uyanma geri yüklemesi |
+| **NZXT** | **Sıvı Soğutucular, Fan & RGB Kontrolcüler** | USB HID (`2024+` 512B Doğrudan `0x26 0x14` + `Hue2` 64B) | `1E71:*` (oto-keşif) | Pompa halkası ve fan kanallarında doğrudan GRB/RGB + fan/pompa PWM kontrolü |
+| **Colorful** | **ARGB Anakart Ailesi** | USB HID (`UP=0xFF01`, `0x88` Pencereli + `0xFF` Commit) | `2F4C:*` | 140 LED doğrudan ARGB akışı ve 150 ms MCU watchdog keepalive koruması |
+| **Colorful** | **NVIDIA GeForce Ekran Kartları** | NVIDIA NVAPI I2C (`NvAPI_I2CWriteEx`) | PCI Subsys `*7377`, I2C `0x61` | 11 bayt CRC'li V1 paketi; yalnızca Colorful PCI Subsys `0x7377` doğrulamalı |
+| **Corsair (Intel)** | **SMBus RGB DDR4 / DDR5 RAM** | İmzalı `PawnIO` üzerinden **Intel I801 SMBus** (`SmbusI801.bin`) | SMBus `0x18..0x1F` / `0x58..0x5F` | `0x43`/`0x44` kimlik doğrulaması, CRC-8 korumalı 32B blok yazma (`0x31`) + `0x90/0xA0` word fallback |
+| **AMD (AM4 / AM5)** | **SMBus DDR4 / DDR5 RAM** *(Intel ile Birlikte Aktif)* | İmzalı `PawnIO` üzerinden **AMD PIIX4 SMBus** (`SmbusPIIX4.bin`) | SMBus `0x58..0x5F` (DDR4) / `0x18..0x1F` (DDR5) | Dinamik modül arama, CRC-8 32B blok yazma + `0x90/0xA0` fallback (varsayılan `safe_mode = true`) |
+| **MSI** | **Mystic Light Anakart Ailesi** | USB HID (`Report ID 0x52`, 64B / 185B) | `1462:*` | Flash yazımı olmadan çok bölgeli sabit/kapalı kontrol (`save_data = 0x00`) |
 | **Razer** | **Chroma Çevre Birimleri** | USB HID (90B / 91B Win Feature Report + XOR CRC) | `1532:*` | Flash yazımı olmadan Extended Matrix (`0x0F/0x02`) ve Standard LED (`0x03/0x03`) |
-| **SteelSeries** | **Apex / Rival / Aerox / Arctis** | USB HID (64B Output / Feature Report) | `1038:*` | Klavye, fare ve kulaklıklar için sabit/kapalı renk kontrolü |
+| **SteelSeries** | **RGB Klavye, Fare & Kulaklıklar** | USB HID (64B Output / Feature Report) | `1038:*` | Klavye, fare ve kulaklıklar için sabit/kapalı renk kontrolü |
 
 ---
 
