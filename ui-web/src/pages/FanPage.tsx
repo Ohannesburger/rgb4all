@@ -245,7 +245,6 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
       <div className="hero-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-base font-bold tracking-tight mr-1">{t.fanControl}</h1>
             <span
               className="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
               style={{

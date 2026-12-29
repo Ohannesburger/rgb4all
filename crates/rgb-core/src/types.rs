@@ -474,9 +474,9 @@ impl Default for AutomationConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum UiMode {
-    #[default]
     Windows,
     Web,
+    #[default]
     Modern,
 }
 

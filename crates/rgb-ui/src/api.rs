@@ -298,7 +298,7 @@ impl Default for UiSettings {
             language: None,
             api_token: None,
             include_beta_releases: false,
-            preferred_ui: UiMode::Windows,
+            preferred_ui: UiMode::Modern,
             device_groups: Vec::new(),
         }
     }

@@ -51,8 +51,8 @@ pub fn detect_default_lang() -> Lang {
 
 pub fn tr(lang: Lang, key: &str) -> &'static str {
     match (lang, key) {
-        (Lang::En, "subtitle") => "Unified Multi-Vendor Rust RGB Controller",
-        (Lang::Tr, "subtitle") => "Çok Markalı Yerel Rust RGB Kontrolcüsü",
+        (Lang::En, "subtitle") => "Unified Multi-Vendor Hardware Hub — RGB, Fan & Pump Control, Wireless Battery & Home Assistant",
+        (Lang::Tr, "subtitle") => "Birleşik Çoklu Marka Donanım Merkezi — RGB, Fan & Pompa Kontrolü, Kablosuz Pil & Home Assistant",
 
         (Lang::En, "perf_pill") => "Service ~6 MB · UI ~60 MB",
         (Lang::Tr, "perf_pill") => "Servis ~6 MB · UI ~60 MB",
@@ -489,23 +489,23 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "settings_lbl_lang") => "Interface Language:",
         (Lang::Tr, "settings_lbl_lang") => "Arayüz Dili:",
 
-        (Lang::En, "settings_lbl_uimode") => "Default Tray Interface:",
-        (Lang::Tr, "settings_lbl_uimode") => "Varsayılan Görev Çubuğu Arayüzü:",
+        (Lang::En, "settings_lbl_uimode") => "User Interface Style Selection:",
+        (Lang::Tr, "settings_lbl_uimode") => "Kullanıcı Arayüzü Stili Seçimi:",
 
-        (Lang::En, "settings_use_win_ui") => "Classic UI (Default)",
-        (Lang::Tr, "settings_use_win_ui") => "Klasik UI (Varsayılan)",
+        (Lang::En, "settings_use_win_ui") => "Classic UI",
+        (Lang::Tr, "settings_use_win_ui") => "Klasik UI",
 
-        (Lang::En, "settings_use_modern_ui") => "Modern UI (Beta)",
-        (Lang::Tr, "settings_use_modern_ui") => "Modern UI (Beta)",
+        (Lang::En, "settings_use_modern_ui") => "Modern UI (HeroUI)",
+        (Lang::Tr, "settings_use_modern_ui") => "Modern UI (HeroUI)",
 
-        (Lang::En, "settings_use_web_ui") => "Web UI (Low RAM)",
-        (Lang::Tr, "settings_use_web_ui") => "Web UI (Düşük RAM)",
+        (Lang::En, "settings_use_web_ui") => "Web UI (:7878)",
+        (Lang::Tr, "settings_use_web_ui") => "Web UI (:7878)",
 
         (Lang::En, "settings_uimode_hint") => {
-            "Classic Windows UI opens by default. You can test the optional Modern UI (Beta) on next launch, or pick Web UI (~5 MB RAM)."
+            "Modern UI (HeroUI) opens by default. Select a different style and click Restart to Apply."
         }
         (Lang::Tr, "settings_uimode_hint") => {
-            "Varsayılan olarak Klasik Windows UI açılır. İsterseniz bir sonraki açılışta Modern UI (Beta) deneyebilir veya Web UI (~5 MB RAM) seçebilirsiniz."
+            "Modern UI (HeroUI) varsayılan olarak açılır. Farklı bir stil seçip Uygulamak için Yeniden Başlat'a tıklayın."
         }
 
         (Lang::En, "settings_lbl_tray_icon") => "System Tray Icon:",

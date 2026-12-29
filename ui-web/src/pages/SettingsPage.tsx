@@ -236,8 +236,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   return (
     <div className="max-w-5xl mx-auto p-5 space-y-5">
-      <h1 className="text-xl font-bold tracking-tight">{t.settingsTitle}</h1>
-
       {notice && (
         <div
           className="hero-card px-4 py-2.5 text-xs flex items-center justify-between"

@@ -1881,6 +1881,54 @@ impl RgbUiApp {
             ui.set_min_width(panel_w);
             ui.set_max_width(panel_w);
 
+            // System Telemetry Bar + PawnIO / LHM alerts (parity with HeroUI Hardware)
+            let lhm_snap = self.status.as_ref().map(|s| &s.lhm);
+            let cpu_t = lhm_snap.and_then(|l| l.cpu_temp_c);
+            let gpu_t = lhm_snap.and_then(|l| l.gpu_temp_c);
+            let cpu_l = lhm_snap.and_then(|l| l.cpu_load_pct).or_else(rgb_core::win_os::read_cpu_load_pct);
+            let gpu_l = lhm_snap.and_then(|l| l.gpu_load_pct);
+            let ram_p = lhm_snap.and_then(|l| l.ram_used_pct).or_else(rgb_core::win_os::read_ram_usage_pct);
+            let disk_p = rgb_core::win_os::read_system_disk_usage().map(|(_, _, p)| p);
+            let pawnio_ok = self.setup_status.pawnio_dll
+                || self.setup_status.pawnio_intel
+                || self.setup_status.pawnio_amd;
+            let lhm_ok = cpu_t.is_some()
+                || std::path::Path::new(r"C:\Program Files\LibreHardwareMonitor\LibreHardwareMonitorLib.dll").is_file();
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(12.0, 4.0);
+                let fmt_t = |v: Option<f32>| v.map(|x| format!("{:.0}°C", x)).unwrap_or_else(|| "--°C".into());
+                let fmt_p = |v: Option<f32>| v.map(|x| format!("{:.0}%", x)).unwrap_or_else(|| "--%".into());
+                ui.label(
+                    RichText::new(format!(
+                        "CPU {} ({})   GPU {} ({})   RAM {}   DISK {}",
+                        fmt_t(cpu_t), fmt_p(cpu_l), fmt_t(gpu_t), fmt_p(gpu_l), fmt_p(ram_p), fmt_p(disk_p)
+                    ))
+                    .monospace()
+                    .size(11.5)
+                    .color(TEXT_SECONDARY),
+                );
+                if !pawnio_ok {
+                    pill_badge(
+                        ui,
+                        if lang == Lang::Tr { "PawnIO: Yüklü Değil" } else { "PawnIO: Not Installed" },
+                        WARN_SOFT,
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 28),
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 110),
+                    );
+                }
+                if !lhm_ok {
+                    pill_badge(
+                        ui,
+                        if lang == Lang::Tr { "LHM: Yüklü Değil" } else { "LHM: Not Installed" },
+                        WARN_SOFT,
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 28),
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 110),
+                    );
+                }
+            });
+            ui.add_space(6.0);
+
             let mut brands_present = BTreeSet::new();
             for d in &devices {
                 brands_present.insert(brand_sort_key(d.info.brand));
@@ -4428,9 +4476,9 @@ impl RgbUiApp {
                 ui,
                 &mut always_admin,
                 if lang == Lang::Tr {
-                    "Her Zaman Yönetici Olarak Çalıştır"
+                    "Her Zaman Yönetici Çalıştır (PawnIO için gerekli)"
                 } else {
-                    "Always Run as Administrator"
+                    "Always Run as Administrator (Required for PawnIO)"
                 },
                 if lang == Lang::Tr {
                     "PawnIO (Corsair/AMD SMBus RAM RGB ve anakart Super I/O fan/CPU telemetrisi) için gereklidir."
@@ -4502,6 +4550,26 @@ impl RgbUiApp {
                             preferred_ui: Some(target),
                             ..Default::default()
                         }));
+                    }
+                }
+                if current_mode != UiMode::Windows {
+                    let restart_lbl = if lang == Lang::Tr {
+                        "Uygulamak için Yeniden Başlat"
+                    } else {
+                        "Restart to Apply"
+                    };
+                    if styled_icon_button(ui, Some(VectorIcon::Refresh { spin_angle: 0 }), restart_lbl, BtnStyle::SubtleCyan, true).clicked() {
+                        if current_mode == UiMode::Web {
+                            let _ = open_in_browser(&self.settings.daemon_url);
+                            std::process::exit(0);
+                        } else if let Ok(exe) = std::env::current_exe() {
+                            let mut cmd = std::process::Command::new(exe);
+                            if current_mode == UiMode::Modern {
+                                cmd.arg("--modern-ui");
+                            }
+                            let _ = cmd.spawn();
+                            std::process::exit(0);
+                        }
                     }
                 }
             });

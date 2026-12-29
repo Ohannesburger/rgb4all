@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.8.4-beta.9] - 2026-12-29
+
+### Modern UI Default, Classic UI Parity, Duplicate Title Removal & Header Alignment
+- **Modern UI (`UiMode::Modern`) as Default (`rgb-core`, `rgb-ui`):** Switched `UiMode::default()` and `UiSettings::default().preferred_ui` from `Windows` to `Modern` so HeroUI launches by default while keeping `Classic UI` and `Web UI` selectable in Settings.
+- **Classic UI Functional Parity (`crates/rgb-ui/src/app.rs`, `i18n.rs`):** Added the Hardware system telemetry strip (`CPU`/`GPU`/`RAM`/`DISK` + `PawnIO`/`LHM` alerts), **User Interface Style Selection** + **Restart to Apply**, updated PawnIO admin label, and updated hardware hub subtitle to Classic UI.
+- **Removed Duplicate Page Titles (`SettingsPage`, `HomePage`, `FanPage`, `BatteryPage`):** Removed redundant `<h1>` titles from page interiors since the active page name is already shown in the top bar and sidebar.
+- **TopBar Page Title Alignment (`TopBar.tsx`):** Matched the open-sidebar TopBar brand width (`240px`) and `pl-5` padding so the top bar page title aligns vertically with the main content cards below.
+
 ## [v0.8.4-beta.8] - 2026-12-29
 
 ### Unified Full-Width TopBar, Fluid Animations, Cleaner Profiles & Accurate Fan Backend Status

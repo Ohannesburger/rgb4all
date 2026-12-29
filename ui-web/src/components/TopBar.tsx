@@ -117,8 +117,12 @@ export const TopBar: React.FC<TopBarProps> = ({
         borderColor: "var(--border-hairline)",
       }}
     >
-      {/* Left: Hamburger + Unified Brand & Service Active (always anchored here, never duplicated) */}
-      <div className="flex items-center gap-3 shrink-0">
+      {/* Left: Hamburger + Unified Brand & Service Active; fixed 252px on md+ when sidebar open to align page title */}
+      <div
+        className={`flex items-center gap-3 shrink-0 transition-[width] duration-200 ${
+          sidebarCollapsed ? "" : "md:w-[240px]"
+        }`}
+      >
         <button
           type="button"
           onClick={onToggleSidebar}
@@ -189,8 +193,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           })}
         </nav>
       ) : (
-        <div className="flex-1 h-full flex items-center pl-4">
-          <span className="text-sm font-semibold tracking-tight" style={{ color: "var(--text-muted)" }}>
+        <div className="flex-1 h-full flex items-center pl-5">
+          <span className="text-base font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
             {activeItem?.label}
           </span>
         </div>
