@@ -190,50 +190,50 @@ export const RigPreviewStage: React.FC<RigPreviewStageProps> = ({
         <circle cx="312" cy="296" r="2.5" fill="var(--text-muted)" />
       </g>
 
-      {/* Top-Center: Isometric Tower Case */}
+      {/* Top-Center: Isometric Tower Case (True Parallel Projection) */}
       <g className="cursor-pointer" onClick={() => onSelectKind("Motherboard")}>
-        {/* Left/Glass Side Panel */}
+        {/* Top Exhaust Panel */}
         <polygon
-          points="142,48 228,18 228,184 142,214"
-          fill="var(--svg-shell)"
-          stroke={stroke(mobo)}
-          strokeWidth={mobo.active ? 2 : 1.5}
-          strokeLinejoin="round"
-        />
-        {/* Front Mesh Panel */}
-        <polygon
-          points="228,18 286,36 286,202 228,184"
-          fill="var(--bg-elevated)"
-          stroke={stroke(mobo)}
-          strokeWidth={mobo.active ? 2 : 1.5}
-          strokeLinejoin="round"
-        />
-        {/* Top Panel */}
-        <polygon
-          points="142,48 200,26 286,36 228,18"
+          points="142,48 200,28 286,46 228,66"
           fill="var(--bg-surface)"
           stroke={stroke(mobo)}
           strokeWidth="1.2"
           strokeLinejoin="round"
         />
+        {/* Left Glass Side Panel */}
+        <polygon
+          points="142,48 228,66 228,212 142,194"
+          fill="var(--svg-shell)"
+          stroke={stroke(mobo)}
+          strokeWidth={mobo.active ? 2 : 1.5}
+          strokeLinejoin="round"
+        />
+        {/* Right Front Mesh Panel */}
+        <polygon
+          points="228,66 286,46 286,192 228,212"
+          fill="var(--bg-elevated)"
+          stroke={stroke(mobo)}
+          strokeWidth={mobo.active ? 2 : 1.5}
+          strokeLinejoin="round"
+        />
         {/* Top Exhaust Fans (2x) */}
         <g onClick={(e) => { e.stopPropagation(); onSelectKind("Cooler"); }}>
-          <ellipse cx="188" cy="36" rx="14" ry="5.5" fill={fillGlow(cooler, 0.35)} stroke={stroke(cooler)} strokeWidth="1.4" />
-          <ellipse cx="222" cy="28" rx="14" ry="5.5" fill={fillGlow(cooler, 0.35)} stroke={stroke(cooler)} strokeWidth="1.4" />
+          <ellipse cx="195" cy="49" rx="14" ry="5" fill={fillGlow(cooler, 0.35)} stroke={stroke(cooler)} strokeWidth="1.4" />
+          <ellipse cx="232" cy="43" rx="14" ry="5" fill={fillGlow(cooler, 0.35)} stroke={stroke(cooler)} strokeWidth="1.4" />
         </g>
         {/* Front 3x RGB Intake Fans */}
         <g onClick={(e) => { e.stopPropagation(); onSelectKind("Cooler"); }}>
-          {[66, 114, 162].map((cy) => (
+          {[88, 132, 176].map((cy) => (
             <g key={cy}>
-              <ellipse cx="257" cy={cy} rx="18" ry="20" fill={fillGlow(cooler, 0.25)} stroke={stroke(cooler)} strokeWidth="2" />
-              <ellipse cx="257" cy={cy} rx="6" ry="7" fill={stroke(cooler)} />
+              <ellipse cx="257" cy={cy} rx="17" ry="18" fill={fillGlow(cooler, 0.25)} stroke={stroke(cooler)} strokeWidth="2" />
+              <ellipse cx="257" cy={cy} rx="5.5" ry="6.5" fill={stroke(cooler)} />
             </g>
           ))}
         </g>
         {/* Rear Exhaust Fan */}
         <ellipse
           cx="158"
-          cy="88"
+          cy="94"
           rx="10"
           ry="13"
           fill={fillGlow(cooler, 0.28)}
@@ -244,7 +244,7 @@ export const RigPreviewStage: React.FC<RigPreviewStageProps> = ({
         {/* Interior AIO Pump */}
         <circle
           cx="188"
-          cy="102"
+          cy="112"
           r="11"
           fill={fillGlow(cooler, 0.35)}
           stroke={stroke(cooler)}
@@ -257,9 +257,9 @@ export const RigPreviewStage: React.FC<RigPreviewStageProps> = ({
             <line
               key={x}
               x1={x}
-              y1={82 - i * 1.5}
+              y1={94 + i * 1.2}
               x2={x}
-              y2={114 - i * 1.5}
+              y2={126 + i * 1.2}
               stroke={stroke(memory)}
               strokeWidth="2.4"
               strokeLinecap="round"
@@ -269,15 +269,15 @@ export const RigPreviewStage: React.FC<RigPreviewStageProps> = ({
         {/* Interior GPU Bar */}
         <g onClick={(e) => { e.stopPropagation(); onSelectKind("Gpu"); }}>
           <polygon
-            points="154,132 218,112 218,128 154,148"
+            points="154,142 218,155 218,171 154,158"
             fill={fillGlow(gpu, 0.35)}
             stroke={stroke(gpu)}
             strokeWidth="1.8"
             strokeLinejoin="round"
           />
-          <line x1="158" y1="138" x2="214" y2="120" stroke={stroke(gpu)} strokeWidth="2.4" strokeLinecap="round" />
+          <line x1="158" y1="150" x2="214" y2="162" stroke={stroke(gpu)} strokeWidth="2.4" strokeLinecap="round" />
         </g>
-        <text x="214" y="226" textAnchor="middle" fontSize="9.5" fill="var(--text-muted)" fontFamily="var(--font-mono)">
+        <text x="214" y="229" textAnchor="middle" fontSize="9.5" fill="var(--text-muted)" fontFamily="var(--font-mono)">
           TOWER CASE
         </text>
       </g>

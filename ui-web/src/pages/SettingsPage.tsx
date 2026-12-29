@@ -243,7 +243,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.1";
+  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.2";
 
   return (
     <div className="max-w-5xl mx-auto p-5 space-y-5">

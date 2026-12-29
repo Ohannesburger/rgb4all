@@ -1630,7 +1630,7 @@ fn start_power_and_ctrl_hooks(mgr: Arc<PluginManager>) {
             use std::os::windows::ffi::OsStrExt;
             use windows_sys::Win32::UI::WindowsAndMessaging::{
                 CreateWindowExW, DispatchMessageW, GetMessageW, RegisterClassW, TranslateMessage,
-                MSG, WNDCLASSW,
+                MSG, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
             };
             let class_name: Vec<u16> = OsStr::new("rgb4allPowerWatcher")
                 .encode_wide()
@@ -1643,9 +1643,9 @@ fn start_power_and_ctrl_hooks(mgr: Arc<PluginManager>) {
             };
             RegisterClassW(&wc);
             let _hwnd = CreateWindowExW(
-                0,
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class_name.as_ptr(),
-                class_name.as_ptr(),
+                std::ptr::null(),
                 0,
                 0,
                 0,

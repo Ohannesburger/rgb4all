@@ -300,6 +300,11 @@ pub struct MouseTuningInfo {
     pub sidetone_supported: bool,
     #[serde(default)]
     pub sidetone_level: Option<u8>,
+    /// Logitech HID++ `0x8300` onboard headset equalizer support & band gains (-12..=12 dB).
+    #[serde(default)]
+    pub eq_supported: bool,
+    #[serde(default)]
+    pub eq_bands: Vec<i8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -323,7 +328,27 @@ pub struct MouseTuningPatch {
     #[serde(default)]
     pub sidetone_level: Option<u8>,
     #[serde(default)]
+    pub eq_bands: Option<Vec<i8>>,
+    #[serde(default)]
     pub divert_cid: Option<(u16, bool)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SystemAudioState {
+    pub system_volume: Option<u8>,
+    pub system_muted: Option<bool>,
+    pub mic_level: Option<u8>,
+    pub mic_muted: Option<bool>,
+    #[serde(default)]
+    pub backend: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SystemAudioPatch {
+    pub system_volume: Option<u8>,
+    pub system_muted: Option<bool>,
+    pub mic_level: Option<u8>,
+    pub mic_muted: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

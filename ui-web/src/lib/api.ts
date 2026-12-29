@@ -284,6 +284,37 @@ export interface MouseTuningInfo {
   programmable_buttons: ProgrammableButtonInfo[];
   sidetone_supported: boolean;
   sidetone_level?: number | null;
+  eq_supported?: boolean;
+  eq_bands?: number[];
+}
+
+export interface MouseTuningPatch {
+  dpi?: number;
+  polling_hz?: number;
+  smartshift_mode?: number;
+  smartshift_threshold?: number;
+  hires_scroll?: boolean;
+  scroll_inverted?: boolean;
+  switch_host?: number;
+  button_remap?: [number, number | null];
+  sidetone_level?: number;
+  eq_bands?: number[];
+  divert_cid?: [number, boolean];
+}
+
+export interface SystemAudioState {
+  system_volume?: number | null;
+  system_muted?: boolean | null;
+  mic_level?: number | null;
+  mic_muted?: boolean | null;
+  backend: string;
+}
+
+export interface SystemAudioPatch {
+  system_volume?: number;
+  system_muted?: boolean;
+  mic_level?: number;
+  mic_muted?: boolean;
 }
 
 export type ButtonAction =
@@ -601,7 +632,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5-beta.1",
+    version: "0.8.5-beta.2",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -803,6 +834,11 @@ export const importAllSettingsJson = (payload: Record<string, unknown>) =>
 
 export const updateAutomation = (patch: AutomationPatch) =>
   daemonRequest<StatusResponse>("POST", "/api/automation", patch);
+
+export const getSystemAudio = () => daemonRequest<SystemAudioState>("GET", "/api/audio/system");
+
+export const patchSystemAudio = (patch: SystemAudioPatch) =>
+  daemonRequest<SystemAudioState>("POST", "/api/audio/system", patch);
 
 export const runFanTest = (controlId: string, pct = 70, durationSec = 20) =>
   daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.8.5-beta.2] - 2026-12-29
+
+### Hidden PowerWatcher, Real Windows Core Audio + HID++ 0x8300 EQ & Isometric Case Geometry Fix
+- **Hide `rgb4allPowerWatcher` (`plugins.rs`, `win_os.rs`):** Created the background `WM_POWERBROADCAST` watcher window with `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` and a null title, and tightened `focus_existing_rgb4all_window()` to match only `"rgb4all"` / `"rgb4all v*"` titles so the watcher never appears in the taskbar or Alt+Tab.
+- **Real Windows Core Audio + Logitech HID++ `0x8300` Equalizer (`win_os.rs`, `driver-logitech`, `server.rs`, `DeviceDetailPage.tsx`):** Added `/api/audio/system` (`ole32.dll` COM `IAudioEndpointVolume` FFI) for live System Volume, Mic Input Gain, and Mute toggles, plus Logitech HID++ `0x8300` onboard Equalizer reading/writing alongside `0x8310` Sidetone and live browser `Mic Test`. Removed unbacked simulated DSP sliders.
+- **Isometric Tower Case Geometry Fix (`RigPreviewStage.tsx`):** Corrected the isometric cuboid projection on the Tower Case top/side/front panels so all faces and fans align cleanly without crossed edges.
+
 ## [v0.8.5-beta.1] - 2026-12-29
 
 ### Tray Launch Fix, Non-Blocking Fan Install, Fan Test/Custom Curve, NPU/Network Telemetry, Isometric Preview, Headset Mic & HeroUI Website

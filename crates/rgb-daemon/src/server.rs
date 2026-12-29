@@ -224,6 +224,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/devices/:id/state", post(post_device_state))
         .route("/api/devices/:id/mouse-tuning", get(get_mouse_tuning).post(post_mouse_tuning))
         .route("/api/devices/:id/button-actions", get(get_button_actions).post(post_button_action))
+        .route("/api/audio/system", get(get_system_audio).post(post_system_audio))
         .route("/api/automation", post(post_automation))
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles/export", get(get_export_profiles))
@@ -473,6 +474,24 @@ async fn post_mouse_tuning(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     res.map(Json).ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn get_system_audio() -> Json<rgb_core::SystemAudioState> {
+    let state = tokio::task::spawn_blocking(rgb_core::win_os::read_system_audio_state)
+        .await
+        .unwrap_or_default();
+    Json(state)
+}
+
+async fn post_system_audio(
+    Json(patch): Json<rgb_core::SystemAudioPatch>,
+) -> Json<rgb_core::SystemAudioState> {
+    let state = tokio::task::spawn_blocking(move || {
+        rgb_core::win_os::apply_system_audio_patch(&patch)
+    })
+    .await
+    .unwrap_or_default();
+    Json(state)
 }
 
 #[derive(Deserialize, Default)]

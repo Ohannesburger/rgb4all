@@ -200,7 +200,7 @@ pub fn focus_existing_rgb4all_window() -> bool {
                 return 1;
             }
             let title = String::from_utf16_lossy(&title_buf[..tlen as usize]).to_ascii_lowercase();
-            if !title.starts_with("rgb4all") {
+            if title != "rgb4all" && !title.starts_with("rgb4all v") {
                 return 1;
             }
             let mut pid: u32 = 0;
@@ -2142,6 +2142,178 @@ pub fn is_foreground_fullscreen() -> bool {
     #[cfg(not(windows))]
     {
         false
+    }
+}
+
+/// Read default Windows render (speakers/headset) and capture (microphone) volume/mute via Core Audio COM.
+pub fn read_system_audio_state() -> crate::SystemAudioState {
+    apply_system_audio_patch(&crate::SystemAudioPatch::default())
+}
+
+/// Apply optional volume/mute changes to Windows default render/capture endpoints and return updated state.
+pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::SystemAudioState {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::ptr::null_mut;
+
+        #[repr(C)]
+        struct Guid {
+            data1: u32,
+            data2: u16,
+            data3: u16,
+            data4: [u8; 8],
+        }
+
+        const CLSID_MMDEVICE_ENUMERATOR: Guid = Guid {
+            data1: 0xBCDE_0395,
+            data2: 0xE52F,
+            data3: 0x467C,
+            data4: [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E],
+        };
+        const IID_IMMDEVICE_ENUMERATOR: Guid = Guid {
+            data1: 0xA956_64D2,
+            data2: 0x9614,
+            data3: 0x4F35,
+            data4: [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6],
+        };
+        const IID_IAUDIO_ENDPOINT_VOLUME: Guid = Guid {
+            data1: 0x5CDF_2C82,
+            data2: 0x841E,
+            data3: 0x4546,
+            data4: [0x97, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A],
+        };
+
+        type CoInitExFn = unsafe extern "system" fn(*mut c_void, u32) -> i32;
+        type CoCreateInstFn =
+            unsafe extern "system" fn(*const Guid, *mut c_void, u32, *const Guid, *mut *mut c_void) -> i32;
+        type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+        type GetDefaultEndpointFn =
+            unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
+        type ActivateFn =
+            unsafe extern "system" fn(*mut c_void, *const Guid, u32, *mut c_void, *mut *mut c_void) -> i32;
+        type SetMasterScalarFn =
+            unsafe extern "system" fn(*mut c_void, f32, *const Guid) -> i32;
+        type GetMasterScalarFn = unsafe extern "system" fn(*mut c_void, *mut f32) -> i32;
+        type SetMuteFn = unsafe extern "system" fn(*mut c_void, i32, *const Guid) -> i32;
+        type GetMuteFn = unsafe extern "system" fn(*mut c_void, *mut i32) -> i32;
+
+        extern "system" {
+            fn LoadLibraryA(name: *const u8) -> *mut c_void;
+            fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+        }
+
+        let mut state = crate::SystemAudioState {
+            backend: "Windows Core Audio".to_string(),
+            ..Default::default()
+        };
+
+        unsafe {
+            let ole32 = LoadLibraryA(c"ole32.dll".as_ptr().cast());
+            if ole32.is_null() {
+                state.backend = "Unavailable".to_string();
+                return state;
+            }
+            let p_init = GetProcAddress(ole32, c"CoInitializeEx".as_ptr().cast());
+            let p_create = GetProcAddress(ole32, c"CoCreateInstance".as_ptr().cast());
+            if p_init.is_null() || p_create.is_null() {
+                state.backend = "Unavailable".to_string();
+                return state;
+            }
+            let co_init = std::mem::transmute::<*mut c_void, CoInitExFn>(p_init);
+            let co_create = std::mem::transmute::<*mut c_void, CoCreateInstFn>(p_create);
+            let _ = co_init(null_mut(), 0x2); // COINIT_APARTMENTTHREADED
+
+            let mut enum_ptr: *mut c_void = null_mut();
+            let hr = co_create(
+                &CLSID_MMDEVICE_ENUMERATOR,
+                null_mut(),
+                1 | 4 | 16, // CLSCTX_ALL
+                &IID_IMMDEVICE_ENUMERATOR,
+                &mut enum_ptr,
+            );
+            if hr < 0 || enum_ptr.is_null() {
+                return state;
+            }
+
+            let enum_vtbl = *(enum_ptr as *const *const *mut c_void);
+            let enum_release = std::mem::transmute::<*mut c_void, ReleaseFn>(*enum_vtbl.add(2));
+            let get_default =
+                std::mem::transmute::<*mut c_void, GetDefaultEndpointFn>(*enum_vtbl.add(4));
+
+            let handle_flow = |data_flow: u32,
+                               set_vol: Option<u8>,
+                               set_mute: Option<bool>|
+             -> (Option<u8>, Option<bool>) {
+                let mut dev_ptr: *mut c_void = null_mut();
+                if get_default(enum_ptr, data_flow, 0, &mut dev_ptr) < 0 || dev_ptr.is_null() {
+                    return (None, None);
+                }
+                let dev_vtbl = *(dev_ptr as *const *const *mut c_void);
+                let dev_release = std::mem::transmute::<*mut c_void, ReleaseFn>(*dev_vtbl.add(2));
+                let activate = std::mem::transmute::<*mut c_void, ActivateFn>(*dev_vtbl.add(3));
+
+                let mut ep_ptr: *mut c_void = null_mut();
+                let act_hr = activate(
+                    dev_ptr,
+                    &IID_IAUDIO_ENDPOINT_VOLUME,
+                    1 | 4 | 16,
+                    null_mut(),
+                    &mut ep_ptr,
+                );
+                dev_release(dev_ptr);
+                if act_hr < 0 || ep_ptr.is_null() {
+                    return (None, None);
+                }
+
+                let ep_vtbl = *(ep_ptr as *const *const *mut c_void);
+                let ep_release = std::mem::transmute::<*mut c_void, ReleaseFn>(*ep_vtbl.add(2));
+                let set_scalar =
+                    std::mem::transmute::<*mut c_void, SetMasterScalarFn>(*ep_vtbl.add(7));
+                let get_scalar =
+                    std::mem::transmute::<*mut c_void, GetMasterScalarFn>(*ep_vtbl.add(9));
+                let set_mute_fn = std::mem::transmute::<*mut c_void, SetMuteFn>(*ep_vtbl.add(14));
+                let get_mute_fn = std::mem::transmute::<*mut c_void, GetMuteFn>(*ep_vtbl.add(15));
+
+                if let Some(v) = set_vol {
+                    let _ = set_scalar(ep_ptr, (v.min(100) as f32) / 100.0, std::ptr::null());
+                }
+                if let Some(m) = set_mute {
+                    let _ = set_mute_fn(ep_ptr, if m { 1 } else { 0 }, std::ptr::null());
+                }
+
+                let mut scalar: f32 = 0.0;
+                let vol_out = if get_scalar(ep_ptr, &mut scalar) >= 0 {
+                    Some((scalar * 100.0).round().clamp(0.0, 100.0) as u8)
+                } else {
+                    None
+                };
+                let mut muted_raw: i32 = 0;
+                let mute_out = if get_mute_fn(ep_ptr, &mut muted_raw) >= 0 {
+                    Some(muted_raw != 0)
+                } else {
+                    None
+                };
+
+                ep_release(ep_ptr);
+                (vol_out, mute_out)
+            };
+
+            let (sys_vol, sys_mute) = handle_flow(0, patch.system_volume, patch.system_muted);
+            let (mic_vol, mic_mute) = handle_flow(1, patch.mic_level, patch.mic_muted);
+            state.system_volume = sys_vol;
+            state.system_muted = sys_mute;
+            state.mic_level = mic_vol;
+            state.mic_muted = mic_mute;
+
+            enum_release(enum_ptr);
+        }
+        state
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = patch;
+        crate::SystemAudioState::default()
     }
 }
 
