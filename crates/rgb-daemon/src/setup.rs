@@ -6,8 +6,10 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, Serialize)]
 pub struct PawnioDiagStatus {
     pub dll_installed: bool,
+    pub sys_driver_installed: bool,
     pub intel_i801_module: bool,
     pub amd_piix4_module: bool,
+    pub lhm_installed: bool,
 }
 
 fn candidate_pawnio_dirs() -> Vec<PathBuf> {
@@ -18,20 +20,39 @@ fn candidate_pawnio_dirs() -> Vec<PathBuf> {
         }
     }
     dirs.push(PathBuf::from("."));
-    if let Ok(pf) = std::env::var("ProgramFiles") {
-        dirs.push(PathBuf::from(pf).join("PawnIO"));
+    for env_key in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+        if let Ok(pf) = std::env::var(env_key) {
+            dirs.push(PathBuf::from(pf).join("PawnIO"));
+        }
     }
     dirs.push(PathBuf::from(r"C:\Program Files\PawnIO"));
+    dirs.push(PathBuf::from(r"C:\Windows\System32\drivers"));
+    dirs.push(PathBuf::from(r"C:\Windows\System32"));
     dirs
+}
+
+pub fn check_lhm_installed() -> bool {
+    let mut candidates = Vec::new();
+    for env_key in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+        if let Ok(base) = std::env::var(env_key) {
+            candidates.push(PathBuf::from(base).join("LibreHardwareMonitor").join("LibreHardwareMonitor.exe"));
+        }
+    }
+    candidates.push(PathBuf::from(r"C:\Program Files\LibreHardwareMonitor\LibreHardwareMonitor.exe"));
+    candidates.into_iter().any(|p| p.is_file())
 }
 
 pub fn check_pawnio_status() -> PawnioDiagStatus {
     let dirs = candidate_pawnio_dirs();
     let has = |name: &str| dirs.iter().any(|d| d.join(name).is_file());
+    let dll_found = has("PawnIOLib.dll");
+    let sys_found = has("PawnIO.sys");
     PawnioDiagStatus {
-        dll_installed: has("PawnIOLib.dll"),
+        dll_installed: dll_found || sys_found,
+        sys_driver_installed: sys_found,
         intel_i801_module: has("SmbusI801.bin"),
         amd_piix4_module: has("SmbusPIIX4.bin"),
+        lhm_installed: check_lhm_installed(),
     }
 }
 

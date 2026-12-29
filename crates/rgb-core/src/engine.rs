@@ -2,9 +2,9 @@ use crate::ambience::{smooth_ambience_color, ScreenSampler};
 use crate::device::BoxedDevice;
 use crate::lhm::{poll_lhm, LhmSnapshot};
 use crate::types::{
-    AppConfig, DeviceInfo, DeviceSnapshot, DeviceState, Effect, HistoryEntry, MouseTuningInfo,
-    MouseTuningPatch,
-    PersistedState, ProcessRule, Profile, RawBatteryInfo, RgbColor, TrayIconStyle, UiMode,
+    AppConfig, DeviceInfo, DeviceSnapshot, DeviceState, Effect, HistoryEntry, HotkeyBinding,
+    MouseTuningInfo, MouseTuningPatch, PersistedState, ProcessRule, Profile, RawBatteryInfo,
+    RgbColor, TrayIconStyle, UiMode,
 };
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -112,13 +112,20 @@ fn format_color_hex(c: RgbColor) -> String {
 impl RgbEngine {
     pub fn new(
         devices: Vec<BoxedDevice>,
-        config: AppConfig,
+        mut config: AppConfig,
         state_path: Option<PathBuf>,
     ) -> Arc<Self> {
         let persisted = state_path
             .as_ref()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|raw| serde_json::from_str::<PersistedState>(&raw).ok());
+
+        if let Some(rules) = persisted.as_ref().and_then(|ps| ps.process_rules.clone()) {
+            config.automation.process_rules = rules;
+        }
+        if let Some(hk) = persisted.as_ref().and_then(|ps| ps.hotkeys.clone()) {
+            config.automation.hotkeys = hk;
+        }
 
         let default_effect = config.default_effect.clone();
         let dev_count = devices.len();
@@ -335,6 +342,28 @@ impl RgbEngine {
 
     pub fn process_rules(&self) -> Vec<ProcessRule> {
         lock_unpoisoned(&self.config).automation.process_rules.clone()
+    }
+
+    pub fn hotkeys(&self) -> Vec<HotkeyBinding> {
+        lock_unpoisoned(&self.config).automation.hotkeys.clone()
+    }
+
+    pub fn set_process_rules(&self, rules: Vec<ProcessRule>) {
+        {
+            let mut cfg = lock_unpoisoned(&self.config);
+            cfg.automation.process_rules = rules;
+        }
+        self.persist_state();
+        let _ = self.events_tx.send(EngineEvent::StateUpdated);
+    }
+
+    pub fn set_hotkeys(&self, hotkeys: Vec<HotkeyBinding>) {
+        {
+            let mut cfg = lock_unpoisoned(&self.config);
+            cfg.automation.hotkeys = hotkeys;
+        }
+        self.persist_state();
+        let _ = self.events_tx.send(EngineEvent::StateUpdated);
     }
 
     pub fn poll_device_batteries(&self) -> Vec<(DeviceInfo, RawBatteryInfo)> {
@@ -963,6 +992,13 @@ impl RgbEngine {
         let language = lock_unpoisoned(&self.language).clone();
         let preferred_ui = *lock_unpoisoned(&self.preferred_ui);
         let tray_icon_style = *lock_unpoisoned(&self.tray_icon_style);
+        let (process_rules, hotkeys) = {
+            let cfg = lock_unpoisoned(&self.config);
+            (
+                cfg.automation.process_rules.clone(),
+                cfg.automation.hotkeys.clone(),
+            )
+        };
         let devices = {
             let guard = lock_unpoisoned(&self.devices);
             guard
@@ -985,6 +1021,8 @@ impl RgbEngine {
             language,
             preferred_ui,
             tray_icon_style,
+            process_rules: Some(process_rules),
+            hotkeys: Some(hotkeys),
         };
         if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
             let tmp = path.with_extension("json.tmp");

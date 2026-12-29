@@ -51,8 +51,8 @@ pub fn detect_default_lang() -> Lang {
 
 pub fn tr(lang: Lang, key: &str) -> &'static str {
     match (lang, key) {
-        (Lang::En, "subtitle") => "Unified Multi-Vendor Rust RGB Controller",
-        (Lang::Tr, "subtitle") => "Çok Markalı Yerel Rust RGB Kontrolcüsü",
+        (Lang::En, "subtitle") => "Unified Multi-Vendor Hardware Hub — RGB, Fan & Pump Control, Wireless Battery & Home Assistant",
+        (Lang::Tr, "subtitle") => "Birleşik Çoklu Marka Donanım Merkezi — RGB, Fan & Pompa Kontrolü, Kablosuz Pil & Home Assistant",
 
         (Lang::En, "perf_pill") => "Service ~6 MB · UI ~60 MB",
         (Lang::Tr, "perf_pill") => "Servis ~6 MB · UI ~60 MB",
@@ -130,6 +130,24 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
 
         (Lang::En, "btn_cancel") => "Cancel",
         (Lang::Tr, "btn_cancel") => "İptal",
+
+        (Lang::En, "btn_close") => "Close",
+        (Lang::Tr, "btn_close") => "Kapat",
+
+        (Lang::En, "browse_exe") => "Browse .exe...",
+        (Lang::Tr, "browse_exe") => ".exe Seç...",
+
+        (Lang::En, "add_rule") => "+ Add Rule",
+        (Lang::Tr, "add_rule") => "+ Kural Ekle",
+
+        (Lang::En, "add_hotkey") => "+ Add Hotkey",
+        (Lang::Tr, "add_hotkey") => "+ Kısayol Ekle",
+
+        (Lang::En, "set_web_ui_addr") => "Set Web UI Address",
+        (Lang::Tr, "set_web_ui_addr") => "Web UI Adresini Ayarla",
+
+        (Lang::En, "installed_idle") => "Installed (idle)",
+        (Lang::Tr, "installed_idle") => "Kurulu (boşta)",
 
         (Lang::En, "prof_name_ph") => "Scenario name",
         (Lang::Tr, "prof_name_ph") => "Senaryo adı",
@@ -309,8 +327,8 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "nav_dashboard") => "RGB Studio",
         (Lang::Tr, "nav_dashboard") => "RGB Stüdyo",
 
-        (Lang::En, "nav_battery") => "Power & Battery",
-        (Lang::Tr, "nav_battery") => "Pil Durumu",
+        (Lang::En, "nav_battery") => "Battery",
+        (Lang::Tr, "nav_battery") => "Pil",
 
         (Lang::En, "nav_fan") => "Fans & Cooling",
         (Lang::Tr, "nav_fan") => "Fan & Soğutma",
@@ -342,11 +360,11 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "bat_title") => "Wireless Battery Dashboard",
         (Lang::Tr, "bat_title") => "Kablosuz Pil Takip Paneli",
 
-        (Lang::En, "bat_desc") => "Battery Hub-inspired wireless peripheral monitor: live %, mV voltage, Smart Sleep state, 24h drain history & tray tooltip summary.",
-        (Lang::Tr, "bat_desc") => "Battery Hub esintili kablosuz çevre birimi takibi: canlı %, mV voltaj, akıllı uyku algılama, 24 saatlik tüketim grafiği ve tepsi özeti.",
+        (Lang::En, "bat_desc") => "Wireless peripheral battery monitor: live %, mV voltage, Smart Sleep state, 24h drain history & tray tooltip summary.",
+        (Lang::Tr, "bat_desc") => "Kablosuz çevre birimi pil takibi: canlı %, mV voltaj, akıllı uyku algılama, 24 saatlik tüketim grafiği ve tepsi özeti.",
 
-        (Lang::En, "bat_settings_title") => "Battery Hub Settings",
-        (Lang::Tr, "bat_settings_title") => "Battery Hub Ayarları",
+        (Lang::En, "bat_settings_title") => "Power & Battery Settings",
+        (Lang::Tr, "bat_settings_title") => "Güç & Pil Ayarları",
 
         (Lang::En, "bat_empty") => "No wireless peripherals detected yet. Click Refresh or wake your mouse/keyboard.",
         (Lang::Tr, "bat_empty") => "Henüz kablosuz cihaz algılanmadı. Yenile'ye basın veya farenizi/klavyenizi uyandırın.",
@@ -354,8 +372,8 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "fan_title") => "Fan & Pump Control",
         (Lang::Tr, "fan_title") => "Fan ve Pompa Kontrolü",
 
-        (Lang::En, "fan_desc") => "FanControl-inspired thermal curve & mix engine: NVIDIA NVAPI, NZXT Kraken HID, and PawnIO Super I/O with BIOS/Auto fail-safe.",
-        (Lang::Tr, "fan_desc") => "FanControl esintili termal eğri ve mix motoru: NVIDIA NVAPI, NZXT Kraken HID ve BIOS/Auto korumalı PawnIO Super I/O.",
+        (Lang::En, "fan_desc") => "Thermal curve & mix engine: NVIDIA NVAPI, NZXT Kraken HID, and PawnIO Super I/O with BIOS/Auto fail-safe.",
+        (Lang::Tr, "fan_desc") => "Termal eğri ve mix motoru: NVIDIA NVAPI, NZXT Kraken HID ve BIOS/Auto korumalı PawnIO Super I/O.",
 
         (Lang::En, "fan_settings_title") => "Fan Control Settings & Fail-Safe",
         (Lang::Tr, "fan_settings_title") => "Fan Kontrol Ayarları ve Güvenlik",
@@ -471,20 +489,23 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "settings_lbl_lang") => "Interface Language:",
         (Lang::Tr, "settings_lbl_lang") => "Arayüz Dili:",
 
-        (Lang::En, "settings_lbl_uimode") => "Default Tray Interface:",
-        (Lang::Tr, "settings_lbl_uimode") => "Varsayılan Görev Çubuğu Arayüzü:",
+        (Lang::En, "settings_lbl_uimode") => "User Interface Style Selection:",
+        (Lang::Tr, "settings_lbl_uimode") => "Kullanıcı Arayüzü Stili Seçimi:",
 
-        (Lang::En, "settings_use_win_ui") => "Windows UI (Default)",
-        (Lang::Tr, "settings_use_win_ui") => "Windows UI (Varsayılan)",
+        (Lang::En, "settings_use_win_ui") => "Classic UI",
+        (Lang::Tr, "settings_use_win_ui") => "Klasik UI",
 
-        (Lang::En, "settings_use_web_ui") => "Web UI (Low RAM)",
-        (Lang::Tr, "settings_use_web_ui") => "Web UI (Düşük RAM)",
+        (Lang::En, "settings_use_modern_ui") => "Modern UI (HeroUI)",
+        (Lang::Tr, "settings_use_modern_ui") => "Modern UI (HeroUI)",
+
+        (Lang::En, "settings_use_web_ui") => "Web UI (:7878)",
+        (Lang::Tr, "settings_use_web_ui") => "Web UI (:7878)",
 
         (Lang::En, "settings_uimode_hint") => {
-            "Windows UI opens by default. Switch to Web UI if you prefer zero desktop window RAM (~5 MB total background usage)."
+            "Modern UI (HeroUI) opens by default. Select a different style and click Restart to Apply."
         }
         (Lang::Tr, "settings_uimode_hint") => {
-            "Varsayılan olarak Windows UI açılır. Daha düşük RAM kullanımı isterseniz Web UI seçebilirsiniz (~5 MB toplam arka plan kullanımı)."
+            "Modern UI (HeroUI) varsayılan olarak açılır. Farklı bir stil seçip Uygulamak için Yeniden Başlat'a tıklayın."
         }
 
         (Lang::En, "settings_lbl_tray_icon") => "System Tray Icon:",
@@ -564,8 +585,8 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "setup_opt_desktop") => "Create Desktop shortcut",
         (Lang::Tr, "setup_opt_desktop") => "Masaüstü kısayolu oluştur",
 
-        (Lang::En, "setup_opt_conflicts") => "Stop conflicting RGB suites (G HUB, iCUE, CAM, Synapse...)",
-        (Lang::Tr, "setup_opt_conflicts") => "Çakışan üretici RGB yazılımlarını durdur (G HUB, iCUE, CAM, Synapse...)",
+        (Lang::En, "setup_opt_conflicts") => "Stop conflicting vendor RGB lighting services",
+        (Lang::Tr, "setup_opt_conflicts") => "Çakışan üretici RGB aydınlatma servislerini durdur",
 
         (Lang::En, "setup_opt_keep_cfg") => "Keep config.toml & state.json when uninstalling",
         (Lang::Tr, "setup_opt_keep_cfg") => "Kaldırırken config.toml ve state.json ayarlarını koru",
@@ -690,6 +711,12 @@ mod tests {
             "done_open_log",
             "done_open_app",
             "btn_browse",
+            "btn_close",
+            "browse_exe",
+            "add_rule",
+            "add_hotkey",
+            "set_web_ui_addr",
+            "installed_idle",
         ];
         for k in keys {
             assert_ne!(tr(Lang::En, k), "?", "missing EN key {k}");

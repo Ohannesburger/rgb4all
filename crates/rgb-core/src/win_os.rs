@@ -165,7 +165,7 @@ pub fn acquire_single_ui_lock_or_focus() -> bool {
             let handle = CreateMutexW(null(), 0, mutex_name.as_ptr());
             if !handle.is_null() {
                 if GetLastError() == ERROR_ALREADY_EXISTS {
-                    focus_existing_rgb4all_window();
+                    let _ = focus_existing_rgb4all_window();
                     return false;
                 }
                 UI_MUTEX.store(handle, Ordering::SeqCst);
@@ -179,55 +179,78 @@ pub fn acquire_single_ui_lock_or_focus() -> bool {
     }
 }
 
-#[cfg(windows)]
-fn focus_existing_rgb4all_window() {
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND};
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
-        ShowWindow, SW_RESTORE,
-    };
+/// Restore and focus an existing `rgb4all` desktop UI window (including minimized frameless Tauri windows).
+pub fn focus_existing_rgb4all_window() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetWindowTextW,
+            GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+            SW_SHOW,
+        };
 
-    unsafe extern "system" fn enum_cb(hwnd: HWND, _lparam: isize) -> i32 {
-        if IsWindowVisible(hwnd) == 0 {
-            return 1;
-        }
-        let mut pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, &mut pid);
-        let my_pid = std::process::id();
-        if pid == 0 || pid == my_pid {
-            return 1;
-        }
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return 1;
-        }
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
-        CloseHandle(h);
-        if ok != 0 {
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let file = path
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if file == "rgb4all.exe" || file == "rgb4all-ui.exe" {
-                if IsIconic(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_RESTORE);
-                }
-                SetForegroundWindow(hwnd);
-                return 0;
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: isize) -> i32 {
+            let mut title_buf = [0u16; 256];
+            let tlen = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
+            if tlen <= 0 {
+                return 1;
             }
+            let title = String::from_utf16_lossy(&title_buf[..tlen as usize]).to_ascii_lowercase();
+            if !title.starts_with("rgb4all") {
+                return 1;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            let my_pid = std::process::id();
+            if pid == 0 || pid == my_pid {
+                return 1;
+            }
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return 1;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+            CloseHandle(h);
+            if ok != 0 {
+                let path = String::from_utf16_lossy(&buf[..len as usize]);
+                let file = path
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if file == "rgb4all.exe" || file == "rgb4all-ui.exe" {
+                    AllowSetForegroundWindow(pid);
+                    if IsIconic(hwnd) != 0 {
+                        ShowWindow(hwnd, SW_RESTORE);
+                    } else {
+                        ShowWindow(hwnd, SW_SHOW);
+                    }
+                    BringWindowToTop(hwnd);
+                    SetForegroundWindow(hwnd);
+                    if lparam != 0 {
+                        *(lparam as *mut bool) = true;
+                    }
+                    return 0;
+                }
+            }
+            1
         }
-        1
-    }
 
-    unsafe {
-        EnumWindows(Some(enum_cb), 0);
+        let mut found = false;
+        unsafe {
+            EnumWindows(Some(enum_cb), &mut found as *mut bool as isize);
+        }
+        found
+    }
+    #[cfg(not(windows))]
+    {
+        false
     }
 }
 
@@ -873,6 +896,15 @@ pub fn write_clipboard_text(text: &str) -> bool {
 
 /// Open a native Windows file dialog (`GetOpenFileNameW`) filtered to `.json` files.
 pub fn browse_for_json_file(title: &str) -> Option<PathBuf> {
+    browse_for_file(title, "JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0\0")
+}
+
+/// Open a native Windows file dialog (`GetOpenFileNameW`) filtered to `.exe` executables.
+pub fn browse_for_exe_file(title: &str) -> Option<PathBuf> {
+    browse_for_file(title, "Executables (*.exe)\0*.exe\0All Files (*.*)\0*.*\0\0")
+}
+
+fn browse_for_file(title: &str, filter_spec: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         use std::ffi::{c_void, OsStr};
@@ -916,7 +948,7 @@ pub fn browse_for_json_file(title: &str) -> Option<PathBuf> {
         const OFN_NOCHANGEDIR: u32 = 0x0000_0008;
         const OFN_EXPLORER: u32 = 0x0008_0000;
 
-        let filter: Vec<u16> = OsStr::new("JSON Files (*.json)\0*.json\0All Files (*.*)\0*.*\0\0")
+        let filter: Vec<u16> = OsStr::new(filter_spec)
             .encode_wide()
             .collect();
         let title_w: Vec<u16> = OsStr::new(title).encode_wide().chain(Some(0)).collect();
@@ -959,7 +991,7 @@ pub fn browse_for_json_file(title: &str) -> Option<PathBuf> {
     }
     #[cfg(not(windows))]
     {
-        let _ = title;
+        let _ = (title, filter_spec);
         None
     }
 }
@@ -1047,6 +1079,38 @@ pub fn read_ram_details() -> Option<(f32, f32, f32)> {
 /// Read system physical RAM utilization (0.0..=100.0) using Win32 `GlobalMemoryStatusEx`.
 pub fn read_ram_usage_pct() -> Option<f32> {
     read_ram_details().map(|(_, _, pct)| pct)
+}
+
+/// Read system drive (`C:\`) disk usage `(used_gb, total_gb, used_pct)` via `GetDiskFreeSpaceExW`.
+pub fn read_system_disk_usage() -> Option<(f32, f32, f32)> {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetDiskFreeSpaceExW(
+                lp_directory_name: *const u16,
+                lp_free_bytes_available_to_caller: *mut u64,
+                lp_total_number_of_bytes: *mut u64,
+                lp_total_number_of_free_bytes: *mut u64,
+            ) -> i32;
+        }
+        let path_w: [u16; 4] = [b'C' as u16, b':' as u16, b'\\' as u16, 0];
+        let mut avail = 0u64;
+        let mut total = 0u64;
+        let mut free = 0u64;
+        let ok = unsafe { GetDiskFreeSpaceExW(path_w.as_ptr(), &mut avail, &mut total, &mut free) };
+        if ok != 0 && total > 0 {
+            let total_gb = total as f64 / (1024.0 * 1024.0 * 1024.0);
+            let free_gb = free as f64 / (1024.0 * 1024.0 * 1024.0);
+            let used_gb = (total_gb - free_gb).max(0.0);
+            let used_pct = ((used_gb / total_gb) * 100.0).clamp(0.0, 100.0);
+            return Some((used_gb as f32, total_gb as f32, used_pct as f32));
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
 }
 
 /// Read Windows system uptime in seconds via `GetTickCount64`.

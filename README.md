@@ -19,15 +19,15 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.8.3-00b4ff" alt="Release v0.8.3">
+  <img src="https://img.shields.io/badge/release-v0.8.4-00b4ff" alt="Release v0.8.4">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Idle%20RAM-~6%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="~6 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
 
-<p align="center"><img src="docs/hero-v0.8.0-en.png" width="880" alt="rgb4all native Windows UI showcase"><br>
-<sub><a href="assets/brand-kit/videos/01-website-hero-16x9.mp4"><b>Watch 10s Flagship Hero Video (1080p MP4)</b></a> &nbsp;|&nbsp; <a href="https://rgb4all.com"><b>rgb4all.com</b></a></sub></p>
+<p align="center"><img src="docs/hero-v0.8.4-en.png" width="880" alt="rgb4all v0.8.4 Modern UI showcase"><br>
+<sub><a href="assets/brand-kit/videos/01-website-hero-16x9.mp4"><b>Watch 10s Flagship Hero Video (1080p MP4)</b></a> &nbsp;|&nbsp; <a href="assets/brand-kit/v0.8.4-modern-ui-brand-kit.png"><b>v0.8.4 Brand Kit</b></a> &nbsp;|&nbsp; <a href="https://rgb4all.com"><b>rgb4all.com</b></a></sub></p>
 
 ---
 
@@ -47,7 +47,7 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 ---
 
-## What you can do (`v0.8.0`)
+## What you can do (`v0.8.4`)
 
 - **Modular Add-on Plugins (0% overhead until installed):**
   - **Home Assistant (`plugin-ha`):** REST API + `rumqttc` MQTT Auto-Discovery bridge exposing **`PC Online` (LWT)**, **CPU/GPU/Estimated PC Power (W)**, **CPU/GPU Load (%)**, **RAM Usage (%)**, temperatures, RPMs, RGB light/profile select, fan preset/active switch, and wireless battery % sensors. Includes curated **Favorites (vector heart icon)**, **RGB Lights**, **Switches & Fans**, **Scenes**, **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + 150 ms + `hs_color`), and automatic return to `FOLLOW_VIDEO: STANDARD` when PC sync is disabled.
@@ -55,7 +55,7 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
   - **Fans & Cooling (`plugin-fan`):** Thermal curve & mix engine across **NVIDIA NVAPI**, **NZXT Kraken USB HID**, and **PawnIO Super I/O & Intel MSR**, featuring a 2D interactive curve editor, 3-way **FanControl `.json` import**, 4 **Zero-RPM presets**, **Pump Safety Floor (`≥40%`)**, **`% PWM` / `RPM` unit toggle**, **Global & Per-Fan Tester**, **Fan Identifier (Δ RPM spike)**, and BIOS/Auto fail-safe.
 - **One-Click `User Hardware Report`:** Generate an anonymized `User Hardware Report.json` (zero PII) straight from **Settings** into the install folder for community hardware support.
 - **Always-Live Telemetry (`GPU °C · CPU °C` + Power/Load/RAM):** Polls LibreHardwareMonitor in the background with native **NVAPI / NVML / Win32 / PawnIO** fallback — works even with LHM closed.
-- **Hardware-Focused Navigation & Unified Experience:** Clean single-exe `rgb4all.exe` with **RGB Studio · Hardware · Profiles · Power & Battery · Fans & Cooling · Automation · Settings**, 60Hz transitions, speed slider, branded `.msi` installer, and self-evacuating `uninstall.exe`.
+- **Modern UI (HeroUI) Default + Classic UI Parity + Web UI (`:7878`):** Frameless Tauri v2 desktop window with integrated titlebar controls, collapsed hamburger sidebar by default, 8 Porsche Iconic Accent palettes, Light/Dark/System themes, and 6 consolidated tabs (**RGB Studio · Hardware · Battery · Fans & Cooling · Home Assistant · Settings**). Switch anytime between **Modern UI (HeroUI)**, **Classic UI**, and **Web UI** in Settings.
 
 - **Unified Single-Exe (`rgb4all.exe`) + Dedicated `uninstall.exe` + Web UI (`:7878`)** — Launching `rgb4all.exe` opens the frameless native Rust Windows UI and auto-starts the background daemon; switch to Web UI in Settings for ultra-low `~5 MB` RAM usage (`Use Windows UI` / `Use Web UI` synced between both UIs). Includes a branded WiX `.msi` installer (`rgb4all-v0.8.2-installer-x64.msi`) and non-freezing self-evacuating `uninstall.exe`.
 
@@ -202,7 +202,7 @@ flowchart TD
 ## Quick Start
 
 ### 1. Install via `.msi` Wizard or Run Portable
-1. Download **`rgb4all-v0.8.3-installer-x64.msi`** (recommended) or **`rgb4all-v0.8.3-portable-windows-x86_64.zip`** from [**Latest Stable Release (v0.8.3)**](https://github.com/Ohannesburger/rgb4all/releases/latest).
+1. Download **`rgb4all-v0.8.4-installer-x64.msi`** (recommended) or **`rgb4all-v0.8.4-portable-windows-x86_64.zip`** from [**Latest Stable Release (v0.8.4)**](https://github.com/Ohannesburger/rgb4all/releases/latest).
 2. *(Optional — Intel Corsair & AMD AM4/AM5 SMBus DRAM only)* Install the signed [**PawnIO**](https://pawnio.eu) driver, place `SmbusI801.bin` (**Intel**) and/or `SmbusPIIX4.bin` (**AMD**) next to `rgb4all.exe` (or in `C:\Program Files\PawnIO\`), set `safe_mode = false` under `[drivers.corsair]` / `[drivers.amd]`, and run `rgb4all.exe` as Administrator. Both Intel and AMD SMBus drivers work side-by-side.
 3. Launch `rgb4all.exe` — it opens the frameless Windows UI and auto-starts the background daemon (`serve`) in the Windows System Tray. You can enable **"Start rgb4all with Windows"** under **System & Updates**, or use `Check for updates...` in the tray/UI for one-click SHA-256 verified updates.
 
@@ -263,7 +263,8 @@ cargo build --release
 - **`v0.6.1` *(Unified Single-Exe, Frameless UI, Headset Preview & Branded Installer)*:** Merged desktop UI + daemon into **one `rgb4all.exe`** (Windows UI default, Web UI optional for ~5 MB RAM), strict single-instance focus lock, frameless integrated window controls + full-box lightbulb-cat logo, dedicated **`uninstall.exe`**, **Headset** support & live rig preview, branded `.msi` wizard graphics, and `installer` / `portable` release naming.
 - **`v0.6.2` *(Tray Quit Sync, Startup Toggles, 15 Effects / 28 Presets & Non-Freezing Uninstaller)*:** Fixed Tray Quit leaving UI open / resurrecting daemon, fixed `pill_toggle_switch` responsiveness + added **"Start with Windows"** (`HKCU\...\Run` / Task Scheduler), made `uninstall.exe` self-evacuate to `%TEMP%` & run asynchronously without freezing when *"Keep my settings"* is checked, capped top Quick Profiles at **10**, and added **16 Global Color swatches + 15 effects + 18 extra presets** in the **Master Control pull-down**.
 - **`v0.7.0–v0.8.2` *(Battery, Fan & Compact UI)*:** Modular **Power & Battery** (`plugin-battery`, incl. Logitech PRO X Wireless Headset & DualSense) and **Fans & Cooling** (`plugin-fan`, 2D curve editor, FanControl `.json` import, RPM/% toggle, Pump Safety Floor, Global/Per-Fan Tester & Identifier), compact frameless titlebar, unified pill UI, missing driver warnings with official download links, and Logitech HID++ 2.0 **mouse DPI & Polling Rate** tuning.
-- **`v0.8.0–v0.8.2` *(Current — Home Assistant Integration, Power Telemetry, DXGI & Clipboard Fixes)*:** Optional `plugin-ha` (16th workspace crate) with **REST + MQTT Auto-Discovery**, **LWT `PC Online`**, **CPU / GPU / Estimated PC Power (W)**, **CPU / GPU Load (%)**, **RAM Usage (%)**, curated **Favorites (vector heart icon)** / **RGB Lights** / **Switches & Fans** / **Scenes** + searchable **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + auto-restore to `FOLLOW_VIDEO: STANDARD`), **DXGI monitor/HDR switch crash fix**, global **Win32 `Ctrl+C`/`Ctrl+X`/`Ctrl+V`**, and one-click **`User Hardware Report`** button in Settings.
+- **`v0.8.0–v0.8.3` *(Home Assistant, Power Telemetry, DXGI & Clipboard Fixes)*:** Optional `plugin-ha` (16th workspace crate) with **REST + MQTT Auto-Discovery**, **LWT `PC Online`**, **CPU / GPU / Estimated PC Power (W)**, **CPU / GPU Load (%)**, **RAM Usage (%)**, curated **Favorites (vector heart icon)** / **RGB Lights** / **Switches & Fans** / **Scenes** + searchable **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + auto-restore to `FOLLOW_VIDEO: STANDARD`), **DXGI monitor/HDR switch crash fix**, global **Win32 `Ctrl+C`/`Ctrl+X`/`Ctrl+V`**, and one-click **`User Hardware Report`** button in Settings.
+- **`v0.8.4` *(Current — Modern UI (HeroUI) Default, 6-Tab Consolidation, Fan RPM Editor & Classic Parity)*:** Launched the frameless **Modern UI (HeroUI)** as the default desktop experience (`rgb-ui-tauri` 17th crate) with 8 Porsche Iconic Accent palettes, collapsed-by-default hamburger sidebar, 5s Hardware CPU/GPU/RAM/Disk telemetry + PawnIO/LHM alerts, Active/Passive Battery split + Bluetooth/BLE deduplication, full-width `% PWM` / `RPM` interactive fan curve editor (`+ Add Custom Curve`, editable point cards), tray double-click restore for minimized frameless windows, curated 12 built-in profiles (removed `Off`, `Sunset` & 14 single-color presets), and full Classic UI feature parity.
 - **`v0.9` *(Planned)*:** **Bug Squash & Code-Signed App** — stability polish and signed MSI / `.exe` releases for SmartScreen-free installation.
 - **`v1.0` *(Planned)*:** **Feature-Complete Major Release** — full stable public release.
 

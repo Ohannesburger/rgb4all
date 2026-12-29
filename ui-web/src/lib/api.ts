@@ -1,0 +1,818 @@
+export interface RgbColor {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export type Effect =
+  | { type: "Off" }
+  | { type: "Static"; color: RgbColor }
+  | { type: "Breathing"; color: RgbColor; speed: number }
+  | { type: "Rainbow"; speed: number }
+  | { type: "Wave"; colors: RgbColor[]; speed: number }
+  | {
+      type: "TempReactive";
+      source: string;
+      low_c: number;
+      high_c: number;
+      cold_color: RgbColor;
+      hot_color: RgbColor;
+    }
+  | { type: "ScreenAmbience"; speed: number }
+  | { type: "ColorPulse"; color: RgbColor; secondary: RgbColor; speed: number }
+  | { type: "SpectrumCycle"; speed: number }
+  | { type: "Cyberpunk"; speed: number }
+  | { type: "Aurora"; speed: number }
+  | { type: "Sunset"; speed: number }
+  | { type: "Candle"; color: RgbColor; speed: number }
+  | { type: "Strobe"; color: RgbColor; speed: number }
+  | { type: "Police"; speed: number };
+
+export type DeviceKind =
+  | "Keyboard"
+  | "Mouse"
+  | "Headset"
+  | "Gamepad"
+  | "Cooler"
+  | "Motherboard"
+  | "Gpu"
+  | "Memory"
+  | "Other";
+
+export interface ZoneInfo {
+  id: string;
+  name: string;
+  led_count: number;
+}
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  brand: string;
+  kind: DeviceKind;
+  zones: ZoneInfo[];
+  connected: boolean;
+  note?: string | null;
+}
+
+export interface DeviceState {
+  enabled: boolean;
+  brightness: number;
+  effect: Effect;
+}
+
+export interface DeviceSnapshot {
+  info: DeviceInfo;
+  state: DeviceState;
+  current_color: RgbColor;
+  offloaded?: boolean;
+}
+
+export interface Profile {
+  name: string;
+  brightness: number;
+  effect: Effect;
+  overrides: Record<string, DeviceState>;
+}
+
+export interface LhmSnapshot {
+  cpu_temp_c?: number | null;
+  gpu_temp_c?: number | null;
+  cpu_power_w?: number | null;
+  gpu_power_w?: number | null;
+  cpu_load_pct?: number | null;
+  gpu_load_pct?: number | null;
+  ram_used_pct?: number | null;
+  cpu_clock_mhz?: number | null;
+  cpu_core_voltage_v?: number | null;
+}
+
+export interface PcTelemetrySnapshot {
+  cpu: {
+    name?: string | null;
+    loadPct?: number | null;
+    tempC?: number | null;
+    powerW?: number | null;
+    clockMhz?: number | null;
+    coreVoltageV?: number | null;
+  };
+  ram: {
+    usedGb?: number | null;
+    totalGb?: number | null;
+    usedPct?: number | null;
+  };
+  gpu: {
+    name?: string | null;
+    utilPct?: number | null;
+    tempC?: number | null;
+    powerW?: number | null;
+    clockMhz?: number | null;
+    vramUsedGb?: number | null;
+    vramTotalGb?: number | null;
+    fanPct?: number | null;
+    fanRpm?: number | null;
+  };
+  disk?: {
+    usedGb?: number | null;
+    totalGb?: number | null;
+    usedPct?: number | null;
+    tempC?: number | null;
+  };
+  liquidTempC?: number | null;
+  pcPowerW?: number | null;
+  uptimeSec?: number | null;
+  pawnioActive?: boolean;
+  lhmActive?: boolean;
+}
+
+export interface HistoryEntry {
+  ts: string;
+  message_en: string;
+  message_tr: string;
+  kind: string;
+}
+
+export interface ProcessRule {
+  process: string;
+  profile: string;
+}
+
+export interface HotkeyBinding {
+  mods: string;
+  key: string;
+  action: string;
+}
+
+export type UiMode = "windows" | "web" | "modern";
+export type TrayIconStyle = "mono_white" | "mono_cyan" | "color_mascot";
+
+export type AccentPalette =
+  | "guards-red"
+  | "racing-yellow"
+  | "irish-green"
+  | "miami-blue"
+  | "lava-orange"
+  | "chalk"
+  | "carrara-white"
+  | "carmine-red";
+
+export const PORSCHE_ACCENTS: Array<{ id: AccentPalette; label: string; swatch: string }> = [
+  { id: "guards-red", label: "Guards Red", swatch: "#D5001C" },
+  { id: "racing-yellow", label: "Racing Yellow", swatch: "#F5C400" },
+  { id: "irish-green", label: "Irish Green", swatch: "#006B3F" },
+  { id: "miami-blue", label: "Miami Blue", swatch: "#00A9CE" },
+  { id: "lava-orange", label: "Lava Orange", swatch: "#E85D04" },
+  { id: "chalk", label: "Chalk", swatch: "#C8C6BE" },
+  { id: "carrara-white", label: "Carrara White", swatch: "#F4F4F5" },
+  { id: "carmine-red", label: "Carmine Red", swatch: "#A51C30" },
+];
+
+export interface PluginsSummary {
+  battery_installed: boolean;
+  battery_enabled: boolean;
+  fan_installed: boolean;
+  fan_enabled: boolean;
+  fan_active_control: boolean;
+  ha_installed: boolean;
+  ha_enabled: boolean;
+}
+
+export interface RgbDeviceGroup {
+  name: string;
+  device_ids: string[];
+  ha_entity_ids: string[];
+}
+
+export interface MouseTuningPatch {
+  dpi?: number;
+  polling_hz?: number;
+  smartshift_mode?: number;
+  smartshift_threshold?: number;
+  hires_scroll?: boolean;
+  scroll_inverted?: boolean;
+  switch_host?: number;
+  button_remap?: [number, number | null];
+  sidetone_level?: number;
+  divert_cid?: [number, boolean];
+}
+
+export interface ExternalImportResp {
+  imported_profiles: number;
+  imported_macros: number;
+  warnings: string[];
+}
+
+export interface SetupStatus {
+  target_dir: string;
+  installed: boolean;
+  startup_task_enabled: boolean;
+  uninstall_registered: boolean;
+  is_elevated: boolean;
+  run_as_admin_compat: boolean;
+  pawnio_found?: boolean;
+  nvapi_found?: boolean;
+  lhm_found?: boolean;
+}
+
+export interface InstallPlan {
+  target_dir: string;
+  enable_startup: boolean;
+  create_start_menu: boolean;
+  create_desktop_shortcut: boolean;
+  stop_conflicts: boolean;
+}
+
+export interface UninstallPlan {
+  target_dir: string;
+  keep_config: boolean;
+}
+
+export interface InstallReport {
+  ok: boolean;
+  summary: string;
+  logs: string[];
+}
+
+export interface AutomationPatch {
+  process_auto_switch_enabled?: boolean;
+  global_hotkeys_enabled?: boolean;
+  lock_screen_blackout_enabled?: boolean;
+  fullscreen_polling_boost?: boolean;
+  desktop_polling_hz?: number;
+  fullscreen_polling_hz?: number;
+  openrgb_sdk_enabled?: boolean;
+  hardware_offload?: boolean;
+  language?: string;
+  preferred_ui?: UiMode;
+  tray_icon_style?: TrayIconStyle;
+  process_rules?: ProcessRule[];
+  hotkeys?: HotkeyBinding[];
+}
+
+export interface ProgrammableButtonInfo {
+  cid: number;
+  flags: number;
+  diverted: boolean;
+  remapped_to_cid?: number | null;
+}
+
+export interface MouseTuningInfo {
+  dpi?: number | null;
+  dpi_min: number;
+  dpi_max: number;
+  dpi_step: number;
+  polling_hz?: number | null;
+  supported_polling_hz: number[];
+  smartshift_supported: boolean;
+  smartshift_mode?: number | null;
+  smartshift_threshold?: number | null;
+  hires_scroll_supported: boolean;
+  hires_scroll_enabled: boolean;
+  scroll_inverted: boolean;
+  host_count: number;
+  current_host?: number | null;
+  programmable_buttons: ProgrammableButtonInfo[];
+  sidetone_supported: boolean;
+  sidetone_level?: number | null;
+}
+
+export type ButtonAction =
+  | { type: "default" }
+  | { type: "hardware_remap"; target_cid: number }
+  | { type: "preset"; id: string }
+  | { type: "shortcut"; ctrl: boolean; alt: boolean; shift: boolean; win: boolean; vk: number }
+  | { type: "g_shift_hold" }
+  | { type: "macro"; name: string; steps: Array<{ vk: number; down: boolean; delay_ms: number }> };
+
+export interface StatusResponse {
+  app: string;
+  version: string;
+  master_power: boolean;
+  active_profile?: string | null;
+  lhm?: LhmSnapshot;
+  profiles: Profile[];
+  devices: DeviceSnapshot[];
+  history: HistoryEntry[];
+  conflicts: string[];
+  process_auto_switch_enabled: boolean;
+  global_hotkeys_enabled: boolean;
+  lock_screen_blackout_enabled: boolean;
+  fullscreen_polling_boost: boolean;
+  desktop_polling_hz: number;
+  fullscreen_polling_hz: number;
+  openrgb_sdk_enabled: boolean;
+  openrgb_sdk_clients: string[];
+  hardware_offload: boolean;
+  process_rules: ProcessRule[];
+  hotkeys: HotkeyBinding[];
+  language?: string | null;
+  preferred_ui: UiMode;
+  tray_icon_style: TrayIconStyle;
+  lan_enabled: boolean;
+  auth_required: boolean;
+  plugins: PluginsSummary;
+}
+
+export type BatteryChargeState =
+  | "Discharging"
+  | "Charging"
+  | "Full"
+  | "Sleeping"
+  | "Wired"
+  | "Offline";
+
+export interface BatteryDeviceCard {
+  id: string;
+  name: string;
+  brand: string;
+  kind: DeviceKind;
+  connection: string;
+  percent?: number | null;
+  voltage_mv?: number | null;
+  state: BatteryChargeState;
+  last_seen_epoch_sec: number;
+  history: [number, number][];
+  drain_pct_per_hr?: number | null;
+  est_hours_left?: number | null;
+  low_battery_alert: boolean;
+}
+
+export interface BatteryDashboardSnapshot {
+  config: {
+    installed: boolean;
+    enabled: boolean;
+    poll_interval_sec: number;
+    low_battery_threshold: number;
+    notify_low_battery: boolean;
+    show_in_tray_tooltip: boolean;
+    hide_wired_devices: boolean;
+    smart_sleep_detection: boolean;
+  };
+  devices: BatteryDeviceCard[];
+  lowest_percent?: number | null;
+  charging_count: number;
+  last_poll_epoch_sec?: number | null;
+}
+
+export interface FanHysteresisConfig {
+  up_c: number;
+  down_c: number;
+  response_up_sec: number;
+  response_down_sec: number;
+  ignore_at_limits?: boolean;
+}
+
+export type FanCurveConfig =
+  | {
+      kind: "Graph";
+      name: string;
+      hidden?: boolean;
+      temp_source_id: string;
+      points: [number, number][];
+      hysteresis?: FanHysteresisConfig;
+    }
+  | {
+      kind: "Mix";
+      name: string;
+      hidden?: boolean;
+      function: string;
+      curve_names: string[];
+    };
+
+export interface ControlCardSnap {
+  id: string;
+  nickname: string;
+  backend: string;
+  enabled: boolean;
+  hidden: boolean;
+  selected_curve?: string | null;
+  manual_control: boolean;
+  manual_pct: number;
+  target_pct: number;
+  measured_pct?: number | null;
+  rpm?: number | null;
+  overridden_external: boolean;
+  failsafe_active: boolean;
+}
+
+export interface TempSensorSnap {
+  id: string;
+  name: string;
+  temp_c?: number | null;
+}
+
+export interface FanControlCardConfig {
+  id: string;
+  nickname: string;
+  enabled: boolean;
+  hidden: boolean;
+  selected_curve?: string | null;
+  manual_control: boolean;
+  manual_pct: number;
+}
+
+export interface FanDashboardSnapshot {
+  config: {
+    installed: boolean;
+    enabled: boolean;
+    active_control: boolean;
+    show_hidden: boolean;
+    control_unit: "Percent" | "Rpm";
+    active_preset?: string | null;
+    curves: FanCurveConfig[];
+    controls: FanControlCardConfig[];
+  };
+  temp_sensors: TempSensorSnap[];
+  control_cards: ControlCardSnap[];
+  suspended: boolean;
+}
+
+export interface HaEntityCard {
+  entity_id: string;
+  friendly_name: string;
+  domain: string;
+  state: string;
+  supports_rgb: boolean;
+  rgb_color?: [number, number, number] | null;
+  brightness?: number | null;
+  synced: boolean;
+}
+
+export interface HaDashboardSnapshot {
+  config: {
+    installed: boolean;
+    enabled: boolean;
+    ha_url: string;
+    favorite_entity_ids: string[];
+    synced_entity_ids: string[];
+    mqtt_host: string;
+    mqtt_port: number;
+    poll_interval_sec: number;
+    expose_rgb: boolean;
+    expose_fan: boolean;
+    expose_temps: boolean;
+    expose_battery: boolean;
+  };
+  has_token: boolean;
+  has_mqtt_pass: boolean;
+  ha_connected: boolean;
+  mqtt_connected: boolean;
+  last_error?: string | null;
+  entities: HaEntityCard[];
+}
+
+export interface BootstrapInfo {
+  version: string;
+  launch_mode: string;
+  daemon_url: string;
+  autostart: boolean;
+  tray_icon_style: TrayIconStyle;
+}
+
+export interface UpdateCheckResponse {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  is_prerelease?: boolean;
+  is_beta_ahead_of_stable?: boolean;
+  release_url?: string | null;
+}
+
+interface TauriInternals {
+  invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+function getTauri(): TauriInternals | null {
+  const w = window as unknown as { __TAURI_INTERNALS__?: TauriInternals };
+  return w.__TAURI_INTERNALS__ ?? null;
+}
+
+export function isTauriRuntime(): boolean {
+  return getTauri() !== null;
+}
+
+export async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  const t = getTauri();
+  if (!t) {
+    throw new Error(`Tauri runtime unavailable for command: ${cmd}`);
+  }
+  return t.invoke<T>(cmd, args);
+}
+
+let cachedDaemonUrl = "http://127.0.0.1:7878";
+let cachedToken: string | null = null;
+
+export function setFallbackConnection(url: string, token?: string | null) {
+  cachedDaemonUrl = url.replace(/\/+$/, "");
+  cachedToken = token ?? null;
+}
+
+export async function daemonRequest<T>(
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const t = getTauri();
+  if (t) {
+    return t.invoke<T>("daemon_request", {
+      method,
+      path,
+      body: body ?? null,
+    });
+  }
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (cachedToken) headers.Authorization = `Bearer ${cachedToken}`;
+  const resp = await fetch(`${cachedDaemonUrl}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status}`);
+  }
+  const text = await resp.text();
+  return (text.trim() ? JSON.parse(text) : { ok: true }) as T;
+}
+
+export function connectDaemonWs(
+  daemonUrl: string,
+  token: string | null | undefined,
+  onEvent: () => void,
+): () => void {
+  let ws: WebSocket | null = null;
+  let closed = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const connect = () => {
+    if (closed) return;
+    try {
+      const wsBase = daemonUrl
+        .replace(/\/+$/, "")
+        .replace(/^https:/i, "wss:")
+        .replace(/^http:/i, "ws:");
+      const q = token ? `?token=${encodeURIComponent(token)}` : "";
+      ws = new WebSocket(`${wsBase}/ws${q}`);
+      ws.onmessage = () => onEvent();
+      ws.onclose = () => {
+        if (!closed) {
+          retryTimer = setTimeout(connect, 4000);
+        }
+      };
+      ws.onerror = () => {
+        ws?.close();
+      };
+    } catch {
+      if (!closed) {
+        retryTimer = setTimeout(connect, 5000);
+      }
+    }
+  };
+
+  connect();
+  return () => {
+    closed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    ws?.close();
+  };
+}
+
+export async function getBootstrap(): Promise<BootstrapInfo> {
+  const t = getTauri();
+  if (t) {
+    const info = await t.invoke<BootstrapInfo>("get_ui_bootstrap");
+    setFallbackConnection(info.daemon_url);
+    return info;
+  }
+  return {
+    version: "0.8.4",
+    launch_mode: "normal",
+    daemon_url: cachedDaemonUrl,
+    autostart: false,
+    tray_icon_style: "mono_white",
+  };
+}
+
+export async function setDaemonConnection(
+  daemonUrl: string,
+  apiToken?: string | null,
+): Promise<BootstrapInfo> {
+  setFallbackConnection(daemonUrl, apiToken);
+  const t = getTauri();
+  if (t) {
+    return t.invoke<BootstrapInfo>("set_daemon_connection", {
+      daemonUrl,
+      apiToken: apiToken ?? null,
+    });
+  }
+  return getBootstrap();
+}
+
+export async function pickFile(
+  title: string,
+  extensions: string[],
+): Promise<{ path: string; content?: string } | null> {
+  const t = getTauri();
+  if (t) {
+    return t.invoke<{ path: string; content?: string } | null>("pick_file", {
+      title,
+      extensions,
+    });
+  }
+  return null;
+}
+
+export async function setAutostart(enabled: boolean): Promise<boolean> {
+  const t = getTauri();
+  if (t) {
+    return t.invoke<boolean>("set_autostart", { enabled });
+  }
+  return enabled;
+}
+
+export async function setTrayIconStyle(style: TrayIconStyle): Promise<TrayIconStyle> {
+  const t = getTauri();
+  if (t) {
+    return t.invoke<TrayIconStyle>("set_tray_icon_style", { style });
+  }
+  await daemonRequest("POST", "/api/automation", { tray_icon_style: style });
+  return style;
+}
+
+export async function setUiMode(mode: UiMode): Promise<UiMode> {
+  const t = getTauri();
+  if (t) {
+    return t.invoke<UiMode>("set_ui_mode", { mode });
+  }
+  await daemonRequest("POST", "/api/automation", { preferred_ui: mode });
+  return mode;
+}
+
+export async function restartUi(mode: UiMode): Promise<void> {
+  const t = getTauri();
+  if (t) {
+    await t.invoke("restart_ui", { mode });
+    return;
+  }
+  await setUiMode(mode);
+  window.location.reload();
+}
+
+export async function windowMinimize(): Promise<void> {
+  const t = getTauri();
+  if (t) await t.invoke("window_minimize");
+}
+
+export async function windowToggleMaximize(): Promise<boolean> {
+  const t = getTauri();
+  if (t) return t.invoke<boolean>("window_toggle_maximize");
+  return false;
+}
+
+export async function windowClose(): Promise<void> {
+  const t = getTauri();
+  if (t) await t.invoke("window_close");
+}
+
+export async function windowStartDragging(): Promise<void> {
+  const t = getTauri();
+  if (t) await t.invoke("window_start_dragging");
+}
+
+export async function getDeviceGroups(): Promise<RgbDeviceGroup[]> {
+  const t = getTauri();
+  if (t) {
+    try {
+      return await t.invoke<RgbDeviceGroup[]>("get_device_groups");
+    } catch {
+      // Fallback below
+    }
+  }
+  try {
+    const raw = localStorage.getItem("rgb4all_device_groups");
+    return raw ? (JSON.parse(raw) as RgbDeviceGroup[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveDeviceGroups(groups: RgbDeviceGroup[]): Promise<RgbDeviceGroup[]> {
+  localStorage.setItem("rgb4all_device_groups", JSON.stringify(groups));
+  const t = getTauri();
+  if (t) {
+    try {
+      return await t.invoke<RgbDeviceGroup[]>("save_device_groups", { groups });
+    } catch {
+      // Fallback already persisted locally
+    }
+  }
+  return groups;
+}
+
+export async function probeSetupStatus(): Promise<SetupStatus | null> {
+  const t = getTauri();
+  if (!t) return null;
+  try {
+    return await t.invoke<SetupStatus>("probe_setup_status");
+  } catch {
+    return null;
+  }
+}
+
+export async function stopVendorConflicts(): Promise<string> {
+  return tauriInvoke<string>("stop_vendor_conflicts");
+}
+
+export async function setRunAsAdmin(enabled: boolean): Promise<boolean> {
+  return tauriInvoke<boolean>("set_run_as_admin", { enabled });
+}
+
+export async function relaunchAsAdmin(launchArg?: string): Promise<void> {
+  await tauriInvoke("relaunch_as_admin", { launchArg: launchArg ?? null });
+}
+
+export async function runInstall(plan: InstallPlan): Promise<InstallReport> {
+  return tauriInvoke<InstallReport>("run_install", { plan });
+}
+
+export async function runUninstall(plan: UninstallPlan): Promise<string> {
+  return tauriInvoke<string>("run_uninstall", { plan });
+}
+
+export async function startLocalDaemon(): Promise<void> {
+  await tauriInvoke("start_local_daemon");
+}
+
+export async function saveDownloadFile(filename: string, content: string): Promise<string> {
+  const t = getTauri();
+  if (t) {
+    return t.invoke<string>("save_download_file", { filename, content });
+  }
+  const blob = new Blob([content], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+  return filename;
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
+  const t = getTauri();
+  if (t) {
+    await t.invoke("open_external_url", { url });
+  } else {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
+
+// Convenience REST wrappers
+export const importExternalProfiles = (content: string, formatHint?: string) =>
+  daemonRequest<ExternalImportResp>("POST", "/api/import/external", {
+    content,
+    format: formatHint ?? null,
+  });
+
+export const exportProfilesJson = () => daemonRequest<Profile[]>("GET", "/api/profiles/export");
+
+export const importProfilesJson = (profiles: Profile[]) =>
+  daemonRequest<Profile[]>("POST", "/api/profiles/import", { profiles });
+
+export const exportAllSettingsJson = () =>
+  daemonRequest<Record<string, unknown>>("GET", "/api/settings/export");
+
+export const importAllSettingsJson = (payload: Record<string, unknown>) =>
+  daemonRequest<Record<string, unknown>>("POST", "/api/settings/import", payload);
+
+export const updateAutomation = (patch: AutomationPatch) =>
+  daemonRequest<StatusResponse>("POST", "/api/automation", patch);
+
+export const runFanTest = (controlId: string, pct: number) =>
+  daemonRequest("POST", "/api/plugins/fan/test", { control_id: controlId, pct });
+
+export function rgbToCss(c: RgbColor): string {
+  return `rgb(${c.r}, ${c.g}, ${c.b})`;
+}
+
+export function rgbToHex(c: RgbColor): string {
+  const h = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, "0");
+  return `#${h(c.r)}${h(c.g)}${h(c.b)}`;
+}
+
+export function hexToRgb(hex: string): RgbColor {
+  const clean = hex.replace("#", "").trim();
+  if (clean.length !== 6) return { r: 0, g: 169, b: 206 };
+  return {
+    r: parseInt(clean.slice(0, 2), 16) || 0,
+    g: parseInt(clean.slice(2, 4), 16) || 0,
+    b: parseInt(clean.slice(4, 6), 16) || 0,
+  };
+}
+
+export function deriveMqttHost(haUrl: string): string {
+  try {
+    return new URL(haUrl).hostname || "127.0.0.1";
+  } catch {
+    return haUrl.replace(/^https?:\/\//i, "").split(/[:/]/)[0] || "127.0.0.1";
+  }
+}

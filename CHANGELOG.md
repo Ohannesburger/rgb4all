@@ -1,5 +1,101 @@
 # Changelog
 
+## [0.8.4] - 2026-12-29
+
+### Modern UI (HeroUI) Default, Tray/Minimize Restore, Fan RPM Curve Editor & Classic Parity
+- **Modern UI (HeroUI) as Default (`rgb-core`, `rgb-ui-tauri`, `ui-web`):** Frameless Tauri v2 desktop interface (`"decorations": false`) with integrated `—` / `□` / `×` window controls, collapsed hamburger sidebar by default, Light/Dark/System modes, 8 Porsche Iconic Accent palettes (`Guards Red`, `Racing Yellow`, `Irish Green`, `Miami Blue`, `Lava Orange`, `Chalk`, `Carrara White`, `Carmine Red`), `Plus Jakarta Sans` + `JetBrains Mono` 15px typography, fluid GPU-composited transitions (`prefers-reduced-motion` honored), and `User Interface Style Selection` (`Modern UI (HeroUI)` / `Classic UI` / `Web UI (:7878)`) with `Restart to Apply`.
+- **6-Tab Consolidated Navigation:** Streamlined to `RGB Studio`, `Hardware`, `Battery`, `Fans & Cooling`, `Home Assistant`, and `Settings` — merging Profiles into RGB Studio and Automation into Settings.
+- **Minimize → Tray/Taskbar Double-Click Restore (`win_os.rs`, `tray.rs`):** Fixed `focus_existing_rgb4all_window()` to target the `"rgb4all"` desktop window (ignoring zero-title tray/WebView helper windows) and restore minimized frameless windows via `AllowSetForegroundWindow` + `ShowWindow(SW_RESTORE)` + `BringWindowToTop` + `SetForegroundWindow` on tray double-click.
+- **Curated Quick Profiles (`rgb-core`, `RgbPage.tsx`):** Removed legacy 14 single-color profiles plus `Off` and `Sunset` from built-in default profiles (Blackout handles turning all lights off), keeping 6 top presets (`Gaming`, `Rainbow`, `Spectrum`, `Cinema`, `Work`, `Red`) + curated effects.
+- **Hardware Page Live Telemetry (`DevicesPage.tsx`, `rgb-daemon`):** 5-second live polling strip for `CPU`, `GPU`, `RAM`, and `DISK` (`°C` and `%`) with `PawnIO` and `LHM` installation/activity alerts.
+- **Battery Dashboard (`plugin-battery`, `BatteryPage.tsx`):** Active (Last 24h) vs collapsible Passive (`>24h` / Offline) device grouping, Windows SetupAPI Bluetooth headset battery polling, Bluetooth/BLE device deduplication (`clean_battery_display_name` / `canonical_battery_name`), and spinning refresh indicator.
+- **Fans & Cooling (`FanPage.tsx`, `plugin-fan`):** Full-width (`960x250`) interactive curve editor with live `% PWM` ↔ `RPM` switching across channel cards, SVG Y-axis/point labels, and editable point cards (`°C`, `×` remove, `[-] [value] [+]`); `+ Add Custom Curve`; accurate 3-state backend status pills (`NVAPI`, `NZXT HID`, `PawnIO`, `LHM`); `.json` import/export.
+- **Home Assistant (`HomePage.tsx`):** Collapsible Bridge Settings, pill-style entity toggles, auto-refresh on launch and toggle.
+- **Classic UI Feature Parity (`crates/rgb-ui`):** Mirrored Hardware 5s telemetry, PawnIO/LHM alerts, `User Interface Style Selection` + `Restart to Apply`, and customizable automation pickers to Classic UI (`eframe/egui`).
+- **Updater & Brand Kit:** Removed redundant Win32 progress popup (inline Settings progress bar), compact `460x300` post-update splash, and refreshed `v0.8.4` Modern UI Brand Kit visuals.
+
+## [v0.8.4-beta.9] - 2026-12-29
+
+### Modern UI Default, Classic UI Parity, Duplicate Title Removal & Header Alignment
+- **Modern UI (`UiMode::Modern`) as Default (`rgb-core`, `rgb-ui`):** Switched `UiMode::default()` and `UiSettings::default().preferred_ui` from `Windows` to `Modern` so HeroUI launches by default while keeping `Classic UI` and `Web UI` selectable in Settings.
+- **Classic UI Functional Parity (`crates/rgb-ui/src/app.rs`, `i18n.rs`):** Added the Hardware system telemetry strip (`CPU`/`GPU`/`RAM`/`DISK` + `PawnIO`/`LHM` alerts), **User Interface Style Selection** + **Restart to Apply**, updated PawnIO admin label, and updated hardware hub subtitle to Classic UI.
+- **Removed Duplicate Page Titles (`SettingsPage`, `HomePage`, `FanPage`, `BatteryPage`):** Removed redundant `<h1>` titles from page interiors since the active page name is already shown in the top bar and sidebar.
+- **TopBar Page Title Alignment (`TopBar.tsx`):** Matched the open-sidebar TopBar brand width (`240px`) and `pl-5` padding so the top bar page title aligns vertically with the main content cards below.
+
+## [v0.8.4-beta.8] - 2026-12-29
+
+### Unified Full-Width TopBar, Fluid Animations, Cleaner Profiles & Accurate Fan Backend Status
+- **Unified Full-Width Frameless TopBar & Fluid Transitions (`App.tsx`, `TopBar.tsx`, `theme.css`):** Moved `TopBar` to span `100%` width above the collapsible sidebar so branding (`44x44` logo + `rgb4all` + `Service Active`) stays anchored top-left with zero duplication or layout clash in both open and collapsed states. Added GPU-composited transitions (`220ms` sidebar slide/width, `160ms` page enter, `180ms` topbar nav strip, `120ms` tactile button press, spring pill toggle, honoring `prefers-reduced-motion`).
+- **Removed Separate Update Progress Popup (`crates/rgb-daemon/src/updater.rs`):** Disabled the standalone Win32 `UpdateProgressWindow` popup so update progress stays cleanly inside **Settings → Updates**.
+- **Cleaned Default Profiles (`crates/rgb-core/src/types.rs`, `RgbPage.tsx`):** Removed the 14 single-color built-in presets (`Tam Kırmızı`, `Tam Beyaz`, `Cyan`, `Full Green`, `Full Blue`, `Purple`, `Orange`, `Yellow`, `Magenta`, `Turquoise`, `Emerald`, `Gold`, `Crimson`, `Sakura Pink`, `Warm White`) so Quick Profiles remains uncluttered.
+- **Accurate Fan Backend Status Pills (`FanPage.tsx`):** `NVAPI`, `NZXT HID`, `PawnIO`, and `LHM` badges now reflect `Active`, `Installed`, or `Not Installed` (`Idle` for NZXT HID) using live `probeSetupStatus()` + `/api/telemetry`.
+- **Settings Polish (`SettingsPage.tsx`, `i18n.ts`):** Moved **User Interface Style Selection** (+ **Restart to Apply**) into **Appearance & Theme** directly below **System Tray Icon**, and updated the app subtitle to **Unified Multi-Vendor Hardware Hub — RGB, Fan & Pump Control, Wireless Battery & Home Assistant**.
+
+## [v0.8.4-beta.7] - 2026-12-29
+
+### Frameless Window, Larger Typography, Hardware 5s Telemetry, Editable Fan Curves & UI Switcher
+- **Frameless HeroUI Title Bar (`tauri.conf.json`, `rgb-ui-tauri`, `TopBar.tsx`):** Enabled `"decorations": false` and embedded native `—` / `□` / `×` window controls + drag-to-move directly inside the HeroUI top bar; removed duplicate branding when the sidebar is open, sized the collapsed logo to `44x44px` matching the hamburger button, and removed the top-right/sidebar `EN`/`TR` switcher (language selection lives in Settings).
+- **Readable Typography (`theme.css`):** Increased global base font size from `13px` to `15px`.
+- **RGB Studio & Hardware Telemetry (`RgbPage.tsx`, `DevicesPage.tsx`, `rgb-core`, `rgb-daemon`):** Moved `Apply to All` (`Tümüne Uygula`) into the Master Control header next to `Blackout`; moved system telemetry out of RGB Studio to the top of **Hardware** with 5-second live polling for **CPU, GPU, RAM, and DISK** (`°C` and `%`) plus `PawnIO: Not Installed` and `LHM: Not Installed` alerts.
+- **Fans & Cooling (`FanPage.tsx`):** Stretched the SVG thermal curve full-width (`960x250`) to eliminate empty side margins; added **`+ Add Custom Curve`** next to presets; added per-point delete (`×`) buttons and `[-] [editable number] [+]` inputs for both `°C` and `%`.
+- **Settings (`SettingsPage.tsx`, `i18n.ts`):** Renamed `Default Tray Interface` to **`User Interface Style Selection`** with a **`Restart to Apply`** button (`restart_ui` IPC) when selecting a different UI mode, and updated the admin label to **`Always Run as Administrator (Required for PawnIO)`**.
+
+## [v0.8.4-beta.6] - 2026-12-29
+
+### HeroUI Modern UI, 6-Tab Consolidation, Compact Update Splash & ThinkPad Battery Dedup
+- **HeroUI Modern UI (`ui-web/`):** Rebuilt `ui-web` with the HeroUI design system, 8 Porsche Iconic Accent Palettes (`Guards Red`, `Racing Yellow`, `Irish Green`, `Miami Blue`, `Lava Orange`, `Chalk`, `Carrara White`, `Carmine Red`), `Plus Jakarta Sans` + `JetBrains Mono` typography, `>=44px` interactive targets, WCAG AA contrast, and `prefers-reduced-motion` support (zero `Inter`, zero `backdrop-filter`).
+- **6-Tab Navigation & Collapsed Topbar Fit (`TopBar.tsx`, `App.tsx`, `crates/rgb-ui/src/app.rs`):** Consolidated `Profiles` into **RGB Studio** and `Automation` into **Settings**; renamed `Power & Battery` to **Battery** (`Pil`); moved `Service Active` directly underneath the `rgb4all` brand mark when collapsed so all 6 tabs fit cleanly on one row; kept **Master `Power: ON/OFF`** strictly inside **RGB Studio**, and **Theme Selector + `OpenRGB SDK Server`** strictly inside **Settings**.
+- **Page Upgrades (`ui-web/src/pages/`):**
+  - **RGB Studio:** Vertical **Live Hardware Preview** (PC Case → Headset + Mouse → Keyboard), 6 standard presets (`Gaming`, `Rainbow`, `Spectrum`, `Cinema`, `Work`, `Red`), `+ Group` / `Export` / `Import` / `Import External`, all 15 effects (`Police`, `TempReactive`), Process History (`N/5`).
+  - **Hardware:** Single-row Category + Brand + `Force Refresh` filter bar; removed battery badges (battery lives solely in **Battery**); full pointer/buttons/audio inspector.
+  - **Battery:** Active (<24h) vs collapsible Passive (>24h / Offline) split, KPI pills, 24h SVG sparklines, and full 6-field config.
+  - **Fans & Cooling:** Inline status pills (`NVAPI`, `NZXT HID`, `PawnIO`, `LHM`) next to title; device-based curve selection above interactive SVG curve editor + collapsible hysteresis tuning.
+  - **Home Assistant:** Collapsible Bridge Settings with HA URL-derived MQTT host (no duplicate Broker/Port inputs), wide `User`/`Pass` inputs, inline **ON/OFF Pill** entity toggles, and `RGB Profile -> HA Rules`.
+- **Tauri IPC & Tray Style Sync (`crates/rgb-ui-tauri`, `crates/rgb-ui/src/lib.rs`):** Loaded persisted `tray_icon_style` from `state.json`, made `daemon_url`/`api_token` runtime-mutable, and added IPC hooks (`set_daemon_connection`, `pick_file`, `probe_setup_status`, `stop_vendor_conflicts`, `set_run_as_admin`, `relaunch_as_admin`, `run_install`, `run_uninstall`, `start_local_daemon`, `get_device_groups`/`save_device_groups`).
+- **Compact Post-Update Splash (`crates/rgb-ui`):** Sized `LaunchMode::SetupComplete` to a compact `460x300` splash window that expands smoothly to `1240x860` when opening the dashboard.
+- **ThinkPad Battery Deduplication (`crates/plugin-battery`):** Added `clean_battery_display_name` and `canonical_battery_name` helpers to collapse Bluetooth profile suffixes (`Hands-Free AG`, `Stereo`, `Avrcp Transport`, `LE`) and short BLE aliases (`MX MCHNCL` → `mx mechanical`), with a new unit test.
+- **Neutral Copy & Low-RAM Web UI Hygiene (`crates/rgb-daemon/web/style.css`, `i18n.rs`):** Removed third-party suite names from tooltips/descriptions and stripped `Inter`, `.ambient` blur blobs, and `backdrop-filter` from the embedded `:7878` web panel.
+
+## [v0.8.4-beta.5] - 2026-12-28
+
+### Fast Cached CI, Active/24h Battery Filter & Bluetooth MX Non-RGB Discovery
+- **Incremental CI Builds (`.github/workflows/release.yml`):** Added `Swatinem/rust-cache@v2` (`cache-on-failure: true`), `pnpm` cache via `pnpm/action-setup@v4` + `setup-node@v4`, and workflow `concurrency` cancellation so only modified crates rebuild and re-test.
+- **Power & Battery Active/Passive Split (`plugin-battery`, `battery_page.rs`):** Filtered out disconnected paired Bluetooth audio devices via `DEVPKEY_Device_IsConnected`, deduplicated `Hands-Free AG` profiles, and separated devices into **Active / Last 24h** vs a collapsible **Passive Devices (>24h / Offline)** section at the bottom.
+- **Bluetooth Logitech Non-RGB Hardware (`driver-logitech`):** Added fallback names and guaranteed Non-RGB registration for Bluetooth LE Logitech peripherals (`MX Mechanical` `0xB366`, `MX Ergo` `0xB01D`, `MX Master 3S` `0xB034`, `MX Keys`, etc.) in **Hardware → Non-RGB**.
+
+## [v0.8.4-beta.4] - 2026-12-28
+
+### Classic UI Polish, Bluetooth Headset Battery, Customizable Automation & Dynamic Lighting Fix
+- **Standard Bluetooth Headset Battery (`plugin-battery`):** Added Windows SetupAPI `DEVPKEY_Bluetooth_Battery` polling (`poll_windows_bluetooth_batteries`) so standard Bluetooth headphones and audio devices appear in **Power & Battery** alongside vendor HID++ peripherals.
+- **Fan Control & PawnIO/LHM Status (`fan_page.rs`, `plugin-fan`, `rgb-daemon`):** Added visible **Export Fan Config** success/error banner in `fan_page.rs` and surfaced `lhm_installed` + `pawnio_installed` as **Installed (idle)** instead of **Not Installed** when installed in `C:\Program Files\...`.
+- **Conflict Badge, Version Footer & Import External Modal (`app.rs`, `i18n.rs`):** Moved `Conflict: Windows Dynamic Lighting` and `OpenRGB SDK` pills so they remain visible when the hamburger sidebar is expanded; removed duplicate topbar version text so version + `x64` appear cleanly at the bottom; added missing `"btn_close"` localization key fixing `?` on the Import External Cancel/Close button.
+- **Power & Battery Refresh Spinner (`battery_page.rs`, `app.rs`):** Wired the spinning `Refresh` icon animation to `refreshing_devices` and cleared it on `ApiEvent::BatterySnapshot`.
+- **Customizable Process Auto-Switch & Global Hotkeys (`rgb-core`, `rgb-daemon`, `rgb-ui`):** Added `.exe` file picker (`Browse .exe...`), rule add/delete UI, customizable Global Hotkey modifier/key/action bindings persisted to `state.json`, and **Set Web UI Address** button in Settings.
+- **Stop Vendor Conflict Fix (`installer.rs`, `api.rs`):** Updated `stop_conflicting_vendor_apps()` to clear `AmbientLightingEnabled`, `ControlledByThirdParty`, and `UseSystemAmbientLighting` under `HKCU\Software\Microsoft\Lighting` (opening `ms-settings:personalization-lighting` if still active) and immediately refresh daemon conflict state.
+
+## [v0.8.4-beta.3] - 2026-12-28
+
+### Classic UI Restored as Default, Bluetooth HID++ Discovery (`MX Mechanical` / `MX Ergo`), Battery Dedupe & PawnIO/LHM Detection
+- **Classic Windows UI Restored as Default (`rgb-core`, `rgb-ui`, `rgb-ui-tauri`):** Restored the mature native `egui` UI (`UiMode::Windows`) as the default desktop interface. The experimental Tauri v2 UI remains available as an optional toggle (`UiMode::Modern` / `--modern-ui`) in **Settings → Preferred Interface**.
+- **Logitech Bluetooth LE HID++ (`UP=0xFF43`) Discovery & Battery Deduplication (`driver-logitech`, `plugin-battery`):** Added `0xB366` (**MX Mechanical**) and `0xB01D` (**MX Ergo**) PID classification and `0xFF`/`0x01`/`0x00` Bluetooth probing so non-RGB Bluetooth Logitech peripherals appear in **Hardware** and deduplicate strictly by PID in **Power & Battery** (no duplicate cards).
+- **PawnIO & LibreHardwareMonitor Detection (`setup.rs`, `pawnio.rs`, `rgb-smbus`):** Expanded search paths across `%ProgramFiles%`, `%ProgramW6432%`, `%ProgramFiles(x86)%`, and `System32\drivers\PawnIO.sys` (detecting `PawnIO.sys` driver installations even when `PawnIOLib.dll` is placed separately), and added `LibreHardwareMonitor.exe` installation detection in diagnostic reports.
+
+## [v0.8.4-beta.2] - 2026-12-28
+
+### Full API Parity, Export Fan Config, Battery Dedupe & Visual Polish
+- **Tauri Launch & Tray Style Sync (`rgb-ui`, `rgb-ui-tauri`):** Routed `LaunchMode::SetupComplete` (`--updated`) to the Tauri v2 UI with an inline update banner, aligned tray icon styles to `mono_white` / `mono_cyan` / `color_mascot`, and added `save_download_file` writing exports directly to `%USERPROFILE%\Downloads` (fixing `Program Files` permission errors).
+- **Fan Control Fixes (`FanPage.tsx`, `api.rs`):** Fixed `active_control` toggle, `Graph`/`Mix` curve schema + live draggable SVG curve editor with axis labels and right-click point removal, `show_hidden` toggle, per-card curve selector & enable pill, and **Export Fan Config**.
+- **Home Assistant & Battery Fixes (`HomePage.tsx`, `BatteryPage.tsx`, `plugin-battery`):** Fixed HA entity toggle (`domain` field), added curated `Favorites` / `Lights` / `Switches & Fans` / `All` tabs, mapped `BatteryChargeState` enum + 24h sparkline + estimated hours, and pruned stale `logitech-bat-*` duplicate cards on load/poll.
+- **Visual & Device Polish (`RgbPage.tsx`, `DevicesPage.tsx`, `DeviceSvg.tsx`, `TopBar.tsx`, `theme.css`):** Added `color-scheme` dark/light native control styling, custom pill switches & sliders, real mascot icon + fixed `v` prefix, live PC telemetry strip, Non-RGB peripheral separation, accurate battery badge matching, dynamic RAM DIMM stick count, and Beta/Stable update channel controls in Settings.
+
+## [v0.8.4-beta.1] - 2026-12-27
+
+### New Tauri v2 Desktop UI
+- **Tauri v2 + React 19 + Tailwind CSS (`crates/rgb-ui-tauri`, `ui-web/`):** Replaced the main `egui` window (`--ui`, `--settings`, `--setup`) with a refined matte Tauri v2 WebView2 interface embedded directly inside `rgb4all.exe` (keeping single-binary distribution and zero background overhead when closed).
+- **Theme & Bilingual Support:** Added **System / Dark / Light** matte charcoal/off-white themes with cobalt blue accents and instant **English / Türkçe** switching.
+- **Clean Top-Tab Navigation & Parametric Vector Devices:** Top tab bar (`RGB`, `Devices`, `Battery`, `Fan`, `Home`, `Settings`) with a grid-to-3-column device drill-down featuring live-glow parametric technical SVG silhouettes and interactive leader-line button callouts.
+- **Full Module Parity:** Master RGB control + 10 quick presets + profiles, Power & Battery, Fan Control with interactive draggable SVG multi-point curve editor + drag-and-drop FanControl `.json` import + 4 presets, Home Assistant optimistic toggles, and Settings (tray icon style, autostart, updates, diagnostics, Trademark Disclaimer).
+
 ## [v0.8.3] - 2026-12-27
 
 ### Native PC Telemetry, Wireless Headsets & Gamepads, Universal Button Remapper, HA Auto-Refresh & Bold Tray Icons
@@ -90,8 +186,8 @@
 
 ### Modular Plugin Architecture: Battery Dashboard & Fan Control + 60Hz Smoothness
 - **Hamburger Navigation & Optional Add-on Plugins (`rgb-ui`, `web/`):** Renamed `Dashboard` to **RGB Dashboard**, added a collapsible hamburger menu (`☰`), and placed **Battery Dashboard** and **Fan Control** directly beneath it with a `(Needs to be installed)` badge that disappears once installed. Uninstalled plugins consume **0% CPU / 0% RAM** and spawn zero background threads.
-- **Battery Dashboard Plugin (`crates/plugin-battery`):** Battery Hub-inspired wireless peripheral monitor supporting Logitech HID++ (`0x1004` Unified Battery, `0x1000` Battery Status, `0x1001` Battery Voltage with piecewise Li-Po % curve) and Razer wireless battery status, with Smart Sleep Detection, 24h drain sparkline, `%/hr` drain rate, estimated remaining hours, and optional tray tooltip summary.
-- **Fan Control Plugin (`crates/plugin-fan`):** FanControl-inspired thermal curve & mix engine (`Graph` & `Mix Max/Avg/Min`, asymmetric Hysteresis, `Step Up/Down`, `Start/Stop %`, `Zero-RPM Override`) across **NVIDIA NVAPI**, **NZXT Kraken USB HID**, **PawnIO Super I/O & Intel MSR**, and **LHM Bridge**, plus native **FanControl `.json` importer**. Starts in safe **Read-Only** mode and automatically restores **BIOS/Auto** on exit, Windows sleep (`PBT_APMSUSPEND`), shutdown (`WM_ENDSESSION`), or >5s sensor loss.
+- **Battery Dashboard Plugin (`crates/plugin-battery`):** Native wireless peripheral battery monitor supporting Logitech HID++ (`0x1004` Unified Battery, `0x1000` Battery Status, `0x1001` Battery Voltage with piecewise Li-Po % curve) and Razer wireless battery status, with Smart Sleep Detection, 24h drain sparkline, `%/hr` drain rate, estimated remaining hours, and optional tray tooltip summary.
+- **Fan Control Plugin (`crates/plugin-fan`):** Thermal curve & mix engine (`Graph` & `Mix Max/Avg/Min`, asymmetric Hysteresis, `Step Up/Down`, `Start/Stop %`, `Zero-RPM Override`) across **NVIDIA NVAPI**, **NZXT Kraken USB HID**, **PawnIO Super I/O & Intel MSR**, and **LHM Bridge**, plus native **FanControl `.json` importer**. Starts in safe **Read-Only** mode and automatically restores **BIOS/Auto** on exit, Windows sleep (`PBT_APMSUSPEND`), shutdown (`WM_ENDSESSION`), or >5s sensor loss.
 - **60Hz Transition Pacing, Speed Slider & Dynamic Lighting Guard:** Upgraded engine loop to steady 60Hz (`tokio::time::interval`), reduced Logitech G915/mouse rapid-frame drop from `200ms`/`120ms` to `15ms`, added a **Speed** slider (`0.20x–3.00x`) under Brightness, and added Windows 11 Dynamic Lighting conflict detection/disabling.
 
 ## [v0.6.3] - 2026-12-26
@@ -125,7 +221,7 @@
 - **Official WiX v5 `.msi` Installer (`rgb4all-v0.6.0-x64.msi`):** Added `packaging/wix/rgb4all.wxs` and `packaging/wix/license.rtf` with `WixUI_InstallDir` (user-selectable install directory via `Browse...`), Start Menu & Desktop shortcuts, Add/Remove Programs icon & metadata, `MajorUpgrade` preserving user `config.toml`/`state.json`, and a **"Launch rgb4all now"** Finish checkbox. Built, SHA-256 hashed, attested, and attached automatically in `.github/workflows/release.yml`.
 - **Zero-PowerShell / Zero-`cmd` Windows Defender Hygiene (`crates/rgb-core/src/win_os.rs`):** Eliminated all `powershell.exe` and `cmd.exe` subprocess calls from `updater.rs`, `setup.rs`, and `installer.rs`. Replaced with native Win32 APIs (`OpenProcess(SYNCHRONIZE)` + `WaitForSingleObject` via `--wait-pid`, ToolHelp `CreateToolhelp32Snapshot` process termination, COM `IShellLinkW`/`IPersistFile` `.lnk` shortcut creation, `SHBrowseForFolderW` folder picker, and self-copy detached cleanup helper) plus `panic = "abort"` in `[profile.release]`.
 - **Dual-Binary Auto-Updater & Native Tray Update Dialog:** Upgraded `updater.rs` & `/api/update/apply` to extract, SHA-256 verify, and `.bak`-swap **both** `rgb4all.exe` AND `rgb4all-ui.exe` (and `config.example.toml`, while preserving `config.toml`/`state.json`). Added **"Check for updates..."** (`MessageBoxW` confirmation dialog showing `current -> latest` and SHA-256 assurance) and **"Settings & Setup..."** to the Windows system tray menu.
-- **`BatteryHub`-Style Setup Completion Screen & Left Sidebar Navigation (`crates/rgb-ui`):** Refactored `rgb4all-ui.exe` into a Windows 11 left sidebar (`Dashboard`, `My Devices`, `Profiles`, `Automation`, `System & Updates`, bottom-left `rgb4all v0.6.0, x64` badge) with rounded pill toggle switches, native `Browse...` folder picker, and an **"All done — rgb4all v0.6.0 is installed."** completion screen (`Show details` / `Hide details` expandable `install.log` console, `Open log file`, `Close`, `Open rgb4all`).
+- **Clean Setup Completion Screen & Left Sidebar Navigation (`crates/rgb-ui`):** Refactored `rgb4all-ui.exe` into a Windows 11 left sidebar (`Dashboard`, `My Devices`, `Profiles`, `Automation`, `System & Updates`, bottom-left `rgb4all v0.6.0, x64` badge) with rounded pill toggle switches, native `Browse...` folder picker, and an **"All done — rgb4all v0.6.0 is installed."** completion screen (`Show details` / `Hide details` expandable `install.log` console, `Open log file`, `Close`, `Open rgb4all`).
 - **Logitech G915 TKL Sleep Fix (`driver-logitech`):** Removed the `0x8071 func 0x80 [0x01, 0x00]` power-save override that prevented the G915 TKL from entering hardware sleep, and filtered DJ `0x41` link-drop & HID++ `0x1D4B` disconnect/sleep events in `poll_idle()`.
 
 ## [v0.5.3] - 2026-12-24

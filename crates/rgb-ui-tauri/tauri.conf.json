@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "rgb4all",
+  "version": "0.8.4",
+  "identifier": "com.berkanozkan.rgb4all",
+  "build": {
+    "frontendDist": "../../ui-web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "rgb4all",
+        "width": 1260,
+        "height": 840,
+        "minWidth": 860,
+        "minHeight": 600,
+        "center": true,
+        "resizable": true,
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "icons/icon.png",
+      "icons/icon.ico"
+    ]
+  }
+}

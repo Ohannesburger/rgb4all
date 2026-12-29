@@ -163,6 +163,45 @@ pub fn now_epoch_sec() -> u64 {
         .unwrap_or(0)
 }
 
+fn clean_battery_display_name(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    for suffix in [
+        " Hands-Free AG Audio",
+        " Hands-Free AG",
+        " Hands-Free",
+        " Avrcp Transport",
+        " Stereo",
+    ] {
+        if let Some(stripped) = s.strip_suffix(suffix) {
+            s = stripped.trim().to_string();
+        }
+    }
+    s
+}
+
+fn canonical_battery_name(raw: &str) -> String {
+    let cleaned = clean_battery_display_name(raw).to_ascii_lowercase();
+    let without_le = cleaned
+        .strip_suffix(" le")
+        .unwrap_or(&cleaned)
+        .trim();
+    let no_brand = without_le
+        .strip_prefix("logitech ")
+        .unwrap_or(without_le)
+        .trim();
+    match no_brand {
+        "mx mchncl" | "mx mchncl mini" => "mx mechanical".to_string(),
+        "mx ergo s" => "mx ergo".to_string(),
+        other => other
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '+' || *c == ' ')
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
 fn logitech_slot_key(id: &str) -> Option<String> {
     let low = id.to_ascii_lowercase();
     if low == "logitech-prox-wireless" || low.starts_with("logitech-bat-0aba-") {
@@ -174,13 +213,21 @@ fn logitech_slot_key(id: &str) -> Option<String> {
     let rest = low
         .strip_prefix("logitech-bat-")
         .or_else(|| low.strip_prefix("logitech-"))?;
+    if rest.len() == 4 && rest.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Some(rest.to_string());
+    }
     let (pid, slot) = rest.split_once('-')?;
     if pid.len() == 4
         && slot.len() == 2
         && pid.chars().all(|c| c.is_ascii_hexdigit())
         && slot.chars().all(|c| c.is_ascii_hexdigit())
     {
-        Some(format!("{pid}-{slot}"))
+        let is_receiver_pid = matches!(pid, "c548" | "c52b" | "c532" | "c534" | "c52f" | "c52e");
+        if is_receiver_pid {
+            Some(format!("{pid}-{slot}"))
+        } else {
+            Some(pid.to_string())
+        }
     } else {
         None
     }
@@ -188,9 +235,52 @@ fn logitech_slot_key(id: &str) -> Option<String> {
 
 impl BatteryPluginState {
     pub fn load_or_default(path: &Path) -> Self {
-        match std::fs::read_to_string(path) {
+        let mut s: Self = match std::fs::read_to_string(path) {
             Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
             Err(_) => Self::default(),
+        };
+        s.deduplicate_devices();
+        s
+    }
+
+    pub fn deduplicate_devices(&mut self) {
+        // Normalize persisted Bluetooth profile suffixes first.
+        for dev in &mut self.devices {
+            dev.name = clean_battery_display_name(&dev.name);
+        }
+        let mut i = 0;
+        while i < self.devices.len() {
+            let cur_slot = logitech_slot_key(&self.devices[i].id);
+            let cur_canon = canonical_battery_name(&self.devices[i].name);
+            let dup_idx = (0..i).find(|&idx| {
+                let slot_match = cur_slot.is_some()
+                    && logitech_slot_key(&self.devices[idx].id).as_deref() == cur_slot.as_deref();
+                let name_match = !cur_canon.is_empty()
+                    && canonical_battery_name(&self.devices[idx].name) == cur_canon;
+                slot_match || name_match
+            });
+            if let Some(j) = dup_idx {
+                let i_is_bat = self.devices[i].id.starts_with("logitech-bat-")
+                    || self.devices[i].id.starts_with("bt-audio-");
+                let j_is_bat = self.devices[j].id.starts_with("logitech-bat-")
+                    || self.devices[j].id.starts_with("bt-audio-");
+                let remove_i = match (i_is_bat, j_is_bat) {
+                    (true, false) => true,
+                    (false, true) => false,
+                    _ => match (self.devices[i].percent.is_some(), self.devices[j].percent.is_some()) {
+                        (false, true) => true,
+                        (true, false) => false,
+                        _ => self.devices[i].last_seen_epoch_sec <= self.devices[j].last_seen_epoch_sec,
+                    },
+                };
+                if remove_i {
+                    self.devices.remove(i);
+                } else {
+                    self.devices.remove(j);
+                }
+                continue;
+            }
+            i += 1;
         }
     }
 
@@ -309,6 +399,7 @@ impl BatteryPluginState {
                 recompute_drain_metrics(card, self.config.low_battery_threshold);
             }
         }
+        self.deduplicate_devices();
     }
 
     pub fn snapshot(&self) -> BatteryDashboardSnapshot {
@@ -435,6 +526,13 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
             if d.info.id.contains("g733") {
                 skip_logi_pids.insert(0x0AB5u16);
             }
+            if let Some(rest) = d.info.id.strip_prefix("logitech-") {
+                if rest.len() == 4 {
+                    if let Ok(pid) = u16::from_str_radix(rest, 16) {
+                        skip_logi_pids.insert(pid);
+                    }
+                }
+            }
         }
     }
 
@@ -542,7 +640,296 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
         }
     }
 
+    // Standard Windows Bluetooth audio headsets / peripherals (SetupAPI DEVPKEY_Bluetooth_Battery)
+    let claimed_names: Vec<String> = samples
+        .iter()
+        .map(|s| s.name.to_ascii_lowercase())
+        .collect();
+    for sample in poll_windows_bluetooth_batteries(&claimed_names) {
+        if claimed_ids.insert(sample.id.clone()) {
+            samples.push(sample);
+        }
+    }
+
     samples
+}
+
+#[cfg(windows)]
+fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySample> {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Guid {
+        data1: u32,
+        data2: u16,
+        data3: u16,
+        data4: [u8; 8],
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct DevPropKey {
+        fmtid: Guid,
+        pid: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct SpDevInfoData {
+        cb_size: u32,
+        class_guid: Guid,
+        dev_inst: u32,
+        reserved: usize,
+    }
+
+    type LoadLibraryAFn = unsafe extern "system" fn(*const u8) -> *mut c_void;
+    type GetProcAddressFn = unsafe extern "system" fn(*mut c_void, *const u8) -> *mut c_void;
+    type SetupDiGetClassDevsWFn =
+        unsafe extern "system" fn(*const Guid, *const u16, *mut c_void, u32) -> *mut c_void;
+    type SetupDiEnumDeviceInfoFn =
+        unsafe extern "system" fn(*mut c_void, u32, *mut SpDevInfoData) -> i32;
+    type SetupDiGetDevicePropertyWFn = unsafe extern "system" fn(
+        *mut c_void,
+        *const SpDevInfoData,
+        *const DevPropKey,
+        *mut u32,
+        *mut u8,
+        u32,
+        *mut u32,
+        u32,
+    ) -> i32;
+    type SetupDiDestroyDeviceInfoListFn = unsafe extern "system" fn(*mut c_void) -> i32;
+
+    extern "system" {
+        fn LoadLibraryA(lp_lib_file_name: *const u8) -> *mut c_void;
+        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const u8) -> *mut c_void;
+    }
+    let _ = (LoadLibraryA as LoadLibraryAFn, GetProcAddress as GetProcAddressFn);
+
+    struct SetupApi {
+        get_class_devs: SetupDiGetClassDevsWFn,
+        enum_dev_info: SetupDiEnumDeviceInfoFn,
+        get_dev_prop: SetupDiGetDevicePropertyWFn,
+        destroy_list: SetupDiDestroyDeviceInfoListFn,
+    }
+    unsafe impl Send for SetupApi {}
+    unsafe impl Sync for SetupApi {}
+
+    static API: OnceLock<Option<SetupApi>> = OnceLock::new();
+    let Some(api) = API.get_or_init(|| unsafe {
+        let h = LoadLibraryA(b"setupapi.dll\0".as_ptr());
+        if h.is_null() {
+            return None;
+        }
+        let p1 = GetProcAddress(h, b"SetupDiGetClassDevsW\0".as_ptr());
+        let p2 = GetProcAddress(h, b"SetupDiEnumDeviceInfo\0".as_ptr());
+        let p3 = GetProcAddress(h, b"SetupDiGetDevicePropertyW\0".as_ptr());
+        let p4 = GetProcAddress(h, b"SetupDiDestroyDeviceInfoList\0".as_ptr());
+        if p1.is_null() || p2.is_null() || p3.is_null() || p4.is_null() {
+            return None;
+        }
+        Some(SetupApi {
+            get_class_devs: std::mem::transmute(p1),
+            enum_dev_info: std::mem::transmute(p2),
+            get_dev_prop: std::mem::transmute(p3),
+            destroy_list: std::mem::transmute(p4),
+        })
+    }) else {
+        return Vec::new();
+    };
+
+    const DIGCF_PRESENT: u32 = 0x02;
+    const DIGCF_ALLCLASSES: u32 = 0x04;
+    // DEVPKEY_Bluetooth_Battery: {104EA319-6EE2-4701-BD47-8DDBF425BBE5}, pid=2
+    const DEVPKEY_BT_BATTERY: DevPropKey = DevPropKey {
+        fmtid: Guid {
+            data1: 0x104EA319,
+            data2: 0x6EE2,
+            data3: 0x4701,
+            data4: [0xBD, 0x47, 0x8D, 0xDB, 0xF4, 0x25, 0xBB, 0xE5],
+        },
+        pid: 2,
+    };
+    // DEVPKEY_Device_FriendlyName: {A45C254E-DF1C-4EFD-8020-67D146A850E0}, pid=14
+    const DEVPKEY_FRIENDLY_NAME: DevPropKey = DevPropKey {
+        fmtid: Guid {
+            data1: 0xA45C254E,
+            data2: 0xDF1C,
+            data3: 0x4EFD,
+            data4: [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0],
+        },
+        pid: 14,
+    };
+    // DEVPKEY_NAME: {B725F130-47EF-101A-A5F1-02608C9EEBAC}, pid=10
+    const DEVPKEY_NAME: DevPropKey = DevPropKey {
+        fmtid: Guid {
+            data1: 0xB725F130,
+            data2: 0x47EF,
+            data3: 0x101A,
+            data4: [0xA5, 0xF1, 0x02, 0x60, 0x8C, 0x9E, 0xEB, 0xAC],
+        },
+        pid: 10,
+    };
+    // DEVPKEY_Device_IsConnected: {83DA6326-97A6-4088-9453-A1923F573B29}, pid=15
+    const DEVPKEY_IS_CONNECTED: DevPropKey = DevPropKey {
+        fmtid: Guid {
+            data1: 0x83DA6326,
+            data2: 0x97A6,
+            data3: 0x4088,
+            data4: [0x94, 0x53, 0xA1, 0x92, 0x3F, 0x57, 0x3B, 0x29],
+        },
+        pid: 15,
+    };
+
+    let mut out = Vec::new();
+    let mut seen_names = HashSet::new();
+    unsafe {
+        let hdev = (api.get_class_devs)(
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            DIGCF_PRESENT | DIGCF_ALLCLASSES,
+        );
+        if hdev.is_null() || hdev as isize == -1 {
+            return out;
+        }
+        let mut idx = 0u32;
+        loop {
+            let mut dev_data = SpDevInfoData {
+                cb_size: std::mem::size_of::<SpDevInfoData>() as u32,
+                class_guid: Guid { data1: 0, data2: 0, data3: 0, data4: [0; 8] },
+                dev_inst: 0,
+                reserved: 0,
+            };
+            if (api.enum_dev_info)(hdev, idx, &mut dev_data) == 0 {
+                break;
+            }
+            idx += 1;
+
+            let mut prop_type = 0u32;
+            let mut pct_byte = [0u8; 4];
+            let mut req_sz = 0u32;
+            if (api.get_dev_prop)(
+                hdev,
+                &dev_data,
+                &DEVPKEY_BT_BATTERY,
+                &mut prop_type,
+                pct_byte.as_mut_ptr(),
+                pct_byte.len() as u32,
+                &mut req_sz,
+                0,
+            ) == 0
+            {
+                continue;
+            }
+            let pct = pct_byte[0];
+            if pct > 100 {
+                continue;
+            }
+
+            // Skip paired-but-disconnected Bluetooth devices cached in Windows registry.
+            let mut conn_type = 0u32;
+            let mut conn_byte = [0u8; 4];
+            let mut conn_sz = 0u32;
+            if (api.get_dev_prop)(
+                hdev,
+                &dev_data,
+                &DEVPKEY_IS_CONNECTED,
+                &mut conn_type,
+                conn_byte.as_mut_ptr(),
+                conn_byte.len() as u32,
+                &mut conn_sz,
+                0,
+            ) != 0
+                && conn_byte[0] == 0
+            {
+                continue;
+            }
+
+            let mut name_buf = [0u8; 512];
+            let mut name = None;
+            for key in [&DEVPKEY_FRIENDLY_NAME, &DEVPKEY_NAME] {
+                let mut nt = 0u32;
+                let mut nsz = 0u32;
+                if (api.get_dev_prop)(
+                    hdev,
+                    &dev_data,
+                    key,
+                    &mut nt,
+                    name_buf.as_mut_ptr(),
+                    name_buf.len() as u32,
+                    &mut nsz,
+                    0,
+                ) != 0
+                    && nsz >= 2
+                {
+                    let u16_slice: Vec<u16> = name_buf[..(nsz as usize).min(name_buf.len())]
+                        .chunks_exact(2)
+                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .take_while(|&ch| ch != 0)
+                        .collect();
+                    let s = String::from_utf16_lossy(&u16_slice).trim().to_string();
+                    if !s.is_empty() {
+                        name = Some(s);
+                        break;
+                    }
+                }
+            }
+
+            let raw_name = name.unwrap_or_else(|| format!("Bluetooth Audio ({idx})"));
+            let clean_name = clean_battery_display_name(&raw_name);
+            let low = canonical_battery_name(&clean_name);
+            if claimed_names
+                .iter()
+                .map(|c| canonical_battery_name(c))
+                .any(|c| !c.is_empty() && (c == low || c.contains(&low) || low.contains(c.as_str())))
+                || !seen_names.insert(low.clone())
+            {
+                continue;
+            }
+            let slug: String = low
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect();
+            let brand = if low.contains("sony") || low.contains("wh-") || low.contains("wf-") {
+                DeviceBrand::Sony
+            } else if low.contains("logi") {
+                DeviceBrand::Logitech
+            } else if low.contains("razer") {
+                DeviceBrand::Razer
+            } else if low.contains("steelseries") || low.contains("arctis") {
+                DeviceBrand::SteelSeries
+            } else if low.contains("corsair") {
+                DeviceBrand::Corsair
+            } else {
+                DeviceBrand::Bluetooth
+            };
+            out.push(BatterySample {
+                id: format!("bt-audio-{}", slug.trim_matches('-')),
+                name: clean_name,
+                brand,
+                kind: DeviceKind::Headset,
+                connection: "Bluetooth".to_string(),
+                raw: RawBatteryInfo {
+                    percent: Some(pct),
+                    voltage_mv: None,
+                    charging: false,
+                    full: pct >= 99,
+                    wired: false,
+                    sleeping: false,
+                },
+            });
+        }
+        (api.destroy_list)(hdev);
+    }
+    out
+}
+
+#[cfg(not(windows))]
+fn poll_windows_bluetooth_batteries(_claimed_names: &[String]) -> Vec<BatterySample> {
+    Vec::new()
 }
 
 #[cfg(windows)]
@@ -585,21 +972,21 @@ fn poll_xinput_gamepads(hid_devices: &[rgb_hid::HidDeviceInfo]) -> Vec<BatterySa
     unsafe impl Sync for XInputApi {}
 
     extern "system" {
-        fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
-        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
+        fn LoadLibraryA(lp_lib_file_name: *const u8) -> *mut c_void;
+        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const u8) -> *mut c_void;
     }
 
     static API: OnceLock<Option<XInputApi>> = OnceLock::new();
     let api = API.get_or_init(|| unsafe {
-        let mut h = LoadLibraryA(c"xinput1_4.dll".as_ptr());
+        let mut h = LoadLibraryA(b"xinput1_4.dll\0".as_ptr());
         if h.is_null() {
-            h = LoadLibraryA(c"xinput1_3.dll".as_ptr());
+            h = LoadLibraryA(b"xinput1_3.dll\0".as_ptr());
         }
         if h.is_null() {
             return None;
         }
-        let st_p = GetProcAddress(h, c"XInputGetState".as_ptr());
-        let bat_p = GetProcAddress(h, c"XInputGetBatteryInformation".as_ptr());
+        let st_p = GetProcAddress(h, b"XInputGetState\0".as_ptr());
+        let bat_p = GetProcAddress(h, b"XInputGetBatteryInformation\0".as_ptr());
         if st_p.is_null() || bat_p.is_null() {
             return None;
         }
@@ -1014,5 +1401,78 @@ mod tests {
         assert_eq!(st.devices.len(), 1);
         assert_eq!(st.devices[0].id, "logitech-prox-wireless");
         assert_eq!(st.devices[0].percent, Some(62));
+    }
+
+    #[test]
+    fn deduplicates_thinkpad_bluetooth_and_short_ble_names() {
+        let mut st = BatteryPluginState::default();
+        st.apply_samples(
+            vec![
+                BatterySample {
+                    id: "bt-audio-earfun-air-pro-4-hands-free-ag".into(),
+                    name: "EarFun Air Pro 4+ Hands-Free AG".into(),
+                    brand: DeviceBrand::Bluetooth,
+                    kind: DeviceKind::Headset,
+                    connection: "Bluetooth".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(100),
+                        voltage_mv: None,
+                        charging: false,
+                        full: true,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+                BatterySample {
+                    id: "bt-audio-earfun-air-pro-4".into(),
+                    name: "EarFun Air Pro 4+".into(),
+                    brand: DeviceBrand::Bluetooth,
+                    kind: DeviceKind::Headset,
+                    connection: "Bluetooth".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(100),
+                        voltage_mv: None,
+                        charging: false,
+                        full: true,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+                BatterySample {
+                    id: "logitech-mx-mechanical".into(),
+                    name: "Logitech MX Mechanical".into(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Keyboard,
+                    connection: "Bolt Wireless".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(75),
+                        voltage_mv: None,
+                        charging: false,
+                        full: false,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+                BatterySample {
+                    id: "bt-audio-mx-mchncl".into(),
+                    name: "MX MCHNCL".into(),
+                    brand: DeviceBrand::Bluetooth,
+                    kind: DeviceKind::Keyboard,
+                    connection: "Bluetooth".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(75),
+                        voltage_mv: None,
+                        charging: false,
+                        full: false,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+            ],
+            2_000,
+        );
+        assert_eq!(st.devices.len(), 2);
+        assert!(st.devices.iter().any(|d| d.name == "EarFun Air Pro 4+"));
+        assert!(st.devices.iter().any(|d| d.id == "logitech-mx-mechanical"));
     }
 }

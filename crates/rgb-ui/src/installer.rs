@@ -889,20 +889,45 @@ pub fn stop_conflicting_vendor_apps() {
             let _ = configure_hidden_cmd(&mut cmd).args(["/F", "/IM", p]).output();
         }
         // Disable Windows 11 Dynamic Lighting so LampArray does not contend with rgb4all.
-        let mut cmd = Command::new("reg");
-        let _ = configure_hidden_cmd(&mut cmd)
+        for (val_name, val_data) in [
+            ("AmbientLightingEnabled", "0"),
+            ("ControlledByThirdParty", "0"),
+            ("UseSystemAmbientLighting", "0"),
+        ] {
+            let mut cmd = Command::new("reg");
+            let _ = configure_hidden_cmd(&mut cmd)
+                .args([
+                    "add",
+                    r"HKCU\Software\Microsoft\Lighting",
+                    "/v",
+                    val_name,
+                    "/t",
+                    "REG_DWORD",
+                    "/d",
+                    val_data,
+                    "/f",
+                ])
+                .output();
+        }
+        // If Windows still reports Dynamic Lighting active, open its Settings page for immediate user confirmation.
+        let mut q = Command::new("reg");
+        if let Ok(out) = configure_hidden_cmd(&mut q)
             .args([
-                "add",
+                "query",
                 r"HKCU\Software\Microsoft\Lighting",
                 "/v",
                 "AmbientLightingEnabled",
-                "/t",
-                "REG_DWORD",
-                "/d",
-                "0",
-                "/f",
             ])
-            .output();
+            .output()
+        {
+            let txt = String::from_utf8_lossy(&out.stdout);
+            if txt.lines().any(|l| l.contains("AmbientLightingEnabled") && l.trim_end().ends_with("0x1")) {
+                let mut open = Command::new("cmd");
+                let _ = configure_hidden_cmd(&mut open)
+                    .args(["/c", "start", "ms-settings:personalization-lighting"])
+                    .spawn();
+            }
+        }
     }
 }
 

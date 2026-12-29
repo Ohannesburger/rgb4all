@@ -171,6 +171,7 @@ pub enum DeviceBrand {
     Sony,
     QmkVia,
     Microsoft,
+    Bluetooth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,6 +367,13 @@ pub struct ProcessRule {
     pub profile: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HotkeyBinding {
+    pub mods: String,
+    pub key: String,
+    pub action: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AutomationConfig {
     #[serde(default)]
@@ -384,6 +392,8 @@ pub struct AutomationConfig {
     pub openrgb_sdk_enabled: bool,
     #[serde(default = "default_process_rules")]
     pub process_rules: Vec<ProcessRule>,
+    #[serde(default = "default_hotkeys")]
+    pub hotkeys: Vec<HotkeyBinding>,
 }
 
 fn default_desktop_polling_hz() -> u16 {
@@ -415,6 +425,36 @@ fn default_process_rules() -> Vec<ProcessRule> {
     ]
 }
 
+fn default_hotkeys() -> Vec<HotkeyBinding> {
+    vec![
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "0".into(),
+            action: "TOGGLE_POWER".into(),
+        },
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "1".into(),
+            action: "Work".into(),
+        },
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "2".into(),
+            action: "Gaming".into(),
+        },
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "3".into(),
+            action: "Cinema".into(),
+        },
+        HotkeyBinding {
+            mods: "Ctrl+Alt+Shift".into(),
+            key: "4".into(),
+            action: "Night".into(),
+        },
+    ]
+}
+
 impl Default for AutomationConfig {
     fn default() -> Self {
         Self {
@@ -426,6 +466,7 @@ impl Default for AutomationConfig {
             fullscreen_polling_hz: default_fullscreen_polling_hz(),
             openrgb_sdk_enabled: true,
             process_rules: default_process_rules(),
+            hotkeys: default_hotkeys(),
         }
     }
 }
@@ -433,9 +474,10 @@ impl Default for AutomationConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum UiMode {
-    #[default]
     Windows,
     Web,
+    #[default]
+    Modern,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -475,6 +517,10 @@ pub struct PersistedState {
     pub preferred_ui: UiMode,
     #[serde(default)]
     pub tray_icon_style: TrayIconStyle,
+    #[serde(default)]
+    pub process_rules: Option<Vec<ProcessRule>>,
+    #[serde(default)]
+    pub hotkeys: Option<Vec<HotkeyBinding>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -523,14 +569,29 @@ pub struct FanTelemetryItem {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DiskTelemetry {
+    pub used_gb: Option<f32>,
+    pub total_gb: Option<f32>,
+    pub used_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PcTelemetrySnapshot {
     pub cpu: CpuTelemetry,
     pub ram: RamTelemetry,
     pub gpu: GpuTelemetry,
+    #[serde(default)]
+    pub disk: DiskTelemetry,
     pub liquid_temp_c: Option<f32>,
     pub pc_power_w: Option<f32>,
     pub uptime_sec: Option<u64>,
     pub fans: Vec<FanTelemetryItem>,
+    #[serde(default)]
+    pub pawnio_active: bool,
+    #[serde(default)]
+    pub lhm_active: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -779,36 +840,19 @@ pub const BUILTIN_PROFILE_NAMES: &[&str] = &[
     "Work",
     "Gaming",
     "Cinema",
+    "Spectrum",
+    "Rainbow",
+    "Red",
     "AI Load",
     "Night",
-    "Tam Kırmızı",
-    "Tam Beyaz",
-    "Cyan",
     "Cyberpunk",
-    "Off",
-    "Full Green",
-    "Full Blue",
-    "Purple",
-    "Orange",
-    "Yellow",
-    "Magenta",
-    "Turquoise",
-    "Emerald",
-    "Gold",
-    "Crimson",
-    "Sakura Pink",
-    "Warm White",
     "Aurora",
-    "Sunset",
     "Fire",
-    "Spectrum",
     "Police",
-    "Rainbow",
 ];
 
 fn default_profiles() -> Vec<Profile> {
     vec![
-        // Top 10 Quick Profiles
         Profile {
             name: "Work".into(),
             brightness: 80,
@@ -828,6 +872,14 @@ fn default_profiles() -> Vec<Profile> {
             brightness: 30,
             effect: Effect::Static {
                 color: RgbColor::new(140, 40, 255),
+            },
+            overrides: HashMap::new(),
+        },
+        Profile {
+            name: "Red".into(),
+            brightness: 100,
+            effect: Effect::Static {
+                color: RgbColor::new(213, 0, 28),
             },
             overrides: HashMap::new(),
         },
@@ -853,148 +905,15 @@ fn default_profiles() -> Vec<Profile> {
             overrides: HashMap::new(),
         },
         Profile {
-            name: "Tam Kırmızı".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 0, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Tam Beyaz".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 255, 255),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Cyan".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 180, 255),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
             name: "Cyberpunk".into(),
             brightness: 100,
             effect: Effect::Cyberpunk { speed: 1.0 },
             overrides: HashMap::new(),
         },
         Profile {
-            name: "Off".into(),
-            brightness: 0,
-            effect: Effect::Off,
-            overrides: HashMap::new(),
-        },
-        // Additional Global Default Colors & Effects (shown in Master Control Pull-Down)
-        Profile {
-            name: "Full Green".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 255, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Full Blue".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 68, 255),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Purple".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(157, 0, 255),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Orange".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 85, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Yellow".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 238, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Magenta".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 0, 170),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Turquoise".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 255, 213),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Emerald".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(0, 230, 118),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Gold".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 179, 0),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Crimson".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 23, 68),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Sakura Pink".into(),
-            brightness: 100,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 102, 204),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Warm White".into(),
-            brightness: 90,
-            effect: Effect::Static {
-                color: RgbColor::new(255, 224, 178),
-            },
-            overrides: HashMap::new(),
-        },
-        Profile {
             name: "Aurora".into(),
             brightness: 100,
             effect: Effect::Aurora { speed: 0.8 },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Sunset".into(),
-            brightness: 100,
-            effect: Effect::Sunset { speed: 0.8 },
             overrides: HashMap::new(),
         },
         Profile {
@@ -1100,7 +1019,7 @@ mod tests {
         assert!(!ps.lock_screen_blackout_enabled);
         assert!(ps.hardware_offload);
         assert!(ps.language.is_none());
-        assert_eq!(ps.preferred_ui, UiMode::Windows);
+        assert_eq!(ps.preferred_ui, UiMode::Modern);
     }
 
     #[test]

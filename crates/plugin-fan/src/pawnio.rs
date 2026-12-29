@@ -37,12 +37,17 @@ pub fn verify_pawnio_module_sha256(name: &str, bytes: &[u8]) -> Result<()> {
 pub fn is_pawnio_driver_installed() -> bool {
     #[cfg(windows)]
     {
-        if let Ok(pf) = std::env::var("ProgramFiles") {
-            if PathBuf::from(pf).join("PawnIO").join("PawnIOLib.dll").is_file() {
-                return true;
+        for env_key in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+            if let Ok(pf) = std::env::var(env_key) {
+                let dir = PathBuf::from(pf).join("PawnIO");
+                if dir.join("PawnIOLib.dll").is_file() || dir.join("PawnIO.sys").is_file() {
+                    return true;
+                }
             }
         }
         Path::new(r"C:\Program Files\PawnIO\PawnIOLib.dll").is_file()
+            || Path::new(r"C:\Program Files\PawnIO\PawnIO.sys").is_file()
+            || Path::new(r"C:\Windows\System32\drivers\PawnIO.sys").is_file()
     }
     #[cfg(not(windows))]
     {
@@ -146,12 +151,23 @@ mod win_impl {
 
     impl PawnIoMod {
         fn open(bin_path: &Path) -> Result<Self> {
-            let dll_path = if let Ok(pf) = std::env::var("ProgramFiles") {
-                let p = PathBuf::from(pf).join("PawnIO").join("PawnIOLib.dll");
-                if p.is_file() { p } else { PathBuf::from(r"C:\Program Files\PawnIO\PawnIOLib.dll") }
-            } else {
-                PathBuf::from(r"C:\Program Files\PawnIO\PawnIOLib.dll")
-            };
+            let mut candidates = Vec::new();
+            for env_key in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+                if let Ok(pf) = std::env::var(env_key) {
+                    candidates.push(PathBuf::from(pf).join("PawnIO").join("PawnIOLib.dll"));
+                }
+            }
+            candidates.push(PathBuf::from(r"C:\Program Files\PawnIO\PawnIOLib.dll"));
+            if let Ok(exe) = std::env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    candidates.push(dir.join("PawnIOLib.dll"));
+                }
+            }
+            candidates.push(PathBuf::from(r"C:\Windows\System32\PawnIOLib.dll"));
+            let dll_path = candidates
+                .into_iter()
+                .find(|p| p.is_file())
+                .unwrap_or_else(|| PathBuf::from(r"C:\Program Files\PawnIO\PawnIOLib.dll"));
             let bin = std::fs::read(bin_path)?;
             unsafe {
                 let lib = Library::new(&dll_path)?;

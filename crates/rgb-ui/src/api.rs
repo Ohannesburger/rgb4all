@@ -71,6 +71,8 @@ pub struct StatusResponse {
     #[serde(default)]
     pub process_rules: Vec<ProcessRule>,
     #[serde(default)]
+    pub hotkeys: Vec<rgb_core::types::HotkeyBinding>,
+    #[serde(default)]
     pub language: Option<String>,
     #[serde(default)]
     pub preferred_ui: UiMode,
@@ -279,6 +281,8 @@ pub struct UiSettings {
     #[serde(default)]
     pub include_beta_releases: bool,
     #[serde(default)]
+    pub preferred_ui: UiMode,
+    #[serde(default)]
     pub device_groups: Vec<RgbDeviceGroup>,
 }
 
@@ -294,6 +298,7 @@ impl Default for UiSettings {
             language: None,
             api_token: None,
             include_beta_releases: false,
+            preferred_ui: UiMode::Modern,
             device_groups: Vec::new(),
         }
     }
@@ -338,6 +343,8 @@ pub struct AutomationPatch {
     pub language: Option<String>,
     pub preferred_ui: Option<UiMode>,
     pub tray_icon_style: Option<rgb_core::TrayIconStyle>,
+    pub process_rules: Option<Vec<ProcessRule>>,
+    pub hotkeys: Option<Vec<rgb_core::types::HotkeyBinding>>,
 }
 
 #[derive(Debug, Clone)]
@@ -383,6 +390,7 @@ pub enum ApiCommand {
     ImportFanControl(String),
     ApplyFanPreset(FanPreset),
     BrowseFanJsonFile(String),
+    BrowseExeFile(String),
     ResetFanAuto,
     FanTest {
         mode: String,
@@ -456,6 +464,7 @@ pub enum ApiEvent {
     },
     SetupOperationError(String),
     FolderSelected(PathBuf),
+    ExeFileSelected(String),
     BatterySnapshot(BatteryDashboardSnapshot),
     FanSnapshot(FanDashboardSnapshot),
     FanImportError(String),
@@ -536,6 +545,11 @@ impl ApiWorker {
                             client.emit_status_result(client.post_json(&path, &state), &evt_tx);
                         }
                         ApiCommand::UpdateAutomation(patch) => {
+                            if let Some(ui_mode) = patch.preferred_ui {
+                                let mut cfg = UiSettings::load();
+                                cfg.preferred_ui = ui_mode;
+                                cfg.save();
+                            }
                             let body = serde_json::json!({
                                 "process_auto_switch_enabled": patch.process_auto_switch_enabled,
                                 "global_hotkeys_enabled": patch.global_hotkeys_enabled,
@@ -548,6 +562,8 @@ impl ApiWorker {
                                 "language": patch.language,
                                 "preferred_ui": patch.preferred_ui,
                                 "tray_icon_style": patch.tray_icon_style,
+                                "process_rules": patch.process_rules,
+                                "hotkeys": patch.hotkeys,
                             });
                             client.emit_status_result(
                                 client.post_json("/api/automation", &body),
@@ -930,10 +946,17 @@ impl ApiWorker {
                         ApiCommand::ExportFanConfigFile => {
                             match client.get_plugin_json::<serde_json::Value>("/api/plugins/fan/export") {
                                 Ok(val) => {
-                                    let out = std::env::current_exe()
-                                        .ok()
-                                        .and_then(|p| p.parent().map(|d| d.join("fan-config-backup.json")))
-                                        .unwrap_or_else(|| PathBuf::from("fan-config-backup.json"));
+                                    let out = std::env::var_os("USERPROFILE")
+                                        .map(PathBuf::from)
+                                        .map(|home| {
+                                            let dl = home.join("Downloads");
+                                            if dl.is_dir() {
+                                                dl.join("rgb4all-fan-config.json")
+                                            } else {
+                                                home.join("Desktop").join("rgb4all-fan-config.json")
+                                            }
+                                        })
+                                        .unwrap_or_else(|| PathBuf::from("rgb4all-fan-config.json"));
                                     match serde_json::to_string_pretty(&val)
                                         .map_err(|e| e.to_string())
                                         .and_then(|s| std::fs::write(&out, s).map_err(|e| e.to_string()))
@@ -1073,12 +1096,22 @@ impl ApiWorker {
                         }
                         ApiCommand::StopVendorConflicts(dir) => {
                             stop_conflicting_vendor_apps();
+                            if let Ok(st) = client.post_empty("/api/devices/refresh") {
+                                let _ = evt_tx.send(ApiEvent::Status(st));
+                            }
                             let st = probe_setup_status(&dir);
                             let _ = evt_tx.send(ApiEvent::SetupOperationDone {
                                 message: "Stopped conflicting vendor RGB processes/services".into(),
                                 status: st,
                                 uninstalled: false,
                             });
+                        }
+                        ApiCommand::BrowseExeFile(title) => {
+                            if let Some(path) = rgb_core::win_os::browse_for_exe_file(&title) {
+                                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                                    let _ = evt_tx.send(ApiEvent::ExeFileSelected(name.to_string()));
+                                }
+                            }
                         }
                         ApiCommand::BrowseFolder(title) => {
                             if let Some(dir) = rgb_core::win_os::browse_for_folder(&title) {

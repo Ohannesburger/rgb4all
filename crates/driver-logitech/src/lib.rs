@@ -1184,6 +1184,12 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
     if is_wireless_headset_pid(pid) {
         return DeviceKind::Headset;
     }
+    if matches!(pid, 0xB01D | 0xB023 | 0xB024 | 0xB034 | 0xB019 | 0xB01A | 0xB028) {
+        return DeviceKind::Mouse;
+    }
+    if matches!(pid, 0xB366 | 0xB35B | 0xB361 | 0xB36F | 0xB371) {
+        return DeviceKind::Keyboard;
+    }
     let p = product.unwrap_or("").to_ascii_lowercase();
     if p.contains("g733")
         || p.contains("g933")
@@ -1198,6 +1204,7 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
     } else if p.contains("mouse")
         || p.contains("mx master")
         || p.contains("mx anywhere")
+        || p.contains("mx ergo")
         || p.contains("vertical")
         || p.contains("ergo")
         || p.contains("g502")
@@ -1210,6 +1217,7 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
         DeviceKind::Mouse
     } else if p.contains("keyboard")
         || p.contains("mx keys")
+        || p.contains("mx mech")
         || p.contains("g815")
         || p.contains("g915")
         || p.contains("g512")
@@ -1321,18 +1329,34 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
             Some((id, name, kind, leds, is_g915, dev_idx)) => {
                 (id, name, kind, leds, is_g915, dev_idx, false)
             }
-            None => (
-                format!("logitech-{:04x}", info.pid),
-                info.product_string
+            None => {
+                let fallback_name = match info.pid {
+                    0xB366 => "Logitech MX Mechanical",
+                    0xB361 => "Logitech MX Mechanical Mini",
+                    0xB35B => "Logitech MX Keys",
+                    0xB36F => "Logitech MX Keys S",
+                    0xB01D => "Logitech MX Ergo",
+                    0xB034 => "Logitech MX Master 3S",
+                    0xB023 => "Logitech MX Master 3",
+                    0xB024 => "Logitech MX Anywhere 3",
+                    _ => "",
+                };
+                let resolved_name = info
+                    .product_string
                     .clone()
                     .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_else(|| format!("Logitech RGB (0x{:04X})", info.pid)),
-                guess_generic_logitech_kind(info.pid, info.product_string.as_deref()),
-                4,
-                false,
-                0x01,
-                true,
-            ),
+                    .or_else(|| (!fallback_name.is_empty()).then(|| fallback_name.to_string()))
+                    .unwrap_or_else(|| format!("Logitech Device (0x{:04X})", info.pid));
+                (
+                    format!("logitech-{:04x}", info.pid),
+                    resolved_name,
+                    guess_generic_logitech_kind(info.pid, info.product_string.as_deref()),
+                    0,
+                    false,
+                    0x01,
+                    true,
+                )
+            }
         };
         if !seen_ids.insert(id.clone()) {
             continue;
@@ -1394,7 +1418,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     let slots: &[u8] = if is_receiver {
                         &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06]
                     } else {
-                        &[0xFF, 0x01]
+                        &[0xFF, 0x01, 0x00]
                     };
                     let mut pushed_any = false;
                     for &probe_idx in slots {
@@ -1412,16 +1436,22 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 || matches!(dev.query_feature_index(FEAT_SMARTSHIFT, 250), Ok(Some(_))));
                         let has_btns = !has_rgb
                             && matches!(dev.query_feature_index(FEAT_REPROG_CONTROLS_V4, 250), Ok(Some(_)));
-                        let has_headset_ctrl = !has_rgb
+                        let real_name = dev.query_device_name();
+                        let has_bt_hidpp = !has_rgb
                             && info.usage_page == HIDPP_HEADSET_USAGE_PAGE
-                            && (matches!(dev.query_feature_index(FEAT_SIDETONE, 220), Ok(Some(_)))
-                                || matches!(dev.query_feature_index(FEAT_UNIFIED_BATTERY, 220), Ok(Some(_))));
+                            && (real_name.is_some()
+                                || matches!(dev.query_feature_index(FEAT_SIDETONE, 220), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_UNIFIED_BATTERY, 220), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_BATTERY_STATUS, 220), Ok(Some(_)))
+                                || matches!(dev.query_feature_index(FEAT_HOSTS_INFO, 220), Ok(Some(_))));
 
-                        if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_headset_ctrl {
+                        if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_bt_hidpp {
                             continue;
                         }
+                        if !has_rgb {
+                            dev.info.zones.clear();
+                        }
 
-                        let real_name = dev.query_device_name();
                         let slot_id = if is_receiver {
                             format!("logitech-{:04x}-{:02x}", info.pid, probe_idx)
                         } else {
@@ -1514,10 +1544,33 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                         }
                     }
                     if !pushed_any {
-                        tracing::debug!(
-                            "Skipping Logitech {:04X}:{:04X} (no HID++ RGB or tuning features)",
-                            info.vid, info.pid
-                        );
+                        if matches!(
+                            info.pid,
+                            0xB01D
+                                | 0xB366
+                                | 0xB034
+                                | 0xB023
+                                | 0xB024
+                                | 0xB361
+                                | 0xB35B
+                                | 0xB36F
+                                | 0xB371
+                                | 0xB028
+                        ) {
+                            dev.info.zones.clear();
+                            dev.dev_idx = 0xFF;
+                            dev.info.note = Some(format!(
+                                "HID++ 2.0 {:04X}:{:04X} Non-RGB Bluetooth Peripheral",
+                                info.vid, info.pid
+                            ));
+                            seen_ids.insert(dev.id.clone());
+                            out.push(Box::new(dev));
+                        } else {
+                            tracing::debug!(
+                                "Skipping Logitech {:04X}:{:04X} (no HID++ RGB or tuning features)",
+                                info.vid, info.pid
+                            );
+                        }
                     }
                     continue;
                 } else {

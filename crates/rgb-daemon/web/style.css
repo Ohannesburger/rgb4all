@@ -19,7 +19,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
   line-height: 1.45;
@@ -28,17 +28,8 @@ body {
 }
 
 .ambient {
-  position: fixed;
-  width: 520px;
-  height: 520px;
-  border-radius: 50%;
-  filter: blur(135px);
-  opacity: 0.2;
-  pointer-events: none;
-  z-index: 0;
+  display: none;
 }
-.ambient-a { top: -180px; left: -120px; background: var(--accent); }
-.ambient-b { bottom: -180px; right: -120px; background: var(--accent-2); }
 
 .app {
   position: relative;
@@ -52,9 +43,7 @@ body {
 }
 
 .glass {
-  background: var(--surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: var(--surface-solid);
   border: 1px solid var(--border);
   box-shadow: var(--shadow);
 }
@@ -692,8 +681,7 @@ input[type="range"] {
 .token-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(3, 6, 12, 0.76);
-  backdrop-filter: blur(8px);
+  background: rgba(3, 6, 12, 0.84);
   display: flex;
   align-items: center;
   justify-content: center;

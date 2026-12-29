@@ -8,3 +8,5 @@ Thumbs.db
 PawnIOLib.dll
 state.json
 state.json.tmp
+ui-web/node_modules/
+ui-web/dist/

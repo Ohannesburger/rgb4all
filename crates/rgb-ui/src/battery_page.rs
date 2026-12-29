@@ -110,15 +110,21 @@ impl RgbUiApp {
                         Color32::from_rgba_unmultiplied(34, 197, 94, 80),
                     );
                 }
+                let t_sec = ui.input(|i| i.time as f32);
+                let spin_angle = self.spin_millirad(t_sec);
+                if self.refreshing_devices {
+                    ui.ctx().request_repaint();
+                }
                 if styled_icon_button(
                     ui,
-                    Some(VectorIcon::Refresh { spin_angle: 0 }),
+                    Some(VectorIcon::Refresh { spin_angle }),
                     tr(lang, "refresh"),
                     BtnStyle::Ghost,
-                    self.daemon_online,
+                    self.daemon_online && !self.refreshing_devices,
                 )
                 .clicked()
                 {
+                    self.refreshing_devices = true;
                     self.worker.send(ApiCommand::RefreshBattery);
                 }
                 if styled_icon_button(
@@ -156,7 +162,18 @@ impl RgbUiApp {
             return;
         }
 
-        // Responsive Grid of BatteryHub Cards (strictly top_down per cell so cards never overflow)
+        let now_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let (active_devices, passive_devices): (Vec<_>, Vec<_>) =
+            snap.devices.iter().cloned().partition(|card| {
+                card.state != BatteryChargeState::Offline
+                    && (card.last_seen_epoch_sec == 0
+                        || now_epoch.saturating_sub(card.last_seen_epoch_sec) <= 86_400)
+            });
+
+        // Responsive Grid of Battery Cards (strictly top_down per cell so cards never overflow)
         let avail_w = ui.available_width();
         let cols = if avail_w >= 1020.0 {
             3
@@ -168,23 +185,77 @@ impl RgbUiApp {
         let gap = 10.0;
         let card_w = ((avail_w - gap * (cols as f32 - 1.0)) / cols as f32).max(220.0);
 
-        for (row_idx, row) in snap.devices.chunks(cols).enumerate() {
-            if row_idx > 0 {
-                ui.add_space(gap);
-            }
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for card in row {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(card_w, 0.0),
-                        Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            ui.set_width(card_w);
-                            draw_battery_card(ui, card, card_w, is_tr);
-                        },
-                    );
-                }
+        if active_devices.is_empty() {
+            glass_frame().show(ui, |ui| {
+                let w = ui.available_width();
+                ui.set_min_width(w);
+                ui.set_max_width(w);
+                ui.label(
+                    RichText::new(if is_tr {
+                        "Şu anda aktif veya son 24 saatte bağlı kablosuz cihaz yok."
+                    } else {
+                        "No wireless devices active or seen in the last 24 hours."
+                    })
+                    .size(12.5)
+                    .color(TEXT_MUTED),
+                );
             });
+        } else {
+            for (row_idx, row) in active_devices.chunks(cols).enumerate() {
+                if row_idx > 0 {
+                    ui.add_space(gap);
+                }
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for card in row {
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(card_w, 0.0),
+                            Layout::top_down(egui::Align::Min),
+                            |ui| {
+                                ui.set_width(card_w);
+                                draw_battery_card(ui, card, card_w, is_tr);
+                            },
+                        );
+                    }
+                });
+            }
+        }
+
+        if !passive_devices.is_empty() {
+            ui.add_space(10.0);
+            let hdr = format!(
+                "{} ({})",
+                if is_tr {
+                    "Pasif Cihazlar (24 saatten eski / çevrimdışı)"
+                } else {
+                    "Passive Devices (>24h / Offline)"
+                },
+                passive_devices.len()
+            );
+            egui::CollapsingHeader::new(RichText::new(hdr).size(12.5).color(TEXT_MUTED))
+                .id_salt("passive_battery_devices_section")
+                .default_open(false)
+                .show(ui, |ui| {
+                    ui.add_space(6.0);
+                    for (row_idx, row) in passive_devices.chunks(cols).enumerate() {
+                        if row_idx > 0 {
+                            ui.add_space(gap);
+                        }
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for card in row {
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(card_w, 0.0),
+                                    Layout::top_down(egui::Align::Min),
+                                    |ui| {
+                                        ui.set_width(card_w);
+                                        draw_battery_card(ui, card, card_w, is_tr);
+                                    },
+                                );
+                            }
+                        });
+                    }
+                });
         }
     }
 
