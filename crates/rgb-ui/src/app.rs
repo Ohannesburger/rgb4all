@@ -6222,7 +6222,7 @@ mod tests {
     #[test]
     fn builtin_profiles_cover_all_defaults() {
         let profs = default_offline_profiles();
-        assert_eq!(profs.len(), 28);
+        assert_eq!(profs.len(), rgb_core::BUILTIN_PROFILE_NAMES.len());
         for p in &profs {
             assert!(
                 rgb_core::BUILTIN_PROFILE_NAMES.contains(&p.name.as_str()),
