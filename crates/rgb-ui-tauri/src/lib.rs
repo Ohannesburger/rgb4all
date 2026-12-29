@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 use tauri::State;
 
 pub type AutostartHook = Arc<dyn Fn(bool) -> Result<bool, String> + Send + Sync>;
+pub type UiModeHook = Arc<dyn Fn(&str) + Send + Sync>;
 pub type ConnectionHook = Arc<dyn Fn(&str, Option<&str>) -> Result<(), String> + Send + Sync>;
 pub type PickFileHook =
     Arc<dyn Fn(&str, &[String]) -> Result<Option<PickedFileDto>, String> + Send + Sync>;
@@ -65,7 +66,7 @@ pub struct TauriLaunchConfig {
     pub autostart: bool,
     pub tray_icon_style: String,
     pub on_set_autostart: Option<AutostartHook>,
-    pub on_set_ui_mode: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    pub on_set_ui_mode: Option<UiModeHook>,
     pub on_update_connection: Option<ConnectionHook>,
     pub on_pick_file: Option<PickFileHook>,
     pub on_probe_setup: Option<ProbeSetupHook>,
@@ -94,7 +95,7 @@ struct TauriState {
     api_token: Mutex<Option<String>>,
     bootstrap: Mutex<BootstrapInfo>,
     on_set_autostart: Option<AutostartHook>,
-    on_set_ui_mode: Option<Arc<dyn Fn(&str) + Send + Sync>>,
+    on_set_ui_mode: Option<UiModeHook>,
     on_update_connection: Option<ConnectionHook>,
     on_pick_file: Option<PickFileHook>,
     on_probe_setup: Option<ProbeSetupHook>,
