@@ -617,6 +617,25 @@ impl PluginManager {
             })
             .collect();
 
+        let disk_details = rgb_core::win_os::read_system_disk_usage();
+        let disk_temp = fsnap
+            .temp_sensors
+            .iter()
+            .find(|t| {
+                let low = format!("{} {}", t.id, t.name).to_ascii_lowercase();
+                low.contains("nvme") || low.contains("ssd") || low.contains("disk") || low.contains("drive")
+            })
+            .and_then(|t| t.temp_c);
+        let pawnio_active = self
+            .fan_pawnio
+            .lock()
+            .map(|g| g.is_some())
+            .unwrap_or(false)
+            || is_pawnio_driver_installed();
+        let lhm_active = lhm.cpu_temp_c.is_some()
+            || lhm.gpu_temp_c.is_some()
+            || std::path::Path::new(r"C:\Program Files\LibreHardwareMonitor\LibreHardwareMonitorLib.dll").is_file();
+
         rgb_core::PcTelemetrySnapshot {
             cpu: rgb_core::CpuTelemetry {
                 name: None,
@@ -644,10 +663,18 @@ impl PluginManager {
                 fan_pct: nvml.fan_pct.or_else(|| gpu_fan.and_then(|f| f.duty_pct)),
                 fan_rpm: gpu_fan.and_then(|f| f.rpm).map(|r| r.max(0.0).round() as u32),
             },
+            disk: rgb_core::DiskTelemetry {
+                used_gb: disk_details.map(|(u, _, _)| u),
+                total_gb: disk_details.map(|(_, t, _)| t),
+                used_pct: disk_details.map(|(_, _, p)| p),
+                temp_c: disk_temp,
+            },
             liquid_temp_c: liquid_temp,
             pc_power_w: pc_power,
             uptime_sec,
             fans,
+            pawnio_active,
+            lhm_active,
         }
     }
 

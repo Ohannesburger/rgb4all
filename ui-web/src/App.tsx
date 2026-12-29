@@ -176,7 +176,7 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.4-beta.6";
+  const version = status?.version || bootstrap?.version || "0.8.4-beta.7";
 
   return (
     <div className="h-screen flex overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>
@@ -188,7 +188,6 @@ export const App: React.FC = () => {
             setSelectedDeviceId(null);
           }}
           lang={lang}
-          onToggleLang={() => handleSetLang(lang === "en" ? "tr" : "en")}
           serviceLive={serviceLive}
           batteryInstalled={Boolean(battery?.config.installed)}
           fanInstalled={Boolean(fan?.config.installed)}
@@ -205,7 +204,6 @@ export const App: React.FC = () => {
             setSelectedDeviceId(null);
           }}
           lang={lang}
-          onToggleLang={() => handleSetLang(lang === "en" ? "tr" : "en")}
           serviceLive={serviceLive}
           sidebarCollapsed={sidebarCollapsed}
           onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
@@ -247,7 +245,6 @@ export const App: React.FC = () => {
               profiles={status?.profiles ?? []}
               activeProfile={status?.active_profile}
               masterPower={status?.master_power ?? true}
-              lhm={status?.lhm}
               history={status?.history ?? []}
               deviceGroups={deviceGroups}
               onSaveGroups={handleSaveGroups}

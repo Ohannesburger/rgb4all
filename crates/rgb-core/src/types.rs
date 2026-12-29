@@ -569,14 +569,29 @@ pub struct FanTelemetryItem {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DiskTelemetry {
+    pub used_gb: Option<f32>,
+    pub total_gb: Option<f32>,
+    pub used_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PcTelemetrySnapshot {
     pub cpu: CpuTelemetry,
     pub ram: RamTelemetry,
     pub gpu: GpuTelemetry,
+    #[serde(default)]
+    pub disk: DiskTelemetry,
     pub liquid_temp_c: Option<f32>,
     pub pc_power_w: Option<f32>,
     pub uptime_sec: Option<u64>,
     pub fans: Vec<FanTelemetryItem>,
+    #[serde(default)]
+    pub pawnio_active: bool,
+    #[serde(default)]
+    pub lhm_active: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

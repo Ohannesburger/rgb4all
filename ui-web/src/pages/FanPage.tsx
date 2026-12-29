@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Download, Fan, FileDown, Play, RotateCcw, Trash2, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, Fan, FileDown, Play, Plus, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import {
   FanCurveConfig,
   FanDashboardSnapshot,
@@ -29,6 +29,9 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
   const [draftPoints, setDraftPoints] = useState<[number, number][] | null>(null);
   const [dropActive, setDropActive] = useState(false);
   const [tuningOpen, setTuningOpen] = useState(false);
+  const [customCurveOpen, setCustomCurveOpen] = useState(false);
+  const [customCurveName, setCustomCurveName] = useState("");
+  const [customCurveSensor, setCustomCurveSensor] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
@@ -106,6 +109,39 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
     await updateFanConfig({ curves });
   }
 
+  async function handleAddCustomCurve() {
+    if (!snapshot) return;
+    const name = customCurveName.trim();
+    if (!name) return;
+    const sensorId = customCurveSensor || snapshot.temp_sensors[0]?.id || "cpu";
+    const newCurve: FanCurveConfig = {
+      kind: "Graph",
+      name,
+      temp_source_id: sensorId,
+      points: [
+        [35, 25],
+        [55, 45],
+        [75, 75],
+        [90, 100],
+      ],
+      hysteresis: {
+        up_c: 2,
+        down_c: 3,
+        response_up_sec: 2,
+        response_down_sec: 5,
+      },
+    };
+    const curves = [...snapshot.config.curves, newCurve];
+    const controls = selCard
+      ? snapshot.config.controls.map((c) =>
+          c.id === selCard.id ? { ...c, selected_curve: name, manual_control: false } : c,
+        )
+      : snapshot.config.controls;
+    await updateFanConfig({ curves, controls });
+    setCustomCurveName("");
+    setCustomCurveOpen(false);
+  }
+
   function handleFile(file: File | undefined) {
     if (!file) return;
     const reader = new FileReader();
@@ -158,21 +194,22 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
   const graphPoints: [number, number][] =
     activeCurve?.kind === "Graph" ? draftPoints ?? activeCurve.points : [];
 
-  const W = 560;
-  const H = 225;
-  const PAD = 34;
+  const W = 960;
+  const H = 250;
+  const PAD_X = 44;
+  const PAD_Y = 26;
 
   const toX = (temp: number) =>
-    PAD + ((Math.max(20, Math.min(100, temp)) - 20) / 80) * (W - PAD * 2);
+    PAD_X + ((Math.max(20, Math.min(100, temp)) - 20) / 80) * (W - PAD_X * 2);
   const toY = (pct: number) =>
-    H - PAD - (Math.max(0, Math.min(100, pct)) / 100) * (H - PAD * 2);
+    H - PAD_Y - (Math.max(0, Math.min(100, pct)) / 100) * (H - PAD_Y * 2);
   const fromClient = (clientX: number, clientY: number): [number, number] => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return [50, 50];
     const x = ((clientX - rect.left) / rect.width) * W;
     const y = ((clientY - rect.top) / rect.height) * H;
-    const temp = Math.round(20 + ((x - PAD) / (W - PAD * 2)) * 80);
-    const pct = Math.round(100 - ((y - PAD) / (H - PAD * 2)) * 100);
+    const temp = Math.round(20 + ((x - PAD_X) / (W - PAD_X * 2)) * 80);
+    const pct = Math.round(100 - ((y - PAD_Y) / (H - PAD_Y * 2)) * 100);
     return [Math.max(20, Math.min(100, temp)), Math.max(0, Math.min(100, pct))];
   };
 
@@ -464,8 +501,55 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => setCustomCurveOpen((v) => !v)}
+                className="min-h-[44px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1 cursor-pointer"
+                style={{
+                  backgroundColor: customCurveOpen ? "var(--accent-soft)" : "var(--bg-elevated)",
+                  borderColor: customCurveOpen ? "var(--accent)" : "var(--border-hairline)",
+                  color: customCurveOpen ? "var(--accent-hover)" : "var(--text-primary)",
+                }}
+              >
+                <Plus size={14} strokeWidth={2} />
+                <span>{t.addCustomCurve.replace(/^\+\s*/, "")}</span>
+              </button>
             </div>
           </div>
+
+          {customCurveOpen && (
+            <div
+              className="p-3 rounded-xl border flex flex-wrap items-center gap-2"
+              style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+            >
+              <input
+                type="text"
+                placeholder="Custom Curve Name..."
+                value={customCurveName}
+                onChange={(e) => setCustomCurveName(e.target.value)}
+                className="hero-ctrl flex-1 min-w-[160px] px-3 text-xs outline-none"
+              />
+              <select
+                value={customCurveSensor || snapshot.temp_sensors[0]?.id || ""}
+                onChange={(e) => setCustomCurveSensor(e.target.value)}
+                className="hero-ctrl px-3 text-xs outline-none"
+              >
+                {snapshot.temp_sensors.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => void handleAddCustomCurve()}
+                className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
+                style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+              >
+                {t.save}
+              </button>
+            </div>
+          )}
 
           {activeCurve.kind === "Graph" ? (
             <>
@@ -510,7 +594,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
               <svg
                 ref={svgRef}
                 viewBox={`0 0 ${W} ${H}`}
-                className="w-full h-60 rounded-xl border"
+                className="w-full h-64 rounded-xl border"
                 style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
                 onMouseMove={(e) => {
                   if (draggingIdx === null) return;
@@ -542,14 +626,14 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                 {[0, 25, 50, 75, 100].map((pct) => (
                   <g key={pct}>
                     <line
-                      x1={PAD}
+                      x1={PAD_X}
                       y1={toY(pct)}
-                      x2={W - PAD}
+                      x2={W - PAD_X}
                       y2={toY(pct)}
                       stroke="var(--border-hairline)"
                       strokeDasharray="3 3"
                     />
-                    <text x="6" y={toY(pct) + 3} fontSize="10" fill="var(--text-muted)">
+                    <text x="6" y={toY(pct) + 4} fontSize="11" fill="var(--text-muted)">
                       {pct}%
                     </text>
                   </g>
@@ -558,9 +642,9 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                   <text
                     key={temp}
                     x={toX(temp)}
-                    y={H - 8}
+                    y={H - 6}
                     textAnchor="middle"
-                    fontSize="10"
+                    fontSize="11"
                     fill="var(--text-muted)"
                   >
                     {temp}°C
@@ -603,7 +687,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                       x={toX(temp)}
                       y={toY(pct) - 12}
                       textAnchor="middle"
-                      fontSize="10"
+                      fontSize="11"
                       fill="var(--text-secondary)"
                     >
                       {Math.round(temp)}°C / {Math.round(pct)}%
@@ -612,42 +696,102 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                 ))}
               </svg>
 
-              {/* Touch/Keyboard Point Steppers */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+              {/* Editable Point Cards: Delete (x) + [-] [number input] [+] */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                 {activeCurve.points.map(([temp, pct], idx) => (
                   <div
                     key={idx}
-                    className="p-2.5 rounded-xl border space-y-2"
+                    className="p-3 rounded-xl border space-y-2"
                     style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
                   >
-                    <div className="flex justify-between text-xs font-mono">
-                      <span>{Math.round(temp)}°C</span>
-                      <strong>{Math.round(pct)}%</strong>
-                    </div>
-                    <div className="flex gap-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min={20}
+                          max={100}
+                          value={Math.round(temp)}
+                          onChange={(e) => {
+                            const val = Math.max(20, Math.min(100, Number(e.target.value) || 20));
+                            const next = activeCurve.points
+                              .map((p, i) => (i === idx ? ([val, p[1]] as [number, number]) : p))
+                              .sort((a, b) => a[0] - b[0]);
+                            void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
+                          }}
+                          className="w-14 px-1.5 py-1 rounded-lg border font-mono text-xs text-center outline-none"
+                          style={{
+                            backgroundColor: "var(--bg-elevated)",
+                            borderColor: "var(--border-hairline)",
+                            color: "var(--text-primary)",
+                          }}
+                        />
+                        <span style={{ color: "var(--text-muted)" }}>°C</span>
+                      </div>
+
                       <button
                         type="button"
+                        aria-label={t.removePoint}
+                        disabled={activeCurve.points.length <= 2}
                         onClick={() => {
-                          const next = activeCurve.points.map((p, i) =>
-                            i === idx ? ([p[0], Math.max(0, p[1] - 5)] as [number, number]) : p,
-                          );
+                          if (activeCurve.points.length <= 2) return;
+                          const next = activeCurve.points.filter((_, i) => i !== idx);
                           void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
                         }}
-                        className="hero-ctrl flex-1 text-xs font-mono cursor-pointer"
+                        className="p-1.5 rounded-lg cursor-pointer disabled:opacity-30 hover:text-[var(--danger)]"
+                        style={{ color: "var(--text-muted)" }}
                       >
-                        -5%
+                        <X size={14} strokeWidth={2} />
                       </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
+                        aria-label="Decrease duty"
                         onClick={() => {
                           const next = activeCurve.points.map((p, i) =>
-                            i === idx ? ([p[0], Math.min(100, p[1] + 5)] as [number, number]) : p,
+                            i === idx ? ([p[0], Math.max(0, Math.round(p[1]) - 5)] as [number, number]) : p,
                           );
                           void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
                         }}
-                        className="hero-ctrl flex-1 text-xs font-mono cursor-pointer"
+                        className="hero-ctrl w-10 text-sm font-bold cursor-pointer"
                       >
-                        +5%
+                        -
+                      </button>
+                      <div className="relative flex-1">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={Math.round(pct)}
+                          onChange={(e) => {
+                            const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                            const next = activeCurve.points.map((p, i) =>
+                              i === idx ? ([p[0], val] as [number, number]) : p,
+                            );
+                            void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
+                          }}
+                          className="hero-ctrl w-full px-2 pr-5 font-mono text-xs text-center font-bold outline-none"
+                        />
+                        <span
+                          className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-mono pointer-events-none"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          %
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Increase duty"
+                        onClick={() => {
+                          const next = activeCurve.points.map((p, i) =>
+                            i === idx ? ([p[0], Math.min(100, Math.round(p[1]) + 5)] as [number, number]) : p,
+                          );
+                          void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
+                        }}
+                        className="hero-ctrl w-10 text-sm font-bold cursor-pointer"
+                      >
+                        +
                       </button>
                     </div>
                   </div>

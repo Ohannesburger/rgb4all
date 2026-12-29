@@ -1,6 +1,24 @@
-import React, { useMemo, useState } from "react";
-import { Bluetooth, Cpu, LayoutGrid, List, RefreshCw, Usb, Wifi } from "lucide-react";
-import { DeviceKind, DeviceSnapshot } from "../lib/api";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Bluetooth,
+  Cpu,
+  Flame,
+  HardDrive,
+  LayoutGrid,
+  List,
+  MemoryStick,
+  RefreshCw,
+  Usb,
+  Wifi,
+} from "lucide-react";
+import {
+  DeviceKind,
+  DeviceSnapshot,
+  PcTelemetrySnapshot,
+  daemonRequest,
+  probeSetupStatus,
+} from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 import { DeviceSvg } from "../components/DeviceSvg";
 
@@ -17,7 +35,8 @@ type CategoryFilter = "all" | "rgb" | "peripherals";
 
 /**
  * Hardware Page (NO battery/charging badges here — battery lives solely in Battery tab).
- * Category tabs + Brand pills + Force Refresh sit on ONE horizontal row.
+ * Top: 5-second polling CPU / GPU / RAM / DISK telemetry bar with PawnIO & LHM install warnings.
+ * Filter Bar: Category tabs + Brand pills + Force Refresh on ONE horizontal row.
  */
 export const DevicesPage: React.FC<DevicesPageProps> = ({
   lang,
@@ -32,6 +51,36 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [brandFilter, setBrandFilter] = useState<string>("All");
   const [refreshing, setRefreshing] = useState(false);
+  const [telemetry, setTelemetry] = useState<PcTelemetrySnapshot | null>(null);
+  const [pawnioFound, setPawnioFound] = useState<boolean | null>(null);
+  const [lhmFound, setLhmFound] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const fetchTelemetry = async () => {
+      try {
+        const snap = await daemonRequest<PcTelemetrySnapshot>("GET", "/api/telemetry");
+        if (active) setTelemetry(snap);
+      } catch {
+        // Ignore when offline
+      }
+    };
+    void fetchTelemetry();
+    void probeSetupStatus().then((st) => {
+      if (active && st) {
+        setPawnioFound(Boolean(st.pawnio_found));
+        setLhmFound(Boolean(st.lhm_found));
+      }
+    });
+    const timer = setInterval(() => void fetchTelemetry(), 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const pawnioOk = telemetry?.pawnioActive ?? pawnioFound ?? true;
+  const lhmOk = telemetry?.lhmActive ?? lhmFound ?? true;
 
   const brands = useMemo(() => {
     const set = new Set<string>();
@@ -66,14 +115,14 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
 
   function connIcon(dev: DeviceSnapshot) {
     const note = (dev.info.note ?? "").toLowerCase();
-    if (note.includes("bluetooth")) return <Bluetooth size={14} strokeWidth={1.75} />;
+    if (note.includes("bluetooth")) return <Bluetooth size={15} strokeWidth={1.75} />;
     if (note.includes("wireless") || note.includes("bolt") || note.includes("lightspeed")) {
-      return <Wifi size={14} strokeWidth={1.75} />;
+      return <Wifi size={15} strokeWidth={1.75} />;
     }
     if (dev.info.kind === "Gpu" || dev.info.kind === "Memory" || dev.info.kind === "Motherboard") {
-      return <Cpu size={14} strokeWidth={1.75} />;
+      return <Cpu size={15} strokeWidth={1.75} />;
     }
-    return <Usb size={14} strokeWidth={1.75} />;
+    return <Usb size={15} strokeWidth={1.75} />;
   }
 
   function renderSection(title: string, items: DeviceSnapshot[]) {
@@ -101,7 +150,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                     </span>
                     {dev.offloaded && (
                       <span
-                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold border"
+                        className="px-2 py-0.5 rounded-full text-[11px] font-semibold border"
                         style={{
                           backgroundColor: "var(--success-soft)",
                           borderColor: "var(--success)",
@@ -127,7 +176,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   <div className="flex items-center justify-between gap-2 pt-2">
                     <span className="text-sm font-semibold truncate">{dev.info.name}</span>
                     <span
-                      className="px-2 py-0.5 rounded-lg text-[11px] shrink-0"
+                      className="px-2 py-0.5 rounded-lg text-xs shrink-0"
                       style={{
                         backgroundColor: "var(--bg-elevated)",
                         color: "var(--text-secondary)",
@@ -156,7 +205,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                     <span style={{ color: "var(--text-secondary)" }}>{connIcon(dev)}</span>
                     <div className="min-w-0">
                       <div className="text-sm font-medium truncate">{dev.info.name}</div>
-                      <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      <div className="text-xs" style={{ color: "var(--text-secondary)" }}>
                         {dev.info.brand} · {dev.info.kind}
                       </div>
                     </div>
@@ -164,7 +213,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   <div className="flex items-center gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
                     {dev.offloaded && (
                       <span
-                        className="px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                        className="px-2 py-0.5 rounded-full text-[11px] font-semibold"
                         style={{ backgroundColor: "var(--success-soft)", color: "var(--success)" }}
                       >
                         {t.hwChipOffload}
@@ -185,10 +234,76 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto p-5 space-y-5">
+      {/* 5-second System Telemetry Bar (CPU / GPU / RAM / DISK + PawnIO / LHM alerts) */}
+      <div className="hero-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-5 font-mono text-xs sm:text-sm">
+          <span className="inline-flex items-center gap-1.5">
+            <Cpu size={15} strokeWidth={1.75} style={{ color: "var(--accent)" }} />
+            <span style={{ color: "var(--text-secondary)" }}>CPU</span>
+            <strong>{telemetry?.cpu.tempC != null ? `${Math.round(telemetry.cpu.tempC)}°C` : "--°C"}</strong>
+            <span style={{ color: "var(--text-muted)" }}>
+              {telemetry?.cpu.loadPct != null ? `${Math.round(telemetry.cpu.loadPct)}%` : "--%"}
+            </span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5">
+            <Flame size={15} strokeWidth={1.75} style={{ color: "var(--warning)" }} />
+            <span style={{ color: "var(--text-secondary)" }}>GPU</span>
+            <strong>{telemetry?.gpu.tempC != null ? `${Math.round(telemetry.gpu.tempC)}°C` : "--°C"}</strong>
+            <span style={{ color: "var(--text-muted)" }}>
+              {telemetry?.gpu.utilPct != null ? `${Math.round(telemetry.gpu.utilPct)}%` : "--%"}
+            </span>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5">
+            <MemoryStick size={15} strokeWidth={1.75} style={{ color: "var(--success)" }} />
+            <span style={{ color: "var(--text-secondary)" }}>RAM</span>
+            <strong>{telemetry?.ram.usedPct != null ? `${Math.round(telemetry.ram.usedPct)}%` : "--%"}</strong>
+          </span>
+
+          <span className="inline-flex items-center gap-1.5">
+            <HardDrive size={15} strokeWidth={1.75} style={{ color: "var(--text-secondary)" }} />
+            <span style={{ color: "var(--text-secondary)" }}>DISK</span>
+            <strong>{telemetry?.disk?.tempC != null ? `${Math.round(telemetry.disk.tempC)}°C` : "--°C"}</strong>
+            <span style={{ color: "var(--text-muted)" }}>
+              {telemetry?.disk?.usedPct != null ? `${Math.round(telemetry.disk.usedPct)}%` : "--%"}
+            </span>
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {!pawnioOk && (
+            <span
+              className="px-2.5 py-1 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5"
+              style={{
+                backgroundColor: "var(--warning-soft)",
+                borderColor: "var(--warning)",
+                color: "var(--warning)",
+              }}
+            >
+              <AlertTriangle size={13} strokeWidth={2} />
+              {t.pawnioNotInstalled}
+            </span>
+          )}
+          {!lhmOk && (
+            <span
+              className="px-2.5 py-1 rounded-full text-xs font-semibold border inline-flex items-center gap-1.5"
+              style={{
+                backgroundColor: "var(--warning-soft)",
+                borderColor: "var(--warning)",
+                color: "var(--warning)",
+              }}
+            >
+              <AlertTriangle size={13} strokeWidth={2} />
+              {t.lhmNotInstalled}
+            </span>
+          )}
+        </div>
+      </div>
+
       {/* Single-Row Combined Filter Bar */}
       <div className="hero-card p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Category tabs */}
           <div
             className="inline-flex rounded-xl p-1 border"
             style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
@@ -218,7 +333,6 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
             })}
           </div>
 
-          {/* Brand pills */}
           <div className="flex flex-wrap items-center gap-1">
             {brands.map((b) => {
               const active = brandFilter === b;
@@ -256,7 +370,6 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
           )}
         </div>
 
-        {/* Right: Grid/List + Force Refresh */}
         <div className="flex items-center gap-2 shrink-0">
           <div
             className="inline-flex rounded-xl p-0.5 border"
@@ -272,7 +385,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                 color: viewMode === "grid" ? "var(--text-primary)" : "var(--text-secondary)",
               }}
             >
-              <LayoutGrid size={15} strokeWidth={1.75} />
+              <LayoutGrid size={16} strokeWidth={1.75} />
             </button>
             <button
               type="button"
@@ -284,7 +397,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                 color: viewMode === "list" ? "var(--text-primary)" : "var(--text-secondary)",
               }}
             >
-              <List size={15} strokeWidth={1.75} />
+              <List size={16} strokeWidth={1.75} />
             </button>
           </div>
 
@@ -293,14 +406,14 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
             onClick={() => void handleRefresh()}
             className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <RefreshCw size={14} strokeWidth={1.75} className={refreshing ? "animate-spin" : ""} />
+            <RefreshCw size={15} strokeWidth={1.75} className={refreshing ? "animate-spin" : ""} />
             <span>{t.refresh}</span>
           </button>
         </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div className="hero-card p-10 text-center text-xs" style={{ color: "var(--text-secondary)" }}>
+        <div className="hero-card p-10 text-center text-sm" style={{ color: "var(--text-secondary)" }}>
           {t.noDevices}
         </div>
       ) : (

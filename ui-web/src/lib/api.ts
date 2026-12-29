@@ -87,6 +87,44 @@ export interface LhmSnapshot {
   cpu_core_voltage_v?: number | null;
 }
 
+export interface PcTelemetrySnapshot {
+  cpu: {
+    name?: string | null;
+    loadPct?: number | null;
+    tempC?: number | null;
+    powerW?: number | null;
+    clockMhz?: number | null;
+    coreVoltageV?: number | null;
+  };
+  ram: {
+    usedGb?: number | null;
+    totalGb?: number | null;
+    usedPct?: number | null;
+  };
+  gpu: {
+    name?: string | null;
+    utilPct?: number | null;
+    tempC?: number | null;
+    powerW?: number | null;
+    clockMhz?: number | null;
+    vramUsedGb?: number | null;
+    vramTotalGb?: number | null;
+    fanPct?: number | null;
+    fanRpm?: number | null;
+  };
+  disk?: {
+    usedGb?: number | null;
+    totalGb?: number | null;
+    usedPct?: number | null;
+    tempC?: number | null;
+  };
+  liquidTempC?: number | null;
+  pcPowerW?: number | null;
+  uptimeSec?: number | null;
+  pawnioActive?: boolean;
+  lhmActive?: boolean;
+}
+
 export interface HistoryEntry {
   ts: string;
   message_en: string;
@@ -607,6 +645,37 @@ export async function setUiMode(mode: UiMode): Promise<UiMode> {
   }
   await daemonRequest("POST", "/api/automation", { preferred_ui: mode });
   return mode;
+}
+
+export async function restartUi(mode: UiMode): Promise<void> {
+  const t = getTauri();
+  if (t) {
+    await t.invoke("restart_ui", { mode });
+    return;
+  }
+  await setUiMode(mode);
+  window.location.reload();
+}
+
+export async function windowMinimize(): Promise<void> {
+  const t = getTauri();
+  if (t) await t.invoke("window_minimize");
+}
+
+export async function windowToggleMaximize(): Promise<boolean> {
+  const t = getTauri();
+  if (t) return t.invoke<boolean>("window_toggle_maximize");
+  return false;
+}
+
+export async function windowClose(): Promise<void> {
+  const t = getTauri();
+  if (t) await t.invoke("window_close");
+}
+
+export async function windowStartDragging(): Promise<void> {
+  const t = getTauri();
+  if (t) await t.invoke("window_start_dragging");
 }
 
 export async function getDeviceGroups(): Promise<RgbDeviceGroup[]> {

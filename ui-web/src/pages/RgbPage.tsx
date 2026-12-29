@@ -1,10 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Cpu,
   Download,
-  Flame,
   FolderPlus,
-  MemoryStick,
   Plus,
   Power,
   Trash2,
@@ -15,7 +12,6 @@ import {
   DeviceSnapshot,
   Effect,
   HistoryEntry,
-  LhmSnapshot,
   Profile,
   RgbColor,
   RgbDeviceGroup,
@@ -38,7 +34,6 @@ interface RgbPageProps {
   profiles: Profile[];
   activeProfile?: string | null;
   masterPower: boolean;
-  lhm?: LhmSnapshot;
   history: HistoryEntry[];
   deviceGroups: RgbDeviceGroup[];
   onSaveGroups: (groups: RgbDeviceGroup[]) => Promise<void>;
@@ -74,7 +69,6 @@ export const RgbPage: React.FC<RgbPageProps> = ({
   profiles,
   activeProfile,
   masterPower,
-  lhm,
   history,
   deviceGroups,
   onSaveGroups,
@@ -301,50 +295,6 @@ export const RgbPage: React.FC<RgbPageProps> = ({
 
   return (
     <div className="max-w-7xl mx-auto p-5 space-y-5">
-      {/* Compact Telemetry Strip */}
-      {lhm && (lhm.cpu_temp_c != null || lhm.gpu_temp_c != null || lhm.ram_used_pct != null) && (
-        <div className="hero-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-4 text-xs">
-          <div className="flex flex-wrap items-center gap-5 font-mono">
-            {lhm.cpu_temp_c != null && (
-              <span className="inline-flex items-center gap-1.5">
-                <Cpu size={14} strokeWidth={1.75} style={{ color: "var(--accent)" }} />
-                <span style={{ color: "var(--text-secondary)" }}>CPU</span>
-                <strong>{Math.round(lhm.cpu_temp_c)}°C</strong>
-                {lhm.cpu_power_w != null && (
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    {lhm.cpu_power_w.toFixed(0)}W
-                  </span>
-                )}
-              </span>
-            )}
-            {lhm.gpu_temp_c != null && (
-              <span className="inline-flex items-center gap-1.5">
-                <Flame size={14} strokeWidth={1.75} style={{ color: "var(--warning)" }} />
-                <span style={{ color: "var(--text-secondary)" }}>GPU</span>
-                <strong>{Math.round(lhm.gpu_temp_c)}°C</strong>
-                {lhm.gpu_power_w != null && (
-                  <span style={{ color: "var(--text-secondary)" }}>
-                    {lhm.gpu_power_w.toFixed(0)}W
-                  </span>
-                )}
-              </span>
-            )}
-            {lhm.ram_used_pct != null && (
-              <span className="inline-flex items-center gap-1.5">
-                <MemoryStick size={14} strokeWidth={1.75} style={{ color: "var(--success)" }} />
-                <span style={{ color: "var(--text-secondary)" }}>RAM</span>
-                <strong>{Math.round(lhm.ram_used_pct)}%</strong>
-              </span>
-            )}
-          </div>
-          {activeProfile && (
-            <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              Active: <strong style={{ color: "var(--text-primary)" }}>{activeProfile}</strong>
-            </span>
-          )}
-        </div>
-      )}
-
       {notice && (
         <div
           className="hero-card px-4 py-2 text-xs flex items-center justify-between"
@@ -383,13 +333,13 @@ export const RgbPage: React.FC<RgbPageProps> = ({
         <div className="lg:col-span-7 space-y-5">
           {/* Master Control (ONLY place with Power ON/OFF; NO Global Default Colors swatch row) */}
           <section className="hero-card p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold tracking-tight">{t.masterControl}</h2>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={onTogglePower}
-                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                  className="min-h-[44px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
                   style={{
                     backgroundColor: masterPower ? "var(--accent)" : "var(--bg-elevated)",
                     color: masterPower ? "var(--accent-fg)" : "var(--text-primary)",
@@ -405,6 +355,14 @@ export const RgbPage: React.FC<RgbPageProps> = ({
                   className="hero-ctrl px-3.5 text-xs font-semibold cursor-pointer"
                 >
                   {t.blackout}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void applyGlobal(effectType, color, brightness, speed)}
+                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                >
+                  {t.applyToAll}
                 </button>
               </div>
             </div>
@@ -516,17 +474,6 @@ export const RgbPage: React.FC<RgbPageProps> = ({
                   />
                 </div>
               </div>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => void applyGlobal(effectType, color, brightness, speed)}
-                className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
-                style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
-              >
-                {t.applyToAll}
-              </button>
             </div>
           </section>
 

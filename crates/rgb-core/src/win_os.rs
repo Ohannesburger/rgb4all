@@ -1058,6 +1058,38 @@ pub fn read_ram_usage_pct() -> Option<f32> {
     read_ram_details().map(|(_, _, pct)| pct)
 }
 
+/// Read system drive (`C:\`) disk usage `(used_gb, total_gb, used_pct)` via `GetDiskFreeSpaceExW`.
+pub fn read_system_disk_usage() -> Option<(f32, f32, f32)> {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn GetDiskFreeSpaceExW(
+                lp_directory_name: *const u16,
+                lp_free_bytes_available_to_caller: *mut u64,
+                lp_total_number_of_bytes: *mut u64,
+                lp_total_number_of_free_bytes: *mut u64,
+            ) -> i32;
+        }
+        let path_w: [u16; 4] = [b'C' as u16, b':' as u16, b'\\' as u16, 0];
+        let mut avail = 0u64;
+        let mut total = 0u64;
+        let mut free = 0u64;
+        let ok = unsafe { GetDiskFreeSpaceExW(path_w.as_ptr(), &mut avail, &mut total, &mut free) };
+        if ok != 0 && total > 0 {
+            let total_gb = total as f64 / (1024.0 * 1024.0 * 1024.0);
+            let free_gb = free as f64 / (1024.0 * 1024.0 * 1024.0);
+            let used_gb = (total_gb - free_gb).max(0.0);
+            let used_pct = ((used_gb / total_gb) * 100.0).clamp(0.0, 100.0);
+            return Some((used_gb as f32, total_gb as f32, used_pct as f32));
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 /// Read Windows system uptime in seconds via `GetTickCount64`.
 pub fn read_uptime_sec() -> Option<u64> {
     #[cfg(windows)]

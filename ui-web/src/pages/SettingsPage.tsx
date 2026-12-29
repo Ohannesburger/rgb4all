@@ -25,6 +25,7 @@ import {
   pickFile,
   probeSetupStatus,
   relaunchAsAdmin,
+  restartUi,
   runInstall,
   runUninstall,
   saveDownloadFile,
@@ -32,7 +33,6 @@ import {
   setDaemonConnection,
   setRunAsAdmin,
   setTrayIconStyle,
-  setUiMode,
   startLocalDaemon,
   stopVendorConflicts,
   updateAutomation,
@@ -87,7 +87,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [newHkAction, setNewHkAction] = useState("TOGGLE_POWER");
 
   const activeTray = status?.tray_icon_style ?? bootstrap?.tray_icon_style ?? "mono_white";
-  const currentUiMode: UiMode = status?.preferred_ui ?? "modern";
+  const initialUiMode: UiMode = status?.preferred_ui ?? "modern";
+  const [selectedUiMode, setSelectedUiMode] = useState<UiMode>(initialUiMode);
+  useEffect(() => {
+    if (status?.preferred_ui) setSelectedUiMode(status.preferred_ui);
+  }, [status?.preferred_ui]);
   const profileNames = Array.from(
     new Set([
       "Gaming",
@@ -684,7 +688,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <div className="text-xs mb-2" style={{ color: "var(--text-secondary)" }}>
             {t.defaultTrayUi}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {(
               [
                 { id: "windows", label: t.uiWindows },
@@ -695,17 +699,31 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <button
                 key={m.id}
                 type="button"
-                onClick={() => void setUiMode(m.id).then(onRefreshStatus).catch(() => {})}
+                onClick={() => setSelectedUiMode(m.id)}
                 className="flex-1 min-w-[120px] min-h-[44px] rounded-xl text-xs font-semibold border cursor-pointer"
                 style={{
-                  backgroundColor: currentUiMode === m.id ? "var(--accent)" : "var(--bg-elevated)",
-                  color: currentUiMode === m.id ? "var(--accent-fg)" : "var(--text-primary)",
+                  backgroundColor: selectedUiMode === m.id ? "var(--accent)" : "var(--bg-elevated)",
+                  color: selectedUiMode === m.id ? "var(--accent-fg)" : "var(--text-primary)",
                   borderColor: "var(--border-hairline)",
                 }}
               >
                 {m.label}
               </button>
             ))}
+            {selectedUiMode !== initialUiMode && (
+              <button
+                type="button"
+                onClick={() => void restartUi(selectedUiMode)}
+                className="min-h-[44px] px-4 rounded-xl text-xs font-bold border cursor-pointer whitespace-nowrap"
+                style={{
+                  backgroundColor: "var(--warning-soft)",
+                  borderColor: "var(--warning)",
+                  color: "var(--warning)",
+                }}
+              >
+                {t.restartToApply}
+              </button>
+            )}
           </div>
         </div>
 

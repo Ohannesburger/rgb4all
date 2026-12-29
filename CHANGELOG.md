@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.8.4-beta.7] - 2026-12-29
+
+### Frameless Window, Larger Typography, Hardware 5s Telemetry, Editable Fan Curves & UI Switcher
+- **Frameless HeroUI Title Bar (`tauri.conf.json`, `rgb-ui-tauri`, `TopBar.tsx`):** Enabled `"decorations": false` and embedded native `—` / `□` / `×` window controls + drag-to-move directly inside the HeroUI top bar; removed duplicate branding when the sidebar is open, sized the collapsed logo to `44x44px` matching the hamburger button, and removed the top-right/sidebar `EN`/`TR` switcher (language selection lives in Settings).
+- **Readable Typography (`theme.css`):** Increased global base font size from `13px` to `15px`.
+- **RGB Studio & Hardware Telemetry (`RgbPage.tsx`, `DevicesPage.tsx`, `rgb-core`, `rgb-daemon`):** Moved `Apply to All` (`Tümüne Uygula`) into the Master Control header next to `Blackout`; moved system telemetry out of RGB Studio to the top of **Hardware** with 5-second live polling for **CPU, GPU, RAM, and DISK** (`°C` and `%`) plus `PawnIO: Not Installed` and `LHM: Not Installed` alerts.
+- **Fans & Cooling (`FanPage.tsx`):** Stretched the SVG thermal curve full-width (`960x250`) to eliminate empty side margins; added **`+ Add Custom Curve`** next to presets; added per-point delete (`×`) buttons and `[-] [editable number] [+]` inputs for both `°C` and `%`.
+- **Settings (`SettingsPage.tsx`, `i18n.ts`):** Renamed `Default Tray Interface` to **`User Interface Style Selection`** with a **`Restart to Apply`** button (`restart_ui` IPC) when selecting a different UI mode, and updated the admin label to **`Always Run as Administrator (Required for PawnIO)`**.
+
 ## [v0.8.4-beta.6] - 2026-12-29
 
 ### HeroUI Modern UI, 6-Tab Consolidation, Compact Update Splash & ThinkPad Battery Dedup

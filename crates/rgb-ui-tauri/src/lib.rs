@@ -426,6 +426,69 @@ fn open_external_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn window_minimize(window: tauri::Window) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_toggle_maximize(window: tauri::Window) -> Result<bool, String> {
+    let is_max = window.is_maximized().map_err(|e| e.to_string())?;
+    if is_max {
+        window.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        window.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+fn window_close(window: tauri::Window) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn window_start_dragging(window: tauri::Window) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn restart_ui(state: State<'_, TauriState>, mode: String) -> Result<(), String> {
+    let norm = match mode.to_lowercase().as_str() {
+        "modern" => "modern",
+        "web" => "web",
+        _ => "windows",
+    };
+    if let Some(ref hook) = state.on_set_ui_mode {
+        hook(norm);
+    }
+    let (daemon_url, api_token) = current_conn(&state);
+    let url = format!("{}/api/automation", daemon_url.trim_end_matches('/'));
+    let mut req = state
+        .client
+        .post(&url)
+        .json(&serde_json::json!({ "preferred_ui": norm }));
+    if let Some(ref tok) = api_token {
+        if !tok.is_empty() {
+            req = req.bearer_auth(tok);
+        }
+    }
+    let _ = req.send().await;
+
+    if norm == "web" {
+        let _ = open_external_url(daemon_url);
+        std::process::exit(0);
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new(exe);
+    if norm == "modern" {
+        cmd.arg("--modern-ui");
+    }
+    cmd.spawn().map_err(|e| e.to_string())?;
+    std::process::exit(0);
+}
+
 pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
     let state = TauriState {
         client: reqwest::Client::builder()
@@ -477,6 +540,11 @@ pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
             set_ui_mode,
             save_download_file,
             open_external_url,
+            window_minimize,
+            window_toggle_maximize,
+            window_close,
+            window_start_dragging,
+            restart_ui,
         ])
         .run(tauri::generate_context!())
         .map_err(|e| format!("Tauri UI error: {e}"))
