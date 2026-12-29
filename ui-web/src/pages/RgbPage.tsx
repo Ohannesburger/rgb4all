@@ -298,6 +298,8 @@ export const RgbPage: React.FC<RgbPageProps> = ({
     "crimson",
     "sakura pink",
     "warm white",
+    "off",
+    "sunset",
   ]);
   // Strictly show 6 standard presets in the quick grid
   const standardPresets = STANDARD_6_PRESETS.map((stdName) => {

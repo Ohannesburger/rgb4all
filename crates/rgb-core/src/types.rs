@@ -847,10 +847,8 @@ pub const BUILTIN_PROFILE_NAMES: &[&str] = &[
     "Night",
     "Cyberpunk",
     "Aurora",
-    "Sunset",
     "Fire",
     "Police",
-    "Off",
 ];
 
 fn default_profiles() -> Vec<Profile> {
@@ -913,21 +911,9 @@ fn default_profiles() -> Vec<Profile> {
             overrides: HashMap::new(),
         },
         Profile {
-            name: "Off".into(),
-            brightness: 0,
-            effect: Effect::Off,
-            overrides: HashMap::new(),
-        },
-        Profile {
             name: "Aurora".into(),
             brightness: 100,
             effect: Effect::Aurora { speed: 0.8 },
-            overrides: HashMap::new(),
-        },
-        Profile {
-            name: "Sunset".into(),
-            brightness: 100,
-            effect: Effect::Sunset { speed: 0.8 },
             overrides: HashMap::new(),
         },
         Profile {

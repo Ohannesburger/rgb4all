@@ -165,7 +165,7 @@ pub fn acquire_single_ui_lock_or_focus() -> bool {
             let handle = CreateMutexW(null(), 0, mutex_name.as_ptr());
             if !handle.is_null() {
                 if GetLastError() == ERROR_ALREADY_EXISTS {
-                    focus_existing_rgb4all_window();
+                    let _ = focus_existing_rgb4all_window();
                     return false;
                 }
                 UI_MUTEX.store(handle, Ordering::SeqCst);
@@ -179,55 +179,78 @@ pub fn acquire_single_ui_lock_or_focus() -> bool {
     }
 }
 
-#[cfg(windows)]
-fn focus_existing_rgb4all_window() {
-    use windows_sys::Win32::Foundation::{CloseHandle, HWND};
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
-        ShowWindow, SW_RESTORE,
-    };
+/// Restore and focus an existing `rgb4all` desktop UI window (including minimized frameless Tauri windows).
+pub fn focus_existing_rgb4all_window() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{CloseHandle, HWND};
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetWindowTextW,
+            GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+            SW_SHOW,
+        };
 
-    unsafe extern "system" fn enum_cb(hwnd: HWND, _lparam: isize) -> i32 {
-        if IsWindowVisible(hwnd) == 0 {
-            return 1;
-        }
-        let mut pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, &mut pid);
-        let my_pid = std::process::id();
-        if pid == 0 || pid == my_pid {
-            return 1;
-        }
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if h.is_null() {
-            return 1;
-        }
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
-        CloseHandle(h);
-        if ok != 0 {
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let file = path
-                .rsplit(['\\', '/'])
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if file == "rgb4all.exe" || file == "rgb4all-ui.exe" {
-                if IsIconic(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_RESTORE);
-                }
-                SetForegroundWindow(hwnd);
-                return 0;
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: isize) -> i32 {
+            let mut title_buf = [0u16; 256];
+            let tlen = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
+            if tlen <= 0 {
+                return 1;
             }
+            let title = String::from_utf16_lossy(&title_buf[..tlen as usize]).to_ascii_lowercase();
+            if !title.starts_with("rgb4all") {
+                return 1;
+            }
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            let my_pid = std::process::id();
+            if pid == 0 || pid == my_pid {
+                return 1;
+            }
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return 1;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len);
+            CloseHandle(h);
+            if ok != 0 {
+                let path = String::from_utf16_lossy(&buf[..len as usize]);
+                let file = path
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if file == "rgb4all.exe" || file == "rgb4all-ui.exe" {
+                    AllowSetForegroundWindow(pid);
+                    if IsIconic(hwnd) != 0 {
+                        ShowWindow(hwnd, SW_RESTORE);
+                    } else {
+                        ShowWindow(hwnd, SW_SHOW);
+                    }
+                    BringWindowToTop(hwnd);
+                    SetForegroundWindow(hwnd);
+                    if lparam != 0 {
+                        *(lparam as *mut bool) = true;
+                    }
+                    return 0;
+                }
+            }
+            1
         }
-        1
-    }
 
-    unsafe {
-        EnumWindows(Some(enum_cb), 0);
+        let mut found = false;
+        unsafe {
+            EnumWindows(Some(enum_cb), &mut found as *mut bool as isize);
+        }
+        found
+    }
+    #[cfg(not(windows))]
+    {
+        false
     }
 }
 

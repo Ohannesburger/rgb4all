@@ -19,15 +19,15 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.8.3-00b4ff" alt="Sürüm v0.8.3">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.8.4-00b4ff" alt="Sürüm v0.8.4">
   <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-~6%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="~6 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
   <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
-<p align="center"><img src="hero-v0.8.0-tr.png" width="880" alt="rgb4all native Windows UI kontrol paneli"><br>
-<sub><a href="../assets/brand-kit/videos/01-website-hero-16x9.mp4"><b>10s Ana Tanıtım Videosunu İzle (1080p MP4)</b></a> &nbsp;|&nbsp; <a href="https://rgb4all.com"><b>rgb4all.com</b></a></sub></p>
+<p align="center"><img src="hero-v0.8.4-tr.png" width="880" alt="rgb4all v0.8.4 Modern UI kontrol paneli"><br>
+<sub><a href="../assets/brand-kit/videos/01-website-hero-16x9.mp4"><b>10s Ana Tanıtım Videosunu İzle (1080p MP4)</b></a> &nbsp;|&nbsp; <a href="../assets/brand-kit/v0.8.4-modern-ui-brand-kit.png"><b>v0.8.4 Marka Kiti</b></a> &nbsp;|&nbsp; <a href="https://rgb4all.com"><b>rgb4all.com</b></a></sub></p>
 
 ---
 
@@ -47,7 +47,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Neler Yapabilirsiniz? (`v0.8.0`)
+## Neler Yapabilirsiniz? (`v0.8.4`)
 
 - **Modüler Ek Modüller (Kurulana kadar %0 CPU/RAM yükü):**
   - **Home Assistant (`plugin-ha`):** REST API + `rumqttc` MQTT Auto-Discovery köprüsü ile **`PC Online` (LWT)**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, sıcaklıklar, fan/pompa RPM, RGB profil & fan preset kontrolü ve kablosuz pil % sensörleri. Küratörlü **Favoriler (vektör kalp ikonu)**, **RGB Lights**, **Switches & Fans**, **Scenes**, aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + 150 ms + `hs_color`) ve PC senkronu kapatıldığında otomatik `FOLLOW_VIDEO: STANDARD` dönüşü.
@@ -55,7 +55,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
   - **Fan & Soğutma (`plugin-fan`):** **NVIDIA NVAPI**, **NZXT Kraken USB HID** ve **PawnIO Super I/O & Intel MSR** destekli 2D eğri editörü, 3 yöntemli **FanControl `.json` içe aktarma**, 4 **Zero-RPM hazır profil**, **Pompa Güvenlik Kilidi (`≥%40`)**, **`% PWM` / `RPM` kontrol geçişi**, **Global & Bireysel Fan Tester**, **Fan Bul / Identifier (Δ RPM)** ve BIOS/Auto koruması.
 - **Tek Tık `User Hardware Report`:** **Ayarlar** sekmesinden kişisel veri içermeyen `User Hardware Report.json` raporunu doğrudan kurulum klasörüne kaydedin.
 - **Kesintisiz Sıcaklık, Güç & Yük Telemetrisi:** LHM arka plan okuması + yerel **NVAPI / NVML / Win32 / PawnIO** fallback (LHM kapalıyken bile çalışır).
-- **Donanım Odaklı Sekmeler & Sadeleştirilmiş Arayüz:** **RGB Stüdyo · Donanım · Profiller · Pil Durumu · Fan & Soğutma · Otomasyon · Ayarlar**, tek `Power: ON/OFF` tuşu, 60Hz yumuşak geçişler, hız ayarı ve ayar hover açıklamaları.
+- **Modern UI (HeroUI) Varsayılan + Classic UI Eşitliği + Web UI (`:7878`):** Entegre pencere kontrollü çerçevesiz Tauri v2 masaüstü arayüzü, varsayılan kapalı hamburger menü, 8 Porsche aksan paleti, Açık/Koyu/Sistem temaları ve 6 birleştirilmiş sekme (**RGB Stüdyo · Donanım · Pil · Fan & Soğutma · Home Assistant · Ayarlar**). Ayarlar'dan tek tıkla **Modern UI (HeroUI)**, **Classic UI** ve **Web UI** arasında geçiş yapın.
 
 - **Tekil `rgb4all.exe` + Özel `uninstall.exe` + Web UI (`:7878`)** — `rgb4all.exe` çalıştırıldığında çerçevesiz native Windows UI açılır ve arka plan servisini otomatik başlatır; ~5 MB RAM isteyenler Ayarlar'dan Web UI'a geçebilir (`Windows UI Kullan` / `Web UI Kullan`). Markalı WiX `.msi` kurulumu (`rgb4all-v0.8.2-installer-x64.msi`) ve donmayan `uninstall.exe` dahildir.
 
@@ -126,7 +126,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ## Hızlı Başlangıç
 
-1. [**En Güncel Kararlı Sürüm (v0.8.3)**](https://github.com/Ohannesburger/rgb4all/releases/latest) sayfasından **`rgb4all-v0.8.3-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.8.3-portable-windows-x86_64.zip`** paketini indirin.
+1. [**En Güncel Kararlı Sürüm (v0.8.4)**](https://github.com/Ohannesburger/rgb4all/releases/latest) sayfasından **`rgb4all-v0.8.4-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.8.4-portable-windows-x86_64.zip`** paketini indirin.
 2. *(İsteğe Bağlı — Intel Corsair & AMD AM4/AM5 SMBus DRAM için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, **Intel** için `SmbusI801.bin` ve/veya **AMD** için `SmbusPIIX4.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde ilgili `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın. Her iki platform birlikte aktiftir.
 3. `rgb4all.exe` dosyasını çalıştırdığınızda çerçevesiz Windows arayüzü açılır ve arka plan servisi otomatik başlar. **Sistem & Güncelleme** sekmesinden **"Windows açılışında rgb4all'u otomatik başlat"** seçeneğini açabilir, güncellemeler için tray veya UI üzerinden **Güncelleme Kontrol** kullanabilirsiniz.
 
@@ -154,7 +154,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.6.1` *(Tek Exe, Çerçevesiz UI, Kulaklık Önizleme & Markalı Installer)*:** Masaüstü UI ve servis **tek `rgb4all.exe`** içinde birleştirildi (Windows UI varsayılan, ~5 MB RAM isteyenlere Web UI opsiyonel), tekil instance odaklama kilidi, entegre pencere kontrolleri + tam kutu ampullü kedi logosu, özel **`uninstall.exe`**, **Kulaklık (`Headset`)** desteği ve canlı önizlemesi, markalı `.msi` görselleri ve **`installer` / `portable`** paket isimlendirmesi.
 - **`v0.6.2` *(Tray Çıkış Senkronizasyonu, Başlangıç Anahtarı, 15 Global Efekt / 28 Profil & Donmayan Kaldırıcı)*:** Görev çubuğundan çıkışta UI'ın açık kalıp servisi yeniden başlatması düzeltildi, `pill_toggle_switch` tıklama hatası giderilip **"Windows ile Başlat"** anahtarı eklendi, `uninstall.exe` `%TEMP%`'e kopyalanıp arka planda çalışacak şekilde güncellendi (*"Ayarlarımı koru"* seçiliyken kilitlenme giderildi), üst Hızlı Profiller **10** adetle sınırlandırılıp **16 Global Renk + 15 Efekt + 18 ekstra hazır profil** Genel Kontrol açılır menüsüne eklendi.
 - **`v0.7.0–v0.8.2` *(Pil, Fan & Kompakt UI)*:** Modüler **Pil Durumu** (`plugin-battery`, PRO X Kablosuz Kulaklık & DualSense dahil) ve **Fan & Soğutma** (`plugin-fan`, 2D eğri editörü, FanControl `.json` içe aktarma, RPM/% geçiş, Pompa Güvenlik Kilidi, Global/Bireysel Tester & Fan Bul), kompakt başlık çubuğu, unified pill UI, eksik sürücü bağlantıları ve Logitech HID++ 2.0 **mouse DPI & Polling Rate** ayarı.
-- **`v0.8.0–v0.8.2` *(Güncel — Home Assistant Entegrasyonu, Güç Telemetrisi, DXGI & Kopyala/Yapıştır)*:** İsteğe bağlı `plugin-ha` (16. workspace crate) — **REST + MQTT Auto-Discovery (`rumqttc 0.24`)**, **LWT `PC Online`**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, küratörlü **Favoriler (vektör kalp ikonu)** / **RGB Lights** / **Switches & Fans** / **Scenes** + aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + otomatik `FOLLOW_VIDEO: STANDARD` dönüşü), **DXGI monitör/HDR geçiş çökme düzeltmesi**, global Win32 **`Ctrl+C`/`Ctrl+X`/`Ctrl+V`**, ve Ayarlar'da tek tık **`User Hardware Report`** butonu.
+- **`v0.8.0–v0.8.3` *(Home Assistant Entegrasyonu, Güç Telemetrisi, DXGI & Kopyala/Yapıştır)*:** İsteğe bağlı `plugin-ha` (16. workspace crate) — **REST + MQTT Auto-Discovery (`rumqttc 0.24`)**, **LWT `PC Online`**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, küratörlü **Favoriler (vektör kalp ikonu)** / **RGB Lights** / **Switches & Fans** / **Scenes** + aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + otomatik `FOLLOW_VIDEO: STANDARD` dönüşü), **DXGI monitör/HDR geçiş çökme düzeltmesi**, global Win32 **`Ctrl+C`/`Ctrl+X`/`Ctrl+V`**, ve Ayarlar'da tek tık **`User Hardware Report`** butonu.
+- **`v0.8.4` *(Güncel — Modern UI (HeroUI) Varsayılan, 6 Sekme, Fan RPM Editörü & Classic UI Eşitliği)*:** Çerçevesiz **Modern UI (HeroUI)** varsayılan masaüstü deneyimi (`rgb-ui-tauri` 17. crate), 8 Porsche aksan paleti, varsayılan kapalı hamburger menü, 5 sn Donanım CPU/GPU/RAM/Disk telemetrisi + PawnIO/LHM uyarıları, Aktif/Pasif Pil ayrımı + Bluetooth/BLE tekilleştirme, tam genişlik `% PWM` / `RPM` fan eğrisi editörü (`+ Özel Eğri Ekle`, düzenlenebilir nokta kartları), küçültülmüş pencerenin tray çift tıklamasıyla geri yüklenmesi, sadeleştirilmiş 12 yerleşik profil (`Off`, `Sunset` ve 14 tek renk kaldırıldı) ve tam Classic UI eşitliği.
 - **`v0.9` *(Planlandı)*:** **Bug Squash & Kod İmzalı Uygulama** — kararlılık temizliği ve SmartScreen uyarısız imzalı MSI / `.exe` sürümü.
 - **`v1.0` *(Planlandı)*:** **Feature-Complete Major Release** — tam kararlı genel sürüm.
 

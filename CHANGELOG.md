@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.4] - 2026-12-29
+
+### Modern UI (HeroUI) Default, Tray/Minimize Restore, Fan RPM Curve Editor & Classic Parity
+- **Modern UI (HeroUI) as Default (`rgb-core`, `rgb-ui-tauri`, `ui-web`):** Frameless Tauri v2 desktop interface (`"decorations": false`) with integrated `—` / `□` / `×` window controls, collapsed hamburger sidebar by default, Light/Dark/System modes, 8 Porsche Iconic Accent palettes (`Guards Red`, `Racing Yellow`, `Irish Green`, `Miami Blue`, `Lava Orange`, `Chalk`, `Carrara White`, `Carmine Red`), `Plus Jakarta Sans` + `JetBrains Mono` 15px typography, fluid GPU-composited transitions (`prefers-reduced-motion` honored), and `User Interface Style Selection` (`Modern UI (HeroUI)` / `Classic UI` / `Web UI (:7878)`) with `Restart to Apply`.
+- **6-Tab Consolidated Navigation:** Streamlined to `RGB Studio`, `Hardware`, `Battery`, `Fans & Cooling`, `Home Assistant`, and `Settings` — merging Profiles into RGB Studio and Automation into Settings.
+- **Minimize → Tray/Taskbar Double-Click Restore (`win_os.rs`, `tray.rs`):** Fixed `focus_existing_rgb4all_window()` to target the `"rgb4all"` desktop window (ignoring zero-title tray/WebView helper windows) and restore minimized frameless windows via `AllowSetForegroundWindow` + `ShowWindow(SW_RESTORE)` + `BringWindowToTop` + `SetForegroundWindow` on tray double-click.
+- **Curated Quick Profiles (`rgb-core`, `RgbPage.tsx`):** Removed legacy 14 single-color profiles plus `Off` and `Sunset` from built-in default profiles (Blackout handles turning all lights off), keeping 6 top presets (`Gaming`, `Rainbow`, `Spectrum`, `Cinema`, `Work`, `Red`) + curated effects.
+- **Hardware Page Live Telemetry (`DevicesPage.tsx`, `rgb-daemon`):** 5-second live polling strip for `CPU`, `GPU`, `RAM`, and `DISK` (`°C` and `%`) with `PawnIO` and `LHM` installation/activity alerts.
+- **Battery Dashboard (`plugin-battery`, `BatteryPage.tsx`):** Active (Last 24h) vs collapsible Passive (`>24h` / Offline) device grouping, Windows SetupAPI Bluetooth headset battery polling, Bluetooth/BLE device deduplication (`clean_battery_display_name` / `canonical_battery_name`), and spinning refresh indicator.
+- **Fans & Cooling (`FanPage.tsx`, `plugin-fan`):** Full-width (`960x250`) interactive curve editor with live `% PWM` ↔ `RPM` switching across channel cards, SVG Y-axis/point labels, and editable point cards (`°C`, `×` remove, `[-] [value] [+]`); `+ Add Custom Curve`; accurate 3-state backend status pills (`NVAPI`, `NZXT HID`, `PawnIO`, `LHM`); `.json` import/export.
+- **Home Assistant (`HomePage.tsx`):** Collapsible Bridge Settings, pill-style entity toggles, auto-refresh on launch and toggle.
+- **Classic UI Feature Parity (`crates/rgb-ui`):** Mirrored Hardware 5s telemetry, PawnIO/LHM alerts, `User Interface Style Selection` + `Restart to Apply`, and customizable automation pickers to Classic UI (`eframe/egui`).
+- **Updater & Brand Kit:** Removed redundant Win32 progress popup (inline Settings progress bar), compact `460x300` post-update splash, and refreshed `v0.8.4` Modern UI Brand Kit visuals.
+
 ## [v0.8.4-beta.9] - 2026-12-29
 
 ### Modern UI Default, Classic UI Parity, Duplicate Title Removal & Header Alignment

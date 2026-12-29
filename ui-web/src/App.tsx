@@ -30,7 +30,8 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>("rgb");
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     if (typeof window !== "undefined" && window.innerWidth < 860) return true;
-    return localStorage.getItem("rgb4all_sidebar_collapsed") === "true";
+    const saved = localStorage.getItem("rgb4all_sidebar_collapsed");
+    return saved === null ? true : saved === "true";
   });
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [deviceKindFilter, setDeviceKindFilter] = useState<DeviceKind | null>(null);
@@ -176,7 +177,7 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.4-beta.9";
+  const version = status?.version || bootstrap?.version || "0.8.4";
 
   return (
     <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>

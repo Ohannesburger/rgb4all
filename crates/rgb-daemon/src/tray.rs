@@ -25,6 +25,9 @@ fn open_url_silent(url: &str) {
 
 #[cfg(windows)]
 fn open_windows_ui_with_arg(panel_url: &str, arg: Option<&str>) {
+    if rgb_core::win_os::focus_existing_rgb4all_window() {
+        return;
+    }
     if let Ok(exe) = std::env::current_exe() {
         let mut cmd = std::process::Command::new(&exe);
         cmd.arg(arg.unwrap_or("--ui"));

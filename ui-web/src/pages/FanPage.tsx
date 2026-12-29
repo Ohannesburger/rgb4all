@@ -217,12 +217,25 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
       ? curves.find((c) => c.name === selCard.selected_curve)
       : undefined) ?? curves[0] ?? null;
 
+  const isRpmUnit = snapshot.config.control_unit === "Rpm";
+  const maxChannelRpm = useMemo(() => {
+    if (selCard?.rpm && selCard.rpm > 100 && selCard.target_pct > 5) {
+      const est = Math.round(selCard.rpm / (selCard.target_pct / 100) / 100) * 100;
+      return Math.max(1200, Math.min(6000, est));
+    }
+    return 2400;
+  }, [selCard?.rpm, selCard?.target_pct]);
+  const pctToRpm = (pct: number) =>
+    Math.round((Math.max(0, Math.min(100, pct)) / 100) * maxChannelRpm);
+  const rpmToPct = (rpm: number) =>
+    Math.max(0, Math.min(100, Math.round((rpm / maxChannelRpm) * 100)));
+
   const graphPoints: [number, number][] =
     activeCurve?.kind === "Graph" ? draftPoints ?? activeCurve.points : [];
 
   const W = 960;
   const H = 250;
-  const PAD_X = 44;
+  const PAD_X = 52;
   const PAD_Y = 26;
 
   const toX = (temp: number) =>
@@ -675,7 +688,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                       strokeDasharray="3 3"
                     />
                     <text x="6" y={toY(pct) + 4} fontSize="11" fill="var(--text-muted)">
-                      {pct}%
+                      {isRpmUnit ? `${pctToRpm(pct)}` : `${pct}%`}
                     </text>
                   </g>
                 ))}
@@ -731,7 +744,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                       fontSize="11"
                       fill="var(--text-secondary)"
                     >
-                      {Math.round(temp)}°C / {Math.round(pct)}%
+                      {Math.round(temp)}°C / {isRpmUnit ? `${pctToRpm(pct)} RPM` : `${Math.round(pct)}%`}
                     </text>
                   </g>
                 ))}
@@ -790,8 +803,11 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                         type="button"
                         aria-label="Decrease duty"
                         onClick={() => {
+                          const nextPct = isRpmUnit
+                            ? rpmToPct(Math.max(0, pctToRpm(pct) - 100))
+                            : Math.max(0, Math.round(pct) - 5);
                           const next = activeCurve.points.map((p, i) =>
-                            i === idx ? ([p[0], Math.max(0, Math.round(p[1]) - 5)] as [number, number]) : p,
+                            i === idx ? ([p[0], nextPct] as [number, number]) : p,
                           );
                           void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
                         }}
@@ -803,30 +819,37 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                         <input
                           type="number"
                           min={0}
-                          max={100}
-                          value={Math.round(pct)}
+                          max={isRpmUnit ? maxChannelRpm : 100}
+                          step={isRpmUnit ? 50 : 1}
+                          value={isRpmUnit ? pctToRpm(pct) : Math.round(pct)}
                           onChange={(e) => {
-                            const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                            const raw = Number(e.target.value) || 0;
+                            const val = isRpmUnit
+                              ? rpmToPct(Math.max(0, Math.min(maxChannelRpm, raw)))
+                              : Math.max(0, Math.min(100, raw));
                             const next = activeCurve.points.map((p, i) =>
                               i === idx ? ([p[0], val] as [number, number]) : p,
                             );
                             void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
                           }}
-                          className="hero-ctrl w-full px-2 pr-5 font-mono text-xs text-center font-bold outline-none"
+                          className={`hero-ctrl w-full px-2 ${isRpmUnit ? "pr-9" : "pr-5"} font-mono text-xs text-center font-bold outline-none`}
                         />
                         <span
                           className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-mono pointer-events-none"
                           style={{ color: "var(--text-muted)" }}
                         >
-                          %
+                          {isRpmUnit ? "RPM" : "%"}
                         </span>
                       </div>
                       <button
                         type="button"
                         aria-label="Increase duty"
                         onClick={() => {
+                          const nextPct = isRpmUnit
+                            ? rpmToPct(Math.min(maxChannelRpm, pctToRpm(pct) + 100))
+                            : Math.min(100, Math.round(pct) + 5);
                           const next = activeCurve.points.map((p, i) =>
-                            i === idx ? ([p[0], Math.min(100, Math.round(p[1]) + 5)] as [number, number]) : p,
+                            i === idx ? ([p[0], nextPct] as [number, number]) : p,
                           );
                           void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
                         }}
