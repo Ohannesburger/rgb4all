@@ -55,6 +55,7 @@ pub enum LaunchMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 enum NavTab {
     Dashboard,
     Battery,
@@ -1831,9 +1832,9 @@ impl RgbUiApp {
                     "OpenRGB SDK Server (127.0.0.1:6742)"
                 },
                 if lang == Lang::Tr {
-                    "Artemis, Aurora, Wallpaper Engine ve oyun RGB entegrasyonlarının cihazları sürmesine izin verir"
+                    "Harici OpenRGB SDK istemcilerinin rgb4all cihazlarını sürmesine izin verir"
                 } else {
-                    "Allows Artemis, Aurora, Wallpaper Engine, and games to drive rgb4all devices via OpenRGB protocol"
+                    "Allows external OpenRGB SDK clients to drive rgb4all devices"
                 },
                 lang,
                 online,
@@ -3941,7 +3942,7 @@ impl RgbUiApp {
                     .unwrap_or_else(|| self.status.as_ref().is_some_and(|s| s.plugins.ha_installed));
 
                 #[allow(clippy::type_complexity)]
-                let tabs: [(NavTab, VectorIcon, &str, Option<&str>, Option<String>); 8] = [
+                let tabs: [(NavTab, VectorIcon, &str, Option<&str>, Option<String>); 6] = [
                     (NavTab::Dashboard, VectorIcon::Dashboard, tr(lang, "nav_dashboard"), None, None),
                     (
                         NavTab::Devices,
@@ -3950,7 +3951,6 @@ impl RgbUiApp {
                         None,
                         if dev_count > 0 { Some(format!("{dev_count}")) } else { None },
                     ),
-                    (NavTab::Profiles, VectorIcon::Sliders, tr(lang, "nav_profiles"), None, None),
                     (
                         NavTab::Battery,
                         VectorIcon::Battery,
@@ -3972,7 +3972,6 @@ impl RgbUiApp {
                         if !ha_installed { Some(tr(lang, "plugin_needs_install")) } else { None },
                         None,
                     ),
-                    (NavTab::Automation, VectorIcon::Bolt, tr(lang, "nav_automation"), None, None),
                     (
                         NavTab::System,
                         VectorIcon::Gear,
@@ -4136,11 +4135,9 @@ impl RgbUiApp {
             for (tab, label) in [
                 (NavTab::Dashboard, tr(lang, "nav_dashboard").to_string()),
                 (NavTab::Devices, tr(lang, "nav_devices").to_string()),
-                (NavTab::Profiles, tr(lang, "nav_profiles").to_string()),
                 (NavTab::Battery, bat_lbl),
                 (NavTab::Fan, fan_lbl),
                 (NavTab::HomeAssistant, tr(lang, "nav_ha").to_string()),
-                (NavTab::Automation, tr(lang, "nav_automation").to_string()),
                 (NavTab::System, tr(lang, "nav_system").to_string()),
             ] {
                 let active = self.active_tab == tab;
@@ -4177,45 +4174,45 @@ impl RgbUiApp {
         paint_ambient_background(ui.painter(), ui.max_rect());
 
         ui.vertical_centered(|ui| {
-            ui.add_space(if self.done_show_details { 34.0 } else { 96.0 });
-            let (circle_rect, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
-            ui.painter().circle_filled(circle_rect.center(), 30.0, EMERALD);
+            ui.add_space(if self.done_show_details { 10.0 } else { 22.0 });
+            let (circle_rect, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+            ui.painter().circle_filled(circle_rect.center(), 22.0, EMERALD);
             paint_vector_icon(
                 ui.painter(),
                 circle_rect.center(),
-                13.5,
+                10.5,
                 VectorIcon::Check,
                 Color32::from_rgb(10, 24, 15),
             );
-            ui.add_space(16.0);
+            ui.add_space(10.0);
             ui.label(
                 RichText::new(tr(lang, "done_title"))
-                    .size(28.0)
+                    .size(21.0)
                     .strong()
                     .color(TEXT_PRIMARY),
             );
-            ui.add_space(4.0);
+            ui.add_space(3.0);
             let sub = if lang == Lang::Tr {
                 format!("rgb4all {} kuruldu.", self.done_version)
             } else {
                 format!("rgb4all {} is installed.", self.done_version)
             };
-            ui.label(RichText::new(sub).size(14.0).color(TEXT_MUTED));
+            ui.label(RichText::new(sub).size(12.5).color(TEXT_MUTED));
         });
 
         if self.done_show_details {
-            ui.add_space(18.0);
-            let box_w = (ui.available_width() - 60.0).clamp(320.0, 680.0);
+            ui.add_space(10.0);
+            let box_w = (ui.available_width() - 24.0).clamp(280.0, 440.0);
             ui.vertical_centered(|ui| {
                 Frame::NONE
                     .fill(SURFACE_DEEP)
                     .stroke(Stroke::new(1.0, BORDER_SUBTLE))
                     .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::same(12))
+                    .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
                         ui.set_min_width(box_w);
                         ui.set_max_width(box_w);
-                        ScrollArea::vertical().max_height(190.0).show(ui, |ui| {
+                        ScrollArea::vertical().max_height(110.0).show(ui, |ui| {
                             if self.setup_log_lines.is_empty() {
                                 ui.label(
                                     RichText::new("Verified installation files and registry entries.")
@@ -4287,6 +4284,9 @@ impl RgbUiApp {
                     {
                         self.show_all_done = false;
                         self.active_tab = NavTab::Dashboard;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(true));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(Vec2::new(720.0, 560.0)));
+                        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(Vec2::new(1240.0, 860.0)));
                         self.worker.send(ApiCommand::FetchStatus);
                     }
                     if styled_icon_button(
@@ -5793,6 +5793,7 @@ impl eframe::App for RgbUiApp {
                                                 NavTab::System => {
                                                     let ctx = ui.ctx().clone();
                                                     this.draw_system_and_updates_page(ui, &ctx);
+                                                    this.draw_automation_panel(ui);
                                                 }
                                             }
                                         });

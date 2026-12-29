@@ -327,8 +327,8 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "nav_dashboard") => "RGB Studio",
         (Lang::Tr, "nav_dashboard") => "RGB Stüdyo",
 
-        (Lang::En, "nav_battery") => "Power & Battery",
-        (Lang::Tr, "nav_battery") => "Pil Durumu",
+        (Lang::En, "nav_battery") => "Battery",
+        (Lang::Tr, "nav_battery") => "Pil",
 
         (Lang::En, "nav_fan") => "Fans & Cooling",
         (Lang::Tr, "nav_fan") => "Fan & Soğutma",
@@ -585,8 +585,8 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "setup_opt_desktop") => "Create Desktop shortcut",
         (Lang::Tr, "setup_opt_desktop") => "Masaüstü kısayolu oluştur",
 
-        (Lang::En, "setup_opt_conflicts") => "Stop conflicting RGB suites (G HUB, iCUE, CAM, Synapse...)",
-        (Lang::Tr, "setup_opt_conflicts") => "Çakışan üretici RGB yazılımlarını durdur (G HUB, iCUE, CAM, Synapse...)",
+        (Lang::En, "setup_opt_conflicts") => "Stop conflicting vendor RGB lighting services",
+        (Lang::Tr, "setup_opt_conflicts") => "Çakışan üretici RGB aydınlatma servislerini durdur",
 
         (Lang::En, "setup_opt_keep_cfg") => "Keep config.toml & state.json when uninstalling",
         (Lang::Tr, "setup_opt_keep_cfg") => "Kaldırırken config.toml ve state.json ayarlarını koru",

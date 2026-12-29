@@ -58,6 +58,14 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
             let target_dir = crate::installer::detect_active_install_dir();
             let setup_status = crate::installer::probe_setup_status(&target_dir);
             let install_dir = setup_status.target_dir.clone();
+            let persisted_tray = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join("state.json")))
+                .and_then(|sp| std::fs::read_to_string(sp).ok())
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|v| v.get("tray_icon_style").and_then(|s| s.as_str()).map(String::from))
+                .unwrap_or_else(|| "mono_white".to_string());
+            let probe_dir = install_dir.clone();
             let cfg = rgb_ui_tauri::TauriLaunchConfig {
                 version: UI_VERSION.to_string(),
                 launch_mode: match &mode {
@@ -68,7 +76,7 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
                 daemon_url: ui_cfg.daemon_url,
                 api_token: ui_cfg.api_token,
                 autostart: setup_status.startup_task_enabled,
-                tray_icon_style: "mono_white".to_string(),
+                tray_icon_style: persisted_tray,
                 on_set_autostart: Some(std::sync::Arc::new(move |enable| {
                     crate::installer::set_startup_task(&install_dir, enable)
                         .map(|_| enable)
@@ -83,6 +91,115 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
                     };
                     cfg.save();
                 })),
+                on_update_connection: Some(std::sync::Arc::new(|url, token| {
+                    let mut cfg = crate::api::UiSettings::load();
+                    cfg.daemon_url = url.to_string();
+                    cfg.api_token = token.map(|t| t.to_string());
+                    cfg.save();
+                    Ok(())
+                })),
+                on_pick_file: Some(std::sync::Arc::new(|title, exts| {
+                    let wants_exe = exts.iter().any(|e| e.eq_ignore_ascii_case("exe"));
+                    let picked = if wants_exe {
+                        rgb_core::win_os::browse_for_exe_file(title)
+                    } else {
+                        rgb_core::win_os::browse_for_json_file(title)
+                    };
+                    if let Some(path) = picked {
+                        let content = if wants_exe {
+                            None
+                        } else {
+                            std::fs::read_to_string(&path).ok()
+                        };
+                        Ok(Some(rgb_ui_tauri::PickedFileDto {
+                            path: path.display().to_string(),
+                            content,
+                        }))
+                    } else {
+                        Ok(None)
+                    }
+                })),
+                on_probe_setup: Some(std::sync::Arc::new(move || {
+                    let st = crate::installer::probe_setup_status(&probe_dir);
+                    rgb_ui_tauri::SetupStatusDto {
+                        target_dir: st.target_dir.display().to_string(),
+                        installed: st.daemon_installed && st.ui_installed,
+                        startup_task_enabled: st.startup_task_enabled,
+                        uninstall_registered: st.uninstall_reg_present,
+                        is_elevated: st.is_elevated,
+                        run_as_admin_compat: rgb_core::win_os::get_run_as_admin_compat(),
+                        pawnio_found: st.pawnio_dll,
+                        nvapi_found: st.nvapi_dll,
+                        lhm_found: std::path::Path::new(
+                            r"C:\Program Files\LibreHardwareMonitor\LibreHardwareMonitorLib.dll",
+                        )
+                        .is_file(),
+                    }
+                })),
+                on_stop_conflicts: Some(std::sync::Arc::new(|| {
+                    crate::installer::stop_conflicting_vendor_apps();
+                    Ok("Stopped conflicting vendor lighting services.".to_string())
+                })),
+                on_set_run_as_admin: Some(std::sync::Arc::new(|enabled| {
+                    rgb_core::win_os::set_run_as_admin_compat(enabled)
+                        .map(|_| enabled)
+                        .map_err(|e| e.to_string())
+                })),
+                on_relaunch_as_admin: Some(std::sync::Arc::new(|arg| {
+                    if crate::installer::relaunch_as_admin(arg.unwrap_or("--modern-ui")) {
+                        std::process::exit(0);
+                    }
+                    Err("Failed to relaunch with administrator privileges.".to_string())
+                })),
+                on_run_install: Some(std::sync::Arc::new(|dto| {
+                    let plan = crate::installer::InstallPlan {
+                        target_dir: std::path::PathBuf::from(&dto.target_dir),
+                        enable_startup: dto.enable_startup,
+                        create_start_menu: dto.create_start_menu,
+                        create_desktop_shortcut: dto.create_desktop_shortcut,
+                        fix_conflicts: dto.stop_conflicts,
+                        launch_daemon_after: true,
+                    };
+                    crate::installer::perform_install(&plan)
+                        .map(|rep| rgb_ui_tauri::InstallReportDto {
+                            ok: true,
+                            summary: rep.summary,
+                            logs: rep.steps.into_iter().map(|(_, s)| s).collect(),
+                        })
+                        .map_err(|e| e.to_string())
+                })),
+                on_run_uninstall: Some(std::sync::Arc::new(|dto| {
+                    let plan = crate::installer::UninstallPlan {
+                        target_dir: std::path::PathBuf::from(&dto.target_dir),
+                        keep_user_config: dto.keep_config,
+                    };
+                    crate::installer::perform_uninstall(&plan).map_err(|e| e.to_string())
+                })),
+                on_start_daemon: Some(std::sync::Arc::new(|| {
+                    crate::api::spawn_local_daemon()
+                        .map(|_| "Background service started.".to_string())
+                        .map_err(|e| e.to_string())
+                })),
+                on_get_device_groups: Some(std::sync::Arc::new(|| {
+                    crate::api::UiSettings::load()
+                        .device_groups
+                        .into_iter()
+                        .filter_map(|g| serde_json::to_value(g).ok())
+                        .collect()
+                })),
+                on_save_device_groups: Some(std::sync::Arc::new(|raw_groups| {
+                    let mut cfg = crate::api::UiSettings::load();
+                    let parsed: Vec<crate::api::RgbDeviceGroup> = raw_groups
+                        .iter()
+                        .filter_map(|v| serde_json::from_value(v.clone()).ok())
+                        .collect();
+                    cfg.device_groups = parsed.clone();
+                    cfg.save();
+                    Ok(parsed
+                        .into_iter()
+                        .filter_map(|g| serde_json::to_value(g).ok())
+                        .collect())
+                })),
             };
             if let Err(err) = rgb_ui_tauri::run_tauri_ui(cfg) {
                 return Err(eframe::Error::AppCreation(Box::new(std::io::Error::other(err))));
@@ -92,11 +209,21 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
     }
 
     let window_title = format!("rgb4all {UI_VERSION}");
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title(window_title)
-        .with_decorations(false)
-        .with_inner_size([1240.0, 860.0])
-        .with_min_inner_size([720.0, 560.0]);
+    let is_splash = matches!(mode, LaunchMode::SetupComplete(_));
+    let mut viewport = if is_splash {
+        egui::ViewportBuilder::default()
+            .with_title(window_title)
+            .with_decorations(false)
+            .with_inner_size([460.0, 300.0])
+            .with_min_inner_size([420.0, 260.0])
+            .with_resizable(false)
+    } else {
+        egui::ViewportBuilder::default()
+            .with_title(window_title)
+            .with_decorations(false)
+            .with_inner_size([1240.0, 860.0])
+            .with_min_inner_size([720.0, 560.0])
+    };
 
     if let Some(icon) = load_app_icon_data() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));

@@ -1,23 +1,62 @@
 import React, { useState } from "react";
-import { Download, Home, Lightbulb, RefreshCw, Trash2 } from "lucide-react";
-import { HaDashboardSnapshot, HaEntityCard, daemonRequest } from "../lib/api";
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileDown,
+  Heart,
+  Home,
+  RefreshCw,
+  Trash2,
+} from "lucide-react";
+import {
+  HaDashboardSnapshot,
+  HaEntityCard,
+  Profile,
+  daemonRequest,
+  deriveMqttHost,
+  saveDownloadFile,
+} from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 
 interface HomePageProps {
   lang: Lang;
   snapshot: HaDashboardSnapshot | null;
+  profiles: Profile[];
   onRefresh: () => void;
 }
 
-type HaFilter = "favorites" | "lights" | "switches" | "all";
+type HaFilter = "favorites" | "lights" | "switches" | "scenes" | "all";
 
-export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh }) => {
+interface HaRule {
+  profile: string;
+  action: "turn_on" | "turn_off";
+  entity_id: string;
+}
+
+export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, onRefresh }) => {
   const t = strings[lang];
+  const [bridgeOpen, setBridgeOpen] = useState(false);
   const [haUrl, setHaUrl] = useState(snapshot?.config.ha_url ?? "http://homeassistant.local:8123");
   const [haToken, setHaToken] = useState("");
+  const [mqttEnabled, setMqttEnabled] = useState(true);
+  const [mqttUser, setMqttUser] = useState("");
+  const [mqttPass, setMqttPass] = useState("");
+  const [syncRoomLights, setSyncRoomLights] = useState(true);
   const [optimistic, setOptimistic] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<HaFilter>("favorites");
   const [showUnavailable, setShowUnavailable] = useState(false);
+  const [rules, setRules] = useState<HaRule[]>(() => {
+    try {
+      const raw = localStorage.getItem("rgb4all_ha_rules");
+      return raw ? (JSON.parse(raw) as HaRule[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [ruleProfile, setRuleProfile] = useState(profiles[0]?.name ?? "Cinema");
+  const [ruleAction, setRuleAction] = useState<"turn_on" | "turn_off">("turn_off");
+  const [ruleEntity, setRuleEntity] = useState("");
 
   async function install() {
     await daemonRequest("POST", "/api/plugins/ha/install");
@@ -29,13 +68,48 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
     onRefresh();
   }
 
-  async function saveAndRefresh() {
-    const patch: Record<string, unknown> = { ha_url: haUrl, enabled: true };
+  async function saveAndConnect() {
+    const derivedHost = deriveMqttHost(haUrl);
+    const patch: Record<string, unknown> = {
+      ha_url: haUrl,
+      enabled: true,
+      mqtt_host: mqttEnabled ? derivedHost : "",
+      mqtt_port: snapshot?.config.mqtt_port || 1883,
+    };
     if (haToken.trim()) patch.ha_token = haToken.trim();
+    if (mqttUser.trim()) patch.mqtt_user = mqttUser.trim();
+    if (mqttPass.trim()) patch.mqtt_pass = mqttPass.trim();
     await daemonRequest("POST", "/api/plugins/ha/config", patch);
     await daemonRequest("POST", "/api/plugins/ha/refresh");
     setHaToken("");
+    setMqttPass("");
     onRefresh();
+  }
+
+  async function patchConfig(patch: Record<string, unknown>) {
+    await daemonRequest("POST", "/api/plugins/ha/config", patch);
+    onRefresh();
+  }
+
+  async function exportHaConfig() {
+    if (!snapshot) return;
+    await saveDownloadFile("rgb4all-ha-config.json", JSON.stringify(snapshot.config, null, 2));
+  }
+
+  async function toggleFavorite(entityId: string) {
+    if (!snapshot) return;
+    const set = new Set(snapshot.config.favorite_entity_ids ?? []);
+    if (set.has(entityId)) set.delete(entityId);
+    else set.add(entityId);
+    await patchConfig({ favorite_entity_ids: Array.from(set) });
+  }
+
+  async function toggleSynced(entityId: string) {
+    if (!snapshot) return;
+    const set = new Set(snapshot.config.synced_entity_ids ?? []);
+    if (set.has(entityId)) set.delete(entityId);
+    else set.add(entityId);
+    await patchConfig({ synced_entity_ids: Array.from(set) });
   }
 
   async function toggleEntity(ent: HaEntityCard) {
@@ -60,24 +134,40 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
     }
   }
 
+  async function pasteInto(setter: (v: string) => void) {
+    try {
+      const txt = await navigator.clipboard.readText();
+      if (txt) setter(txt.trim());
+    } catch {
+      // Clipboard unavailable
+    }
+  }
+
+  function addRule() {
+    const ent = ruleEntity.trim();
+    if (!ent) return;
+    const next = [...rules, { profile: ruleProfile, action: ruleAction, entity_id: ent }];
+    setRules(next);
+    localStorage.setItem("rgb4all_ha_rules", JSON.stringify(next));
+    setRuleEntity("");
+  }
+
   if (!snapshot?.config.installed) {
     return (
       <div className="max-w-xl mx-auto p-10">
-        <div
-          className="rounded-xl p-8 border text-center space-y-4"
-          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-        >
-          <Home size={36} className="mx-auto" style={{ color: "var(--accent)" }} />
-          <h2 className="text-lg font-semibold">{t.homeAssistant}</h2>
+        <div className="hero-card p-8 text-center space-y-4">
+          <Home size={36} strokeWidth={1.75} className="mx-auto" style={{ color: "var(--accent)" }} />
+          <h2 className="text-lg font-bold">{t.homeAssistant}</h2>
           <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
             {t.pluginHaDesc}
           </p>
           <button
+            type="button"
             onClick={() => void install()}
-            className="px-4 py-2 rounded-lg text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer"
-            style={{ backgroundColor: "var(--accent)" }}
+            className="min-h-[44px] px-5 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+            style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
           >
-            <Download size={14} />
+            <Download size={15} strokeWidth={1.75} />
             <span>{t.installPlugin}</span>
           </button>
         </div>
@@ -86,6 +176,7 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
   }
 
   const favIds = new Set(snapshot.config.favorite_entity_ids ?? []);
+  const syncIds = new Set(snapshot.config.synced_entity_ids ?? []);
   const effectiveFilter = filter === "favorites" && favIds.size === 0 ? "lights" : filter;
 
   const filtered = snapshot.entities.filter((ent) => {
@@ -94,107 +185,236 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
     if (effectiveFilter === "favorites") return favIds.has(ent.entity_id);
     if (effectiveFilter === "lights") return ent.domain === "light";
     if (effectiveFilter === "switches") return ent.domain === "switch" || ent.domain === "fan";
+    if (effectiveFilter === "scenes") return ent.domain === "scene";
     return true;
   });
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-5">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-semibold">{t.homeAssistant}</h1>
-          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-            REST: {snapshot.ha_connected ? "OK" : "Offline"} · MQTT:{" "}
-            {snapshot.mqtt_connected ? "OK" : "Offline"}
-          </p>
+    <div className="max-w-7xl mx-auto p-5 space-y-5">
+      {/* Header + Status Badges */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-bold tracking-tight mr-1">{t.homeAssistant}</h1>
+          <span
+            className="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+            style={{
+              backgroundColor: snapshot.ha_connected ? "var(--success-soft)" : "var(--danger-soft)",
+              borderColor: snapshot.ha_connected ? "var(--success)" : "var(--danger)",
+              color: snapshot.ha_connected ? "var(--success)" : "var(--danger)",
+            }}
+          >
+            {snapshot.ha_connected ? "HA Connected" : "HA Offline"}
+          </span>
+          <span
+            className="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+            style={{
+              backgroundColor: snapshot.mqtt_connected ? "var(--success-soft)" : "var(--bg-elevated)",
+              borderColor: snapshot.mqtt_connected ? "var(--success)" : "var(--border-hairline)",
+              color: snapshot.mqtt_connected ? "var(--success)" : "var(--text-muted)",
+            }}
+          >
+            {snapshot.mqtt_connected ? "MQTT Active" : "MQTT Idle"}
+          </span>
         </div>
+
         <div className="flex gap-2">
           <button
+            type="button"
             onClick={() => void daemonRequest("POST", "/api/plugins/ha/refresh").then(onRefresh)}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
-            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <RefreshCw size={13} />
+            <RefreshCw size={14} strokeWidth={1.75} />
             <span>{t.refresh}</span>
           </button>
           <button
+            type="button"
             onClick={() => void uninstall()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              borderColor: "var(--border-hairline)",
-              color: "var(--danger)",
-            }}
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            style={{ color: "var(--danger)" }}
           >
-            <Trash2 size={13} />
+            <Trash2 size={14} strokeWidth={1.75} />
             <span>{t.uninstallPlugin}</span>
           </button>
         </div>
       </div>
 
-      {/* Connection Bar */}
-      <div
-        className="rounded-xl p-4 border grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end"
-        style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-      >
-        <div>
-          <label className="block text-xs mb-1" style={{ color: "var(--text-secondary)" }}>
-            {t.haUrl}
-          </label>
-          <input
-            type="text"
-            value={haUrl}
-            onChange={(e) => setHaUrl(e.target.value)}
-            className="w-full px-3 py-1.5 rounded-lg text-xs border outline-none"
-            style={{
-              backgroundColor: "var(--bg-elevated)",
-              borderColor: "var(--border-hairline)",
-              color: "var(--text-primary)",
-            }}
-          />
-        </div>
-        <div>
-          <label className="block text-xs mb-1" style={{ color: "var(--text-secondary)" }}>
-            {t.haToken} {snapshot.has_token ? "(Saved)" : ""}
-          </label>
-          <input
-            type="password"
-            placeholder="eyJ..."
-            value={haToken}
-            onChange={(e) => setHaToken(e.target.value)}
-            className="w-full px-3 py-1.5 rounded-lg text-xs border outline-none"
-            style={{
-              backgroundColor: "var(--bg-elevated)",
-              borderColor: "var(--border-hairline)",
-              color: "var(--text-primary)",
-            }}
-          />
-        </div>
+      {/* Collapsible Bridge Settings (NO duplicate Broker/Port inputs; wide User/Pass) */}
+      <section className="hero-card overflow-hidden">
         <button
-          onClick={() => void saveAndRefresh()}
-          className="px-4 py-1.5 rounded-lg text-xs font-medium text-white cursor-pointer"
-          style={{ backgroundColor: "var(--accent)" }}
+          type="button"
+          onClick={() => setBridgeOpen((v) => !v)}
+          className="w-full min-h-[48px] px-5 flex items-center justify-between text-sm font-bold cursor-pointer hover:bg-[var(--bg-elevated)] transition-colors"
         >
-          {t.saveConnect}
+          <span>{t.bridgeSettings}</span>
+          <span className="inline-flex items-center gap-2 text-xs font-mono" style={{ color: "var(--text-muted)" }}>
+            <span className="hidden sm:inline">{snapshot.config.ha_url}</span>
+            {bridgeOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </span>
         </button>
-      </div>
+
+        {bridgeOpen && (
+          <div className="p-5 pt-2 border-t space-y-4" style={{ borderColor: "var(--border-hairline)" }}>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs mb-1" style={{ color: "var(--text-secondary)" }}>
+                  {t.haUrl}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={haUrl}
+                    onChange={(e) => setHaUrl(e.target.value)}
+                    className="hero-ctrl flex-1 px-3 text-xs outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void pasteInto(setHaUrl)}
+                    className="hero-ctrl px-3 text-xs font-semibold cursor-pointer"
+                  >
+                    {t.pasteBtn}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs mb-1" style={{ color: "var(--text-secondary)" }}>
+                  {t.haToken} {snapshot.has_token ? "(Saved)" : ""}
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="password"
+                    placeholder="eyJ..."
+                    value={haToken}
+                    onChange={(e) => setHaToken(e.target.value)}
+                    className="hero-ctrl flex-1 px-3 text-xs outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void pasteInto(setHaToken)}
+                    className="hero-ctrl px-3 text-xs font-semibold cursor-pointer"
+                  >
+                    {t.pasteBtn}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* MQTT Auto-Discovery (derived host, NO duplicate Broker/Port inputs, wide User/Pass) */}
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer min-h-[44px]">
+                <input
+                  type="checkbox"
+                  checked={mqttEnabled}
+                  onChange={(e) => setMqttEnabled(e.target.checked)}
+                />
+                <span>{t.mqttAutoDiscovery}</span>
+              </label>
+              <span className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
+                ({deriveMqttHost(haUrl)}:{snapshot.config.mqtt_port || 1883})
+              </span>
+              <input
+                type="text"
+                placeholder={t.mqttUser}
+                value={mqttUser}
+                onChange={(e) => setMqttUser(e.target.value)}
+                className="hero-ctrl flex-1 min-w-[140px] px-3 text-xs outline-none"
+              />
+              <input
+                type="password"
+                placeholder={snapshot.has_mqtt_pass ? `${t.mqttPass} (Saved)` : t.mqttPass}
+                value={mqttPass}
+                onChange={(e) => setMqttPass(e.target.value)}
+                className="hero-ctrl flex-1 min-w-[140px] px-3 text-xs outline-none"
+              />
+            </div>
+
+            {/* 5 Exposure Checkboxes + Save & Connect + Export HA Config */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="flex items-center gap-1.5 cursor-pointer min-h-[38px]">
+                  <input
+                    type="checkbox"
+                    checked={syncRoomLights}
+                    onChange={(e) => setSyncRoomLights(e.target.checked)}
+                  />
+                  <span>{t.syncRoomLights}</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer min-h-[38px]">
+                  <input
+                    type="checkbox"
+                    checked={snapshot.config.expose_rgb}
+                    onChange={() => void patchConfig({ expose_rgb: !snapshot.config.expose_rgb })}
+                  />
+                  <span>{t.exposeRgb}</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer min-h-[38px]">
+                  <input
+                    type="checkbox"
+                    checked={snapshot.config.expose_fan}
+                    onChange={() => void patchConfig({ expose_fan: !snapshot.config.expose_fan })}
+                  />
+                  <span>{t.exposeFans}</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer min-h-[38px]">
+                  <input
+                    type="checkbox"
+                    checked={snapshot.config.expose_temps}
+                    onChange={() => void patchConfig({ expose_temps: !snapshot.config.expose_temps })}
+                  />
+                  <span>{t.exposeTemps}</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer min-h-[38px]">
+                  <input
+                    type="checkbox"
+                    checked={snapshot.config.expose_battery}
+                    onChange={() => void patchConfig({ expose_battery: !snapshot.config.expose_battery })}
+                  />
+                  <span>{t.exposeBatteries}</span>
+                </label>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void saveAndConnect()}
+                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                >
+                  {t.saveConnect}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportHaConfig()}
+                  className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileDown size={14} strokeWidth={1.75} />
+                  <span>{t.exportHaConfig}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Filter Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {(
             [
-              { id: "favorites", label: t.haFavs },
+              { id: "favorites", label: `${t.haFavs} (${favIds.size})` },
               { id: "lights", label: t.haLights },
               { id: "switches", label: t.haSwitches },
-              { id: "all", label: t.haAll },
+              { id: "scenes", label: t.haScenes },
+              { id: "all", label: `${t.haAll} (${snapshot.entities.length})` },
             ] as const
           ).map((tab) => {
             const active = effectiveFilter === tab.id;
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setFilter(tab.id)}
-                className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-xl text-xs font-semibold border cursor-pointer"
                 style={{
                   backgroundColor: active ? "var(--accent-soft)" : "var(--bg-surface)",
                   borderColor: active ? "var(--accent)" : "var(--border-hairline)",
@@ -205,6 +425,13 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setFilter("all")}
+            className="hero-ctrl px-3 text-xs font-semibold cursor-pointer"
+          >
+            {t.haAddDevice}
+          </button>
         </div>
 
         <label className="flex items-center gap-2 text-xs cursor-pointer" style={{ color: "var(--text-secondary)" }}>
@@ -218,35 +445,148 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, onRefresh })
         </label>
       </div>
 
-      {/* Entities Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {/* Entity Cards with inline ON/OFF Pill toggle */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map((ent) => {
           const effectiveState = optimistic[ent.entity_id] ?? ent.state;
           const isOn = effectiveState === "on";
+          const isFav = favIds.has(ent.entity_id);
+          const isSynced = syncIds.has(ent.entity_id) || ent.synced;
+
           return (
-            <button
+            <div
               key={ent.entity_id}
-              onClick={() => void toggleEntity(ent)}
-              className="rounded-xl p-4 border flex items-center justify-between text-left cursor-pointer transition-colors hover:border-[var(--accent)]"
+              className="hero-card p-4 flex flex-col justify-between gap-3 transition-colors"
               style={{
-                backgroundColor: isOn ? "var(--accent-soft)" : "var(--bg-surface)",
                 borderColor: isOn ? "var(--accent)" : "var(--border-hairline)",
               }}
             >
-              <div className="min-w-0 pr-3">
-                <div className="text-sm font-semibold truncate">{ent.friendly_name}</div>
-                <div className="text-[11px] truncate" style={{ color: "var(--text-secondary)" }}>
-                  {ent.entity_id}
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-bold truncate">{ent.friendly_name}</span>
+                    <button
+                      type="button"
+                      aria-label="Favorite"
+                      onClick={() => void toggleFavorite(ent.entity_id)}
+                      className="cursor-pointer shrink-0 p-1"
+                    >
+                      <Heart
+                        size={14}
+                        strokeWidth={1.75}
+                        fill={isFav ? "var(--danger)" : "none"}
+                        color={isFav ? "var(--danger)" : "var(--text-muted)"}
+                      />
+                    </button>
+                  </div>
+                  <div className="text-[11px] font-mono truncate" style={{ color: "var(--text-muted)" }}>
+                    {ent.entity_id}
+                  </div>
                 </div>
+
+                {/* Inline ON/OFF Pill Switch */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isOn}
+                  onClick={() => void toggleEntity(ent)}
+                  className="pill-toggle"
+                  data-on={isOn ? "true" : "false"}
+                  title={isOn ? "ON" : "OFF"}
+                />
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <Lightbulb size={15} style={{ color: isOn ? "var(--accent)" : "var(--text-muted)" }} />
-                <span className="text-xs font-semibold uppercase">{effectiveState}</span>
+
+              <div className="flex items-center justify-between pt-2 border-t text-xs" style={{ borderColor: "var(--border-hairline)" }}>
+                <span
+                  className="font-mono font-bold uppercase text-[11px]"
+                  style={{ color: isOn ? "var(--accent-hover)" : "var(--text-muted)" }}
+                >
+                  {effectiveState}
+                </span>
+                <label className="flex items-center gap-1.5 cursor-pointer text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                  <input
+                    type="checkbox"
+                    checked={isSynced}
+                    onChange={() => void toggleSynced(ent.entity_id)}
+                  />
+                  <span>{t.haSyncPc}</span>
+                </label>
               </div>
-            </button>
+            </div>
           );
         })}
       </div>
+
+      {/* RGB Profile -> Home Assistant Rules */}
+      <section className="hero-card p-5 space-y-3">
+        <h2 className="text-sm font-bold">{t.haRulesTitle}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={ruleProfile}
+            onChange={(e) => setRuleProfile(e.target.value)}
+            className="hero-ctrl px-3 text-xs outline-none"
+          >
+            {["Gaming", "Rainbow", "Spectrum", "Cinema", "Work", "Red", ...profiles.map((p) => p.name)]
+              .filter((v, i, a) => a.indexOf(v) === i)
+              .map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+          </select>
+          <select
+            value={ruleAction}
+            onChange={(e) => setRuleAction(e.target.value as "turn_on" | "turn_off")}
+            className="hero-ctrl px-3 text-xs outline-none"
+          >
+            <option value="turn_off">turn_off</option>
+            <option value="turn_on">turn_on</option>
+          </select>
+          <input
+            type="text"
+            placeholder="light.bedroom_fan"
+            value={ruleEntity}
+            onChange={(e) => setRuleEntity(e.target.value)}
+            className="hero-ctrl flex-1 min-w-[180px] px-3 font-mono text-xs outline-none"
+          />
+          <button
+            type="button"
+            onClick={addRule}
+            className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
+            style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+          >
+            {t.haAddRule}
+          </button>
+        </div>
+
+        {rules.length > 0 && (
+          <div className="space-y-1.5 pt-2">
+            {rules.map((r, idx) => (
+              <div
+                key={`${r.profile}-${r.entity_id}-${idx}`}
+                className="px-3 py-2 rounded-xl border flex items-center justify-between text-xs"
+                style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+              >
+                <span className="font-mono">
+                  <strong>{r.profile}</strong> → {r.action} ({r.entity_id})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = rules.filter((_, i) => i !== idx);
+                    setRules(next);
+                    localStorage.setItem("rgb4all_ha_rules", JSON.stringify(next));
+                  }}
+                  className="ui-target-44 cursor-pointer"
+                  style={{ color: "var(--danger)" }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 };

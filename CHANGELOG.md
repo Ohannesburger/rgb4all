@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.8.4-beta.6] - 2026-12-29
+
+### HeroUI Modern UI, 6-Tab Consolidation, Compact Update Splash & ThinkPad Battery Dedup
+- **HeroUI Modern UI (`ui-web/`):** Rebuilt `ui-web` with the HeroUI design system, 8 Porsche Iconic Accent Palettes (`Guards Red`, `Racing Yellow`, `Irish Green`, `Miami Blue`, `Lava Orange`, `Chalk`, `Carrara White`, `Carmine Red`), `Plus Jakarta Sans` + `JetBrains Mono` typography, `>=44px` interactive targets, WCAG AA contrast, and `prefers-reduced-motion` support (zero `Inter`, zero `backdrop-filter`).
+- **6-Tab Navigation & Collapsed Topbar Fit (`TopBar.tsx`, `App.tsx`, `crates/rgb-ui/src/app.rs`):** Consolidated `Profiles` into **RGB Studio** and `Automation` into **Settings**; renamed `Power & Battery` to **Battery** (`Pil`); moved `Service Active` directly underneath the `rgb4all` brand mark when collapsed so all 6 tabs fit cleanly on one row; kept **Master `Power: ON/OFF`** strictly inside **RGB Studio**, and **Theme Selector + `OpenRGB SDK Server`** strictly inside **Settings**.
+- **Page Upgrades (`ui-web/src/pages/`):**
+  - **RGB Studio:** Vertical **Live Hardware Preview** (PC Case → Headset + Mouse → Keyboard), 6 standard presets (`Gaming`, `Rainbow`, `Spectrum`, `Cinema`, `Work`, `Red`), `+ Group` / `Export` / `Import` / `Import External`, all 15 effects (`Police`, `TempReactive`), Process History (`N/5`).
+  - **Hardware:** Single-row Category + Brand + `Force Refresh` filter bar; removed battery badges (battery lives solely in **Battery**); full pointer/buttons/audio inspector.
+  - **Battery:** Active (<24h) vs collapsible Passive (>24h / Offline) split, KPI pills, 24h SVG sparklines, and full 6-field config.
+  - **Fans & Cooling:** Inline status pills (`NVAPI`, `NZXT HID`, `PawnIO`, `LHM`) next to title; device-based curve selection above interactive SVG curve editor + collapsible hysteresis tuning.
+  - **Home Assistant:** Collapsible Bridge Settings with HA URL-derived MQTT host (no duplicate Broker/Port inputs), wide `User`/`Pass` inputs, inline **ON/OFF Pill** entity toggles, and `RGB Profile -> HA Rules`.
+- **Tauri IPC & Tray Style Sync (`crates/rgb-ui-tauri`, `crates/rgb-ui/src/lib.rs`):** Loaded persisted `tray_icon_style` from `state.json`, made `daemon_url`/`api_token` runtime-mutable, and added IPC hooks (`set_daemon_connection`, `pick_file`, `probe_setup_status`, `stop_vendor_conflicts`, `set_run_as_admin`, `relaunch_as_admin`, `run_install`, `run_uninstall`, `start_local_daemon`, `get_device_groups`/`save_device_groups`).
+- **Compact Post-Update Splash (`crates/rgb-ui`):** Sized `LaunchMode::SetupComplete` to a compact `460x300` splash window that expands smoothly to `1240x860` when opening the dashboard.
+- **ThinkPad Battery Deduplication (`crates/plugin-battery`):** Added `clean_battery_display_name` and `canonical_battery_name` helpers to collapse Bluetooth profile suffixes (`Hands-Free AG`, `Stereo`, `Avrcp Transport`, `LE`) and short BLE aliases (`MX MCHNCL` → `mx mechanical`), with a new unit test.
+- **Neutral Copy & Low-RAM Web UI Hygiene (`crates/rgb-daemon/web/style.css`, `i18n.rs`):** Removed third-party suite names from tooltips/descriptions and stripped `Inter`, `.ambient` blur blobs, and `backdrop-filter` from the embedded `:7878` web panel.
+
 ## [v0.8.4-beta.5] - 2026-12-28
 
 ### Fast Cached CI, Active/24h Battery Filter & Bluetooth MX Non-RGB Discovery

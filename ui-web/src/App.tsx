@@ -1,15 +1,23 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  AccentPalette,
   BatteryDashboardSnapshot,
   BootstrapInfo,
+  DeviceKind,
   FanDashboardSnapshot,
   HaDashboardSnapshot,
+  RgbDeviceGroup,
   StatusResponse,
+  connectDaemonWs,
   daemonRequest,
   getBootstrap,
+  getDeviceGroups,
+  saveDeviceGroups,
+  stopVendorConflicts,
+  updateAutomation,
 } from "./lib/api";
 import { Lang } from "./lib/i18n";
-import { NavTab, ThemeMode, TopBar } from "./components/TopBar";
+import { NavTab, SidebarNav, ThemeMode, TopBar } from "./components/TopBar";
 import { RgbPage } from "./pages/RgbPage";
 import { DevicesPage } from "./pages/DevicesPage";
 import { DeviceDetailPage } from "./pages/DeviceDetailPage";
@@ -20,13 +28,21 @@ import { SettingsPage } from "./pages/SettingsPage";
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>("rgb");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 860) return true;
+    return localStorage.getItem("rgb4all_sidebar_collapsed") === "true";
+  });
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const [deviceKindFilter, setDeviceKindFilter] = useState<DeviceKind | null>(null);
   const [updatedBanner, setUpdatedBanner] = useState<string | null>(null);
   const [lang, setLang] = useState<Lang>(
     () => (localStorage.getItem("rgb4all_lang") as Lang) || "en",
   );
   const [theme, setTheme] = useState<ThemeMode>(
-    () => (localStorage.getItem("rgb4all_theme") as ThemeMode) || "system",
+    () => (localStorage.getItem("rgb4all_mode") as ThemeMode) || "dark",
+  );
+  const [accent, setAccent] = useState<AccentPalette>(
+    () => (localStorage.getItem("rgb4all_accent") as AccentPalette) || "miami-blue",
   );
 
   const [bootstrap, setBootstrap] = useState<BootstrapInfo | null>(null);
@@ -34,10 +50,13 @@ export const App: React.FC = () => {
   const [battery, setBattery] = useState<BatteryDashboardSnapshot | null>(null);
   const [fan, setFan] = useState<FanDashboardSnapshot | null>(null);
   const [ha, setHa] = useState<HaDashboardSnapshot | null>(null);
+  const [deviceGroups, setDeviceGroups] = useState<RgbDeviceGroup[]>([]);
   const [serviceLive, setServiceLive] = useState(false);
 
+  // Sync theme mode + Porsche accent palette on <html>
   useEffect(() => {
-    localStorage.setItem("rgb4all_theme", theme);
+    localStorage.setItem("rgb4all_mode", theme);
+    localStorage.setItem("rgb4all_accent", accent);
     const apply = () => {
       const resolved =
         theme === "system"
@@ -45,7 +64,8 @@ export const App: React.FC = () => {
             ? "dark"
             : "light"
           : theme;
-      document.documentElement.setAttribute("data-theme", resolved);
+      document.documentElement.setAttribute("data-mode", resolved);
+      document.documentElement.setAttribute("data-accent", accent);
     };
     apply();
     if (theme === "system") {
@@ -53,11 +73,25 @@ export const App: React.FC = () => {
       mq.addEventListener("change", apply);
       return () => mq.removeEventListener("change", apply);
     }
-  }, [theme]);
+  }, [theme, accent]);
 
   useEffect(() => {
     localStorage.setItem("rgb4all_lang", lang);
+    document.documentElement.lang = lang;
   }, [lang]);
+
+  useEffect(() => {
+    localStorage.setItem("rgb4all_sidebar_collapsed", String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
+
+  // Auto-collapse sidebar below 860px
+  useEffect(() => {
+    const onResize = () => {
+      if (window.innerWidth < 860) setSidebarCollapsed(true);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const loadBootstrap = useCallback(async () => {
     try {
@@ -71,6 +105,8 @@ export const App: React.FC = () => {
     } catch {
       // Ignore outside Tauri
     }
+    const groups = await getDeviceGroups();
+    setDeviceGroups(groups);
   }, []);
 
   const refreshAll = useCallback(async () => {
@@ -88,8 +124,8 @@ export const App: React.FC = () => {
       daemonRequest<HaDashboardSnapshot>("GET", "/api/plugins/ha"),
     ]);
     if (b.status === "fulfilled") setBattery(b.value);
-    if (h.status === "fulfilled") setHa(h.value);
     if (f.status === "fulfilled") setFan(f.value);
+    if (h.status === "fulfilled") setHa(h.value);
   }, []);
 
   useEffect(() => {
@@ -98,6 +134,15 @@ export const App: React.FC = () => {
     const timer = setInterval(() => void refreshAll(), 3000);
     return () => clearInterval(timer);
   }, [loadBootstrap, refreshAll]);
+
+  // WebSocket real-time updates with automatic polling fallback
+  useEffect(() => {
+    const daemonUrl = bootstrap?.daemon_url || "http://127.0.0.1:7878";
+    const disconnect = connectDaemonWs(daemonUrl, null, () => {
+      void refreshAll();
+    });
+    return disconnect;
+  }, [bootstrap?.daemon_url, refreshAll]);
 
   async function togglePower() {
     const next = !(status?.master_power ?? true);
@@ -110,110 +155,169 @@ export const App: React.FC = () => {
     void refreshAll();
   }
 
+  async function handleSaveGroups(next: RgbDeviceGroup[]) {
+    const saved = await saveDeviceGroups(next);
+    setDeviceGroups(saved);
+  }
+
+  async function handleStopConflicts() {
+    try {
+      await stopVendorConflicts();
+      await daemonRequest("POST", "/api/devices/refresh");
+      void refreshAll();
+    } catch {
+      // Fallback: ignore outside Tauri
+    }
+  }
+
+  function handleSetLang(next: Lang) {
+    setLang(next);
+    void updateAutomation({ language: next }).catch(() => {});
+  }
+
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
+  const version = status?.version || bootstrap?.version || "0.8.4-beta.6";
 
   return (
-    <div className="h-screen flex flex-col overflow-hidden">
-      <TopBar
-        activeTab={activeTab}
-        onSelectTab={(tab) => {
-          setActiveTab(tab);
-          setSelectedDeviceId(null);
-        }}
-        lang={lang}
-        onToggleLang={() => setLang((l) => (l === "en" ? "tr" : "en"))}
-        theme={theme}
-        onCycleTheme={() =>
-          setTheme((m) => (m === "system" ? "dark" : m === "dark" ? "light" : "system"))
-        }
-        masterPower={status?.master_power ?? true}
-        onTogglePower={() => void togglePower()}
-        onBlackout={() => void blackout()}
-        serviceLive={serviceLive}
-        batteryInstalled={Boolean(battery?.config.installed)}
-        fanInstalled={Boolean(fan?.config.installed)}
-        haInstalled={Boolean(ha?.config.installed)}
-        version={status?.version || bootstrap?.version || "0.8.4-beta.2"}
-      />
-
-      {updatedBanner && (
-        <div
-          className="px-4 py-2 text-xs border-b flex items-center justify-between"
-          style={{
-            backgroundColor: "var(--accent-soft)",
-            borderColor: "var(--accent)",
+    <div className="h-screen flex overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>
+      {!sidebarCollapsed && (
+        <SidebarNav
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            setSelectedDeviceId(null);
           }}
-        >
-          <span>
-            {lang === "tr"
-              ? `rgb4all ${updatedBanner} sürümüne başarıyla güncellendi.`
-              : `rgb4all updated to ${updatedBanner}.`}
-          </span>
-          <button onClick={() => setUpdatedBanner(null)} className="font-semibold cursor-pointer">
-            ✕
-          </button>
-        </div>
+          lang={lang}
+          onToggleLang={() => handleSetLang(lang === "en" ? "tr" : "en")}
+          serviceLive={serviceLive}
+          batteryInstalled={Boolean(battery?.config.installed)}
+          fanInstalled={Boolean(fan?.config.installed)}
+          haInstalled={Boolean(ha?.config.installed)}
+          version={version}
+        />
       )}
 
-      <main className="flex-1 overflow-y-auto">
-        {activeTab === "rgb" && (
-          <RgbPage
-            lang={lang}
-            devices={status?.devices ?? []}
-            profiles={status?.profiles ?? []}
-            activeProfile={status?.active_profile}
-            lhm={status?.lhm}
-            onRefresh={() => void refreshAll()}
-            onSelectDevice={(id) => {
-              setSelectedDeviceId(id);
-              setActiveTab("devices");
+      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+        <TopBar
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            setActiveTab(tab);
+            setSelectedDeviceId(null);
+          }}
+          lang={lang}
+          onToggleLang={() => handleSetLang(lang === "en" ? "tr" : "en")}
+          serviceLive={serviceLive}
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+          batteryInstalled={Boolean(battery?.config.installed)}
+          fanInstalled={Boolean(fan?.config.installed)}
+          haInstalled={Boolean(ha?.config.installed)}
+          conflicts={status?.conflicts ?? []}
+          onStopConflicts={() => void handleStopConflicts()}
+        />
+
+        {updatedBanner && (
+          <div
+            className="px-4 py-2 text-xs border-b flex items-center justify-between"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              borderColor: "var(--accent)",
             }}
-          />
+          >
+            <span>
+              {lang === "tr"
+                ? `rgb4all ${updatedBanner} sürümüne başarıyla güncellendi.`
+                : `rgb4all updated to ${updatedBanner}.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setUpdatedBanner(null)}
+              className="ui-target-44 font-semibold cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
         )}
 
-        {activeTab === "devices" &&
-          (selectedDevice ? (
-            <DeviceDetailPage
-              lang={lang}
-              device={selectedDevice}
-              onBack={() => setSelectedDeviceId(null)}
-              onRefresh={() => void refreshAll()}
-            />
-          ) : (
-            <DevicesPage
+        <main className="flex-1 overflow-y-auto min-w-0">
+          {activeTab === "rgb" && (
+            <RgbPage
               lang={lang}
               devices={status?.devices ?? []}
-              batteries={battery?.devices ?? []}
-              onRefresh={() => void daemonRequest("POST", "/api/devices/refresh").then(refreshAll)}
-              onSelectDevice={(id) => setSelectedDeviceId(id)}
+              profiles={status?.profiles ?? []}
+              activeProfile={status?.active_profile}
+              masterPower={status?.master_power ?? true}
+              lhm={status?.lhm}
+              history={status?.history ?? []}
+              deviceGroups={deviceGroups}
+              onSaveGroups={handleSaveGroups}
+              onTogglePower={() => void togglePower()}
+              onBlackout={() => void blackout()}
+              onRefresh={() => void refreshAll()}
+              onSelectDevice={(id) => {
+                setSelectedDeviceId(id);
+                setActiveTab("devices");
+              }}
+              onSelectKind={(kind) => {
+                setDeviceKindFilter(kind);
+                setSelectedDeviceId(null);
+                setActiveTab("devices");
+              }}
             />
-          ))}
+          )}
 
-        {activeTab === "battery" && (
-          <BatteryPage lang={lang} snapshot={battery} onRefresh={() => void refreshAll()} />
-        )}
+          {activeTab === "devices" &&
+            (selectedDevice ? (
+              <DeviceDetailPage
+                lang={lang}
+                device={selectedDevice}
+                onBack={() => setSelectedDeviceId(null)}
+                onRefresh={() => void refreshAll()}
+              />
+            ) : (
+              <DevicesPage
+                lang={lang}
+                devices={status?.devices ?? []}
+                initialKindFilter={deviceKindFilter}
+                onClearKindFilter={() => setDeviceKindFilter(null)}
+                onRefresh={() => void daemonRequest("POST", "/api/devices/refresh").then(refreshAll)}
+                onSelectDevice={(id) => setSelectedDeviceId(id)}
+              />
+            ))}
 
-        {activeTab === "fan" && (
-          <FanPage lang={lang} snapshot={fan} onRefresh={() => void refreshAll()} />
-        )}
+          {activeTab === "battery" && (
+            <BatteryPage lang={lang} snapshot={battery} onRefresh={() => void refreshAll()} />
+          )}
 
-        {activeTab === "home" && (
-          <HomePage lang={lang} snapshot={ha} onRefresh={() => void refreshAll()} />
-        )}
+          {activeTab === "fan" && (
+            <FanPage lang={lang} snapshot={fan} onRefresh={() => void refreshAll()} />
+          )}
 
-        {activeTab === "settings" && (
-          <SettingsPage
-            lang={lang}
-            onSetLang={setLang}
-            theme={theme}
-            onSetTheme={setTheme}
-            bootstrap={bootstrap}
-            liveTrayStyle={status?.tray_icon_style}
-            onReloadBootstrap={() => void loadBootstrap()}
-            onRefreshStatus={() => void refreshAll()}
-          />
-        )}
-      </main>
+          {activeTab === "home" && (
+            <HomePage
+              lang={lang}
+              snapshot={ha}
+              profiles={status?.profiles ?? []}
+              onRefresh={() => void refreshAll()}
+            />
+          )}
+
+          {activeTab === "settings" && (
+            <SettingsPage
+              lang={lang}
+              onSetLang={handleSetLang}
+              theme={theme}
+              onSetTheme={setTheme}
+              accent={accent}
+              onSetAccent={setAccent}
+              bootstrap={bootstrap}
+              status={status}
+              onReloadBootstrap={() => void loadBootstrap()}
+              onRefreshStatus={() => void refreshAll()}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 };

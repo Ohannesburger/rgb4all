@@ -1,6 +1,12 @@
-import React, { useRef, useState } from "react";
-import { Download, Fan, FileDown, RotateCcw, Trash2, Upload } from "lucide-react";
-import { FanCurveConfig, FanDashboardSnapshot, daemonRequest, saveDownloadFile } from "../lib/api";
+import React, { useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Download, Fan, FileDown, Play, RotateCcw, Trash2, Upload } from "lucide-react";
+import {
+  FanCurveConfig,
+  FanDashboardSnapshot,
+  daemonRequest,
+  runFanTest,
+  saveDownloadFile,
+} from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 
 interface FanPageProps {
@@ -18,12 +24,31 @@ const PRESETS = [
 
 export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) => {
   const t = strings[lang];
-  const [selectedCurveIdx, setSelectedCurveIdx] = useState(0);
+  const [selectedControlId, setSelectedControlId] = useState<string | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [draftPoints, setDraftPoints] = useState<[number, number][] | null>(null);
   const [dropActive, setDropActive] = useState(false);
-  const [exportMsg, setExportMsg] = useState<string | null>(null);
+  const [tuningOpen, setTuningOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
+
+  const visibleCards = useMemo(() => {
+    if (!snapshot) return [];
+    return snapshot.config.show_hidden
+      ? snapshot.control_cards
+      : snapshot.control_cards.filter((c) => !c.hidden);
+  }, [snapshot]);
+
+  const backendBadges = useMemo(() => {
+    if (!snapshot) return [];
+    const backends = new Set(snapshot.control_cards.map((c) => c.backend.toLowerCase()));
+    return [
+      { label: "NVAPI", active: Array.from(backends).some((b) => b.includes("nvapi") || b.includes("nvidia")) },
+      { label: "NZXT HID", active: Array.from(backends).some((b) => b.includes("nzxt") || b.includes("kraken")) },
+      { label: "PawnIO", active: Array.from(backends).some((b) => b.includes("pawn") || b.includes("super")) },
+      { label: "LHM", active: Array.from(backends).some((b) => b.includes("lhm")) },
+    ];
+  }, [snapshot]);
 
   async function install() {
     await daemonRequest("POST", "/api/plugins/fan/install");
@@ -37,6 +62,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
 
   async function resetToBios() {
     await daemonRequest("POST", "/api/plugins/fan/reset-auto");
+    setNotice("Restored all channels to BIOS / Auto.");
     onRefresh();
   }
 
@@ -45,13 +71,8 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
     onRefresh();
   }
 
-  async function toggleActiveControl(active: boolean) {
-    await daemonRequest("POST", "/api/plugins/fan/config", { active_control: active });
-    onRefresh();
-  }
-
-  async function toggleShowHidden(show: boolean) {
-    await daemonRequest("POST", "/api/plugins/fan/config", { show_hidden: show });
+  async function updateFanConfig(patch: Record<string, unknown>) {
+    await daemonRequest("POST", "/api/plugins/fan/config", patch);
     onRefresh();
   }
 
@@ -62,39 +83,41 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
         "rgb4all-fan-config.json",
         JSON.stringify(cfg, null, 2),
       );
-      setExportMsg(savedPath);
+      setNotice(`Exported: ${savedPath}`);
     } catch (e) {
-      setExportMsg(String(e));
+      setNotice(String(e));
     }
   }
 
-  async function updateControl(controlId: string, patch: { enabled?: boolean; selected_curve?: string | null }) {
+  async function updateControl(
+    controlId: string,
+    patch: { enabled?: boolean; selected_curve?: string | null; manual_control?: boolean; manual_pct?: number },
+  ) {
     if (!snapshot) return;
     const controls = snapshot.config.controls.map((c) =>
       c.id === controlId ? { ...c, ...patch } : c,
     );
-    await daemonRequest("POST", "/api/plugins/fan/config", { controls });
-    onRefresh();
+    await updateFanConfig({ controls });
   }
 
-  async function updateCurve(curveIdx: number, nextCurve: FanCurveConfig) {
+  async function updateCurveByName(curveName: string, nextCurve: FanCurveConfig) {
     if (!snapshot) return;
-    const curves = snapshot.config.curves.map((c, i) => (i === curveIdx ? nextCurve : c));
-    await daemonRequest("POST", "/api/plugins/fan/config", { curves });
-    onRefresh();
-  }
-
-  async function importFanControlText(rawJson: string) {
-    await daemonRequest("POST", "/api/plugins/fan/import-fancontrol", { json: rawJson });
-    onRefresh();
+    const curves = snapshot.config.curves.map((c) => (c.name === curveName ? nextCurve : c));
+    await updateFanConfig({ curves });
   }
 
   function handleFile(file: File | undefined) {
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result === "string") {
-        void importFanControlText(reader.result);
+        try {
+          await daemonRequest("POST", "/api/plugins/fan/import-fancontrol", { json: reader.result });
+          setNotice("Imported FanControl configuration.");
+          onRefresh();
+        } catch (e) {
+          setNotice(String(e));
+        }
       }
     };
     reader.readAsText(file);
@@ -103,21 +126,19 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
   if (!snapshot?.config.installed) {
     return (
       <div className="max-w-xl mx-auto p-10">
-        <div
-          className="rounded-xl p-8 border text-center space-y-4"
-          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-        >
-          <Fan size={36} className="mx-auto" style={{ color: "var(--accent)" }} />
-          <h2 className="text-lg font-semibold">{t.fanControl}</h2>
+        <div className="hero-card p-8 text-center space-y-4">
+          <Fan size={36} strokeWidth={1.75} className="mx-auto" style={{ color: "var(--accent)" }} />
+          <h2 className="text-lg font-bold">{t.fanControl}</h2>
           <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
             {t.pluginFanDesc}
           </p>
           <button
+            type="button"
             onClick={() => void install()}
-            className="px-4 py-2 rounded-lg text-xs font-medium text-white inline-flex items-center gap-2 cursor-pointer"
-            style={{ backgroundColor: "var(--accent)" }}
+            className="min-h-[44px] px-5 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+            style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
           >
-            <Download size={14} />
+            <Download size={15} strokeWidth={1.75} />
             <span>{t.installPlugin}</span>
           </button>
         </div>
@@ -125,15 +146,21 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
     );
   }
 
+  // IMPORTANT: resolve selected channel & curve FIRST before rendering any options/SVG
   const curves = snapshot.config.curves;
-  const safeIdx = Math.min(selectedCurveIdx, Math.max(0, curves.length - 1));
-  const activeCurve = curves[safeIdx];
+  const selCard =
+    visibleCards.find((c) => c.id === selectedControlId) ?? visibleCards[0] ?? null;
+  const activeCurve =
+    (selCard?.selected_curve
+      ? curves.find((c) => c.name === selCard.selected_curve)
+      : undefined) ?? curves[0] ?? null;
+
   const graphPoints: [number, number][] =
     activeCurve?.kind === "Graph" ? draftPoints ?? activeCurve.points : [];
 
   const W = 560;
-  const H = 230;
-  const PAD = 32;
+  const H = 225;
+  const PAD = 34;
 
   const toX = (temp: number) =>
     PAD + ((Math.max(20, Math.min(100, temp)) - 20) / 80) * (W - PAD * 2);
@@ -149,29 +176,58 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
     return [Math.max(20, Math.min(100, temp)), Math.max(0, Math.min(100, pct))];
   };
 
-  const visibleCards = snapshot.config.show_hidden
-    ? snapshot.control_cards
-    : snapshot.control_cards.filter((c) => !c.hidden);
-
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">{t.fanControl}</h1>
-          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-            {visibleCards.length} channels ·{" "}
-            {snapshot.config.active_control ? t.activeControlMode : t.readOnlyMode}
-          </p>
+    <div className="max-w-7xl mx-auto p-5 space-y-5">
+      {/* Inline Header: Title + Status Pills together on the same row */}
+      <div className="hero-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-base font-bold tracking-tight mr-1">{t.fanControl}</h1>
+            <span
+              className="px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+              style={{
+                backgroundColor: snapshot.config.active_control ? "var(--success-soft)" : "var(--warning-soft)",
+                borderColor: snapshot.config.active_control ? "var(--success)" : "var(--warning)",
+                color: snapshot.config.active_control ? "var(--success)" : "var(--warning)",
+              }}
+            >
+              {snapshot.config.active_control ? t.activeControlMode : t.readOnlyMode}
+            </span>
+            {backendBadges.map((b) => (
+              <span
+                key={b.label}
+                className="px-2.5 py-1 rounded-full text-[11px] font-mono border"
+                style={{
+                  backgroundColor: b.active ? "var(--success-soft)" : "var(--bg-elevated)",
+                  borderColor: b.active ? "var(--success)" : "var(--border-hairline)",
+                  color: b.active ? "var(--success)" : "var(--text-muted)",
+                }}
+              >
+                {b.label}: {b.active ? "Active" : "Idle"}
+              </span>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void uninstall()}
+            className="hero-ctrl px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            style={{ color: "var(--danger)" }}
+          >
+            <Trash2 size={14} strokeWidth={1.75} />
+            <span>{t.uninstallPlugin}</span>
+          </button>
         </div>
 
+        {/* Action Toolbar */}
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => void toggleActiveControl(!snapshot.config.active_control)}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+            type="button"
+            onClick={() => void updateFanConfig({ active_control: !snapshot.config.active_control })}
+            className="min-h-[44px] px-4 rounded-xl text-xs font-bold border cursor-pointer"
             style={{
-              backgroundColor: snapshot.config.active_control ? "var(--accent)" : "var(--bg-surface)",
-              color: snapshot.config.active_control ? "#ffffff" : "var(--text-primary)",
+              backgroundColor: snapshot.config.active_control ? "var(--accent)" : "var(--bg-elevated)",
+              color: snapshot.config.active_control ? "var(--accent-fg)" : "var(--text-primary)",
               borderColor: "var(--border-hairline)",
             }}
           >
@@ -179,343 +235,471 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
           </button>
 
           <button
-            onClick={() => void toggleShowHidden(!snapshot.config.show_hidden)}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer"
+            type="button"
+            onClick={() => void resetToBios()}
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            style={{ color: "var(--warning)" }}
+          >
+            <RotateCcw size={14} strokeWidth={1.75} />
+            <span>{t.resetToBios}</span>
+          </button>
+
+          <label
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDropActive(true);
+            }}
+            onDragLeave={() => setDropActive(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDropActive(false);
+              handleFile(e.dataTransfer.files?.[0]);
+            }}
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             style={{
-              backgroundColor: snapshot.config.show_hidden ? "var(--accent-soft)" : "var(--bg-surface)",
+              borderColor: dropActive ? "var(--accent)" : "var(--border-hairline)",
+              backgroundColor: dropActive ? "var(--accent-soft)" : undefined,
+            }}
+          >
+            <Upload size={14} strokeWidth={1.75} />
+            <span>{t.importFanJson}</span>
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => handleFile(e.target.files?.[0])}
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => void exportFanConfig()}
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileDown size={14} strokeWidth={1.75} />
+            <span>{t.exportFanConfig}</span>
+          </button>
+
+          <div
+            className="inline-flex rounded-xl p-0.5 border"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
+            {(["Percent", "Rpm"] as const).map((unit) => {
+              const active = snapshot.config.control_unit === unit;
+              return (
+                <button
+                  key={unit}
+                  type="button"
+                  onClick={() => void updateFanConfig({ control_unit: unit })}
+                  className="min-h-[38px] px-3 rounded-lg text-xs font-bold cursor-pointer"
+                  style={{
+                    backgroundColor: active ? "var(--accent)" : "transparent",
+                    color: active ? "var(--accent-fg)" : "var(--text-secondary)",
+                  }}
+                >
+                  {unit === "Percent" ? "% PWM" : "RPM"}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void updateFanConfig({ show_hidden: !snapshot.config.show_hidden })}
+            className="hero-ctrl px-3 text-xs font-semibold cursor-pointer"
+            style={{
               borderColor: snapshot.config.show_hidden ? "var(--accent)" : "var(--border-hairline)",
+              backgroundColor: snapshot.config.show_hidden ? "var(--accent-soft)" : undefined,
             }}
           >
             {t.showHidden}
           </button>
-
-          <button
-            onClick={() => void exportFanConfig()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
-            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-          >
-            <FileDown size={13} />
-            <span>{t.exportFanConfig}</span>
-          </button>
-
-          <button
-            onClick={() => void resetToBios()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
-            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-          >
-            <RotateCcw size={13} />
-            <span>{t.resetToBios}</span>
-          </button>
-
-          <button
-            onClick={() => void uninstall()}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[var(--bg-hover)]"
-            style={{
-              backgroundColor: "var(--bg-surface)",
-              borderColor: "var(--border-hairline)",
-              color: "var(--danger)",
-            }}
-          >
-            <Trash2 size={13} />
-            <span>{t.uninstallPlugin}</span>
-          </button>
         </div>
       </div>
 
-      {exportMsg && (
+      {notice && (
         <div
-          className="rounded-lg px-3.5 py-2 text-xs border flex items-center justify-between"
-          style={{
-            backgroundColor: "var(--accent-soft)",
-            borderColor: "var(--accent)",
-          }}
+          className="hero-card px-4 py-2 text-xs flex items-center justify-between"
+          style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)" }}
         >
-          <span className="truncate">Exported: {exportMsg}</span>
-          <button onClick={() => setExportMsg(null)} className="ml-3 font-semibold cursor-pointer">
+          <span className="truncate">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="ui-target-44 cursor-pointer font-bold">
             ✕
           </button>
         </div>
       )}
 
-      {/* Presets + Drag-Drop FanControl JSON */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div
-          className="rounded-xl p-4 border space-y-2.5"
-          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-        >
-          <div className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
-            {t.fanPresets}
-          </div>
-          <div className="grid grid-cols-4 gap-2">
-            {PRESETS.map((p) => {
-              const isAct = snapshot.config.active_preset === p.id;
-              return (
-                <button
-                  key={p.id}
-                  onClick={() => void applyPreset(p.id)}
-                  className="py-2 rounded-lg text-xs font-medium border cursor-pointer hover:border-[var(--accent)]"
-                  style={{
-                    backgroundColor: isAct ? "var(--accent-soft)" : "var(--bg-elevated)",
-                    borderColor: isAct ? "var(--accent)" : "var(--border-hairline)",
-                  }}
-                >
-                  {p.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <label
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDropActive(true);
-          }}
-          onDragLeave={() => setDropActive(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDropActive(false);
-            handleFile(e.dataTransfer.files?.[0]);
-          }}
-          className="rounded-xl p-4 border border-dashed flex items-center justify-center gap-2.5 text-xs cursor-pointer transition-colors"
-          style={{
-            backgroundColor: dropActive ? "var(--accent-soft)" : "var(--bg-surface)",
-            borderColor: dropActive ? "var(--accent)" : "var(--border-strong)",
-            color: "var(--text-secondary)",
-          }}
-        >
-          <Upload size={15} />
-          <span>{t.dropJsonHint}</span>
-          <input
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={(e) => handleFile(e.target.files?.[0])}
-          />
-        </label>
-      </div>
-
-      {/* Control Cards */}
+      {/* Channel Control Cards ABOVE the Curve Editor */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {visibleCards.map((card) => (
-          <div
-            key={card.id}
-            className="rounded-xl p-4 border space-y-3"
-            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-sm font-semibold truncate">{card.nickname}</div>
-                <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                  {card.backend} · {card.rpm != null ? `${Math.round(card.rpm)} RPM` : "-- RPM"}
+        {visibleCards.map((card) => {
+          const isSelected = selCard?.id === card.id;
+          const primary =
+            snapshot.config.control_unit === "Rpm"
+              ? `${card.rpm != null ? Math.round(card.rpm) : "--"} RPM`
+              : `${Math.round(card.target_pct)}%`;
+          const secondary =
+            snapshot.config.control_unit === "Rpm"
+              ? `${Math.round(card.target_pct)}% PWM`
+              : `${card.rpm != null ? Math.round(card.rpm) : "--"} RPM`;
+
+          return (
+            <div
+              key={card.id}
+              className="hero-card p-4 space-y-3 transition-colors"
+              style={{
+                borderColor: isSelected ? "var(--accent)" : "var(--border-hairline)",
+              }}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold truncate">{card.nickname}</div>
+                  <div className="text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
+                    {card.backend} · {secondary}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-sm font-mono font-bold">{primary}</span>
+                  <button
+                    type="button"
+                    className="pill-toggle"
+                    data-on={card.enabled ? "true" : "false"}
+                    onClick={() => void updateControl(card.id, { enabled: !card.enabled })}
+                  />
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-sm font-bold">{Math.round(card.target_pct)}%</span>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={card.selected_curve ?? ""}
+                  onChange={(e) =>
+                    void updateControl(card.id, {
+                      selected_curve: e.target.value || null,
+                      manual_control: !e.target.value,
+                    })
+                  }
+                  className="hero-ctrl flex-1 px-2.5 text-xs outline-none"
+                >
+                  <option value="">Manual</option>
+                  {curves.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
-                  className="pill-toggle"
-                  data-on={card.enabled ? "true" : "false"}
-                  onClick={() => void updateControl(card.id, { enabled: !card.enabled })}
-                />
+                  onClick={() => {
+                    setSelectedControlId(card.id);
+                    setDraftPoints(null);
+                    setDraggingIdx(null);
+                  }}
+                  className="min-h-[44px] px-3 rounded-xl text-xs font-semibold border cursor-pointer"
+                  style={{
+                    backgroundColor: isSelected ? "var(--accent)" : "var(--bg-elevated)",
+                    color: isSelected ? "var(--accent-fg)" : "var(--text-primary)",
+                    borderColor: isSelected ? "var(--accent)" : "var(--border-hairline)",
+                  }}
+                >
+                  {t.editCurve}
+                </button>
               </div>
-            </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <select
-                value={card.selected_curve ?? ""}
-                onChange={(e) =>
-                  void updateControl(card.id, {
-                    selected_curve: e.target.value || null,
-                  })
-                }
-                className="flex-1 px-2.5 py-1.5 rounded-lg text-xs border outline-none"
-                style={{
-                  backgroundColor: "var(--bg-elevated)",
-                  borderColor: "var(--border-hairline)",
-                  color: "var(--text-primary)",
-                }}
-              >
-                <option value="">Manual</option>
-                {curves.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <span
-                className="text-[11px] shrink-0"
-                style={{ color: card.failsafe_active ? "var(--danger)" : "var(--text-secondary)" }}
-              >
-                {card.failsafe_active ? "Fail-safe" : card.enabled ? t.active : "Off"}
-              </span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Interactive SVG Curve Editor */}
-      {activeCurve && (
-        <div
-          className="rounded-xl p-5 border space-y-4"
-          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)" }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="text-sm font-semibold">{t.curves}:</span>
-              <select
-                value={safeIdx}
-                onChange={(e) => {
-                  setSelectedCurveIdx(Number(e.target.value));
-                  setDraftPoints(null);
-                  setDraggingIdx(null);
-                }}
-                className="px-2.5 py-1.5 rounded-lg text-xs border outline-none"
-                style={{
-                  backgroundColor: "var(--bg-elevated)",
-                  borderColor: "var(--border-hairline)",
-                  color: "var(--text-primary)",
-                }}
-              >
-                {curves.map((c, idx) => (
-                  <option key={c.name} value={idx}>
-                    {c.name} ({c.kind})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {activeCurve.kind === "Graph" && (
-              <div className="flex items-center gap-3">
-                <span className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                  {t.removePointHint}
+              <div className="flex items-center justify-between text-[11px]">
+                <span style={{ color: card.failsafe_active ? "var(--danger)" : "var(--text-muted)" }}>
+                  {card.failsafe_active
+                    ? "Fail-safe"
+                    : card.overridden_external
+                      ? "External override"
+                      : card.enabled
+                        ? t.active
+                        : "Off"}
                 </span>
                 <button
+                  type="button"
+                  onClick={() => void runFanTest(card.id, 65).then(onRefresh).catch(() => {})}
+                  className="inline-flex items-center gap-1 font-semibold cursor-pointer"
+                  style={{ color: "var(--accent-hover)" }}
+                >
+                  <Play size={12} strokeWidth={2} />
+                  <span>{t.testFan}</span>
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Per-Channel Curve Editor */}
+      {activeCurve && (
+        <section className="hero-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold">
+                {t.selectedChannelCurve}: {selCard?.nickname ?? activeCurve.name}
+              </h2>
+              <span
+                className="px-2.5 py-0.5 rounded-full text-[11px] font-mono border"
+                style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
+              >
+                {activeCurve.name} ({activeCurve.kind})
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {PRESETS.map((p) => {
+                const isAct = snapshot.config.active_preset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => void applyPreset(p.id)}
+                    className="min-h-[44px] px-3 rounded-xl text-xs font-semibold border cursor-pointer"
+                    style={{
+                      backgroundColor: isAct ? "var(--accent)" : "var(--bg-elevated)",
+                      color: isAct ? "var(--accent-fg)" : "var(--text-primary)",
+                      borderColor: "var(--border-hairline)",
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {activeCurve.kind === "Graph" ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-xs font-medium" style={{ color: "var(--text-secondary)" }}>
+                    {t.sensorLabel}:
+                  </label>
+                  <select
+                    value={activeCurve.temp_source_id}
+                    onChange={(e) =>
+                      void updateCurveByName(activeCurve.name, {
+                        ...activeCurve,
+                        temp_source_id: e.target.value,
+                      })
+                    }
+                    className="hero-ctrl px-3 text-xs outline-none"
+                  >
+                    {snapshot.temp_sensors.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name} {s.temp_c != null ? `(${Math.round(s.temp_c)}°C)` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
                   onClick={() => {
-                    const pts: [number, number][] = [
-                      ...activeCurve.points,
-                      [65, 55] as [number, number],
-                    ].sort((a, b) => a[0] - b[0]);
-                    void updateCurve(safeIdx, { ...activeCurve, points: pts });
+                    const pts: [number, number][] = [...activeCurve.points, [65, 55] as [number, number]].sort(
+                      (a, b) => a[0] - b[0],
+                    );
+                    void updateCurveByName(activeCurve.name, { ...activeCurve, points: pts });
                   }}
-                  className="px-3 py-1 rounded-lg text-xs font-medium text-white cursor-pointer"
-                  style={{ backgroundColor: "var(--accent)" }}
+                  className="min-h-[44px] px-3.5 rounded-xl text-xs font-bold cursor-pointer"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
                 >
                   {t.addPoint}
                 </button>
               </div>
-            )}
-          </div>
 
-          {activeCurve.kind === "Graph" ? (
-            <svg
-              ref={svgRef}
-              viewBox={`0 0 ${W} ${H}`}
-              className="w-full h-60 rounded-lg border"
-              style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
-              onMouseMove={(e) => {
-                if (draggingIdx === null) return;
-                const nextPt = fromClient(e.clientX, e.clientY);
-                const base = draftPoints ?? activeCurve.points;
-                const pts = base.map((p, i) => (i === draggingIdx ? nextPt : p));
-                setDraftPoints(pts);
-              }}
-              onMouseUp={() => {
-                if (draggingIdx !== null) {
-                  const committed = (draftPoints ?? activeCurve.points)
-                    .slice()
-                    .sort((a, b) => a[0] - b[0]);
-                  setDraggingIdx(null);
-                  setDraftPoints(null);
-                  void updateCurve(safeIdx, { ...activeCurve, points: committed });
-                }
-              }}
-              onMouseLeave={() => {
-                if (draggingIdx !== null) {
-                  const committed = (draftPoints ?? activeCurve.points)
-                    .slice()
-                    .sort((a, b) => a[0] - b[0]);
-                  setDraggingIdx(null);
-                  setDraftPoints(null);
-                  void updateCurve(safeIdx, { ...activeCurve, points: committed });
-                }
-              }}
-            >
-              {[0, 25, 50, 75, 100].map((pct) => (
-                <g key={pct}>
-                  <line
-                    x1={PAD}
-                    y1={toY(pct)}
-                    x2={W - PAD}
-                    y2={toY(pct)}
-                    stroke="var(--border-hairline)"
-                    strokeDasharray="3 3"
-                  />
-                  <text x="6" y={toY(pct) + 3} fontSize="9" fill="var(--text-muted)">
-                    {pct}%
-                  </text>
-                </g>
-              ))}
-              {[20, 40, 60, 80, 100].map((temp) => (
-                <text
-                  key={temp}
-                  x={toX(temp)}
-                  y={H - 8}
-                  textAnchor="middle"
-                  fontSize="9"
-                  fill="var(--text-muted)"
-                >
-                  {temp}°C
-                </text>
-              ))}
-              <polyline
-                fill="none"
-                stroke="var(--accent)"
-                strokeWidth="2.5"
-                points={graphPoints
-                  .slice()
-                  .sort((a, b) => a[0] - b[0])
-                  .map(([temp, pct]) => `${toX(temp)},${toY(pct)}`)
-                  .join(" ")}
-              />
-              {graphPoints.map(([temp, pct], idx) => (
-                <g
-                  key={idx}
-                  onMouseDown={() => {
-                    setDraftPoints(activeCurve.points.slice());
-                    setDraggingIdx(idx);
-                  }}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    if (activeCurve.points.length <= 2) return;
-                    const next = activeCurve.points.filter((_, i) => i !== idx);
-                    void updateCurve(safeIdx, { ...activeCurve, points: next });
-                  }}
-                  style={{ cursor: "grab" }}
-                >
-                  <circle
-                    cx={toX(temp)}
-                    cy={toY(pct)}
-                    r="6"
-                    fill="var(--accent)"
-                    stroke="#ffffff"
-                    strokeWidth="2"
-                  />
+              <svg
+                ref={svgRef}
+                viewBox={`0 0 ${W} ${H}`}
+                className="w-full h-60 rounded-xl border"
+                style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+                onMouseMove={(e) => {
+                  if (draggingIdx === null) return;
+                  const nextPt = fromClient(e.clientX, e.clientY);
+                  const base = draftPoints ?? activeCurve.points;
+                  setDraftPoints(base.map((p, i) => (i === draggingIdx ? nextPt : p)));
+                }}
+                onMouseUp={() => {
+                  if (draggingIdx !== null) {
+                    const committed = (draftPoints ?? activeCurve.points)
+                      .slice()
+                      .sort((a, b) => a[0] - b[0]);
+                    setDraggingIdx(null);
+                    setDraftPoints(null);
+                    void updateCurveByName(activeCurve.name, { ...activeCurve, points: committed });
+                  }
+                }}
+                onMouseLeave={() => {
+                  if (draggingIdx !== null) {
+                    const committed = (draftPoints ?? activeCurve.points)
+                      .slice()
+                      .sort((a, b) => a[0] - b[0]);
+                    setDraggingIdx(null);
+                    setDraftPoints(null);
+                    void updateCurveByName(activeCurve.name, { ...activeCurve, points: committed });
+                  }
+                }}
+              >
+                {[0, 25, 50, 75, 100].map((pct) => (
+                  <g key={pct}>
+                    <line
+                      x1={PAD}
+                      y1={toY(pct)}
+                      x2={W - PAD}
+                      y2={toY(pct)}
+                      stroke="var(--border-hairline)"
+                      strokeDasharray="3 3"
+                    />
+                    <text x="6" y={toY(pct) + 3} fontSize="10" fill="var(--text-muted)">
+                      {pct}%
+                    </text>
+                  </g>
+                ))}
+                {[20, 40, 60, 80, 100].map((temp) => (
                   <text
+                    key={temp}
                     x={toX(temp)}
-                    y={toY(pct) - 10}
+                    y={H - 8}
                     textAnchor="middle"
                     fontSize="10"
-                    fill="var(--text-secondary)"
+                    fill="var(--text-muted)"
                   >
-                    {Math.round(temp)}°C / {Math.round(pct)}%
+                    {temp}°C
                   </text>
-                </g>
-              ))}
-            </svg>
+                ))}
+                <polyline
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth="3"
+                  points={graphPoints
+                    .slice()
+                    .sort((a, b) => a[0] - b[0])
+                    .map(([temp, pct]) => `${toX(temp)},${toY(pct)}`)
+                    .join(" ")}
+                />
+                {graphPoints.map(([temp, pct], idx) => (
+                  <g
+                    key={idx}
+                    onMouseDown={() => {
+                      setDraftPoints(activeCurve.points.slice());
+                      setDraggingIdx(idx);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      if (activeCurve.points.length <= 2) return;
+                      const next = activeCurve.points.filter((_, i) => i !== idx);
+                      void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
+                    }}
+                    style={{ cursor: "grab" }}
+                  >
+                    <circle
+                      cx={toX(temp)}
+                      cy={toY(pct)}
+                      r="7"
+                      fill="var(--accent)"
+                      stroke="#ffffff"
+                      strokeWidth="2"
+                    />
+                    <text
+                      x={toX(temp)}
+                      y={toY(pct) - 12}
+                      textAnchor="middle"
+                      fontSize="10"
+                      fill="var(--text-secondary)"
+                    >
+                      {Math.round(temp)}°C / {Math.round(pct)}%
+                    </text>
+                  </g>
+                ))}
+              </svg>
+
+              {/* Touch/Keyboard Point Steppers */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                {activeCurve.points.map(([temp, pct], idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-xl border space-y-2"
+                    style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+                  >
+                    <div className="flex justify-between text-xs font-mono">
+                      <span>{Math.round(temp)}°C</span>
+                      <strong>{Math.round(pct)}%</strong>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = activeCurve.points.map((p, i) =>
+                            i === idx ? ([p[0], Math.max(0, p[1] - 5)] as [number, number]) : p,
+                          );
+                          void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
+                        }}
+                        className="hero-ctrl flex-1 text-xs font-mono cursor-pointer"
+                      >
+                        -5%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = activeCurve.points.map((p, i) =>
+                            i === idx ? ([p[0], Math.min(100, p[1] + 5)] as [number, number]) : p,
+                          );
+                          void updateCurveByName(activeCurve.name, { ...activeCurve, points: next });
+                        }}
+                        className="hero-ctrl flex-1 text-xs font-mono cursor-pointer"
+                      >
+                        +5%
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Collapsible Hysteresis Tuning */}
+              <button
+                type="button"
+                onClick={() => setTuningOpen((v) => !v)}
+                className="hero-ctrl w-full px-4 flex items-center justify-between text-xs font-semibold cursor-pointer"
+              >
+                <span>{t.tuningLabel}</span>
+                {tuningOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+              </button>
+              {tuningOpen && activeCurve.hysteresis && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  {(
+                    [
+                      { k: "up_c", label: t.hystUp, unit: "°C" },
+                      { k: "down_c", label: t.hystDown, unit: "°C" },
+                      { k: "response_up_sec", label: "Step Up", unit: "s" },
+                      { k: "response_down_sec", label: "Step Down", unit: "s" },
+                    ] as const
+                  ).map((f) => (
+                    <div key={f.k}>
+                      <div className="mb-1" style={{ color: "var(--text-secondary)" }}>
+                        {f.label} ({f.unit})
+                      </div>
+                      <input
+                        type="number"
+                        value={activeCurve.hysteresis?.[f.k] ?? 0}
+                        onChange={(e) => {
+                          if (!activeCurve.hysteresis) return;
+                          void updateCurveByName(activeCurve.name, {
+                            ...activeCurve,
+                            hysteresis: {
+                              ...activeCurve.hysteresis,
+                              [f.k]: Number(e.target.value),
+                            },
+                          });
+                        }}
+                        className="hero-ctrl w-full px-3 font-mono text-xs outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           ) : (
             <div
-              className="rounded-lg p-4 border text-xs"
+              className="rounded-xl p-4 border text-xs"
               style={{
                 backgroundColor: "var(--bg-canvas)",
                 borderColor: "var(--border-hairline)",
@@ -526,7 +710,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
               {activeCurve.curve_names.join(" + ")}
             </div>
           )}
-        </div>
+        </section>
       )}
     </div>
   );

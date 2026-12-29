@@ -163,6 +163,45 @@ pub fn now_epoch_sec() -> u64 {
         .unwrap_or(0)
 }
 
+fn clean_battery_display_name(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    for suffix in [
+        " Hands-Free AG Audio",
+        " Hands-Free AG",
+        " Hands-Free",
+        " Avrcp Transport",
+        " Stereo",
+    ] {
+        if let Some(stripped) = s.strip_suffix(suffix) {
+            s = stripped.trim().to_string();
+        }
+    }
+    s
+}
+
+fn canonical_battery_name(raw: &str) -> String {
+    let cleaned = clean_battery_display_name(raw).to_ascii_lowercase();
+    let without_le = cleaned
+        .strip_suffix(" le")
+        .unwrap_or(&cleaned)
+        .trim();
+    let no_brand = without_le
+        .strip_prefix("logitech ")
+        .unwrap_or(without_le)
+        .trim();
+    match no_brand {
+        "mx mchncl" | "mx mchncl mini" => "mx mechanical".to_string(),
+        "mx ergo s" => "mx ergo".to_string(),
+        other => other
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '+' || *c == ' ')
+            .collect::<String>()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
 fn logitech_slot_key(id: &str) -> Option<String> {
     let low = id.to_ascii_lowercase();
     if low == "logitech-prox-wireless" || low.starts_with("logitech-bat-0aba-") {
@@ -205,30 +244,41 @@ impl BatteryPluginState {
     }
 
     pub fn deduplicate_devices(&mut self) {
+        // Normalize persisted Bluetooth profile suffixes first.
+        for dev in &mut self.devices {
+            dev.name = clean_battery_display_name(&dev.name);
+        }
         let mut i = 0;
         while i < self.devices.len() {
-            if let Some(key) = logitech_slot_key(&self.devices[i].id) {
-                if let Some(j) = (0..i).find(|&idx| {
-                    logitech_slot_key(&self.devices[idx].id).as_deref() == Some(&key)
-                }) {
-                    let i_is_bat = self.devices[i].id.starts_with("logitech-bat-");
-                    let j_is_bat = self.devices[j].id.starts_with("logitech-bat-");
-                    let remove_i = match (i_is_bat, j_is_bat) {
-                        (true, false) => true,
-                        (false, true) => false,
-                        _ => {
-                            self.devices[i].percent.is_none()
-                                && self.devices[j].percent.is_some()
-                        }
-                    };
-                    if remove_i {
-                        self.devices.remove(i);
-                        continue;
-                    } else {
-                        self.devices.remove(j);
-                        continue;
-                    }
+            let cur_slot = logitech_slot_key(&self.devices[i].id);
+            let cur_canon = canonical_battery_name(&self.devices[i].name);
+            let dup_idx = (0..i).find(|&idx| {
+                let slot_match = cur_slot.is_some()
+                    && logitech_slot_key(&self.devices[idx].id).as_deref() == cur_slot.as_deref();
+                let name_match = !cur_canon.is_empty()
+                    && canonical_battery_name(&self.devices[idx].name) == cur_canon;
+                slot_match || name_match
+            });
+            if let Some(j) = dup_idx {
+                let i_is_bat = self.devices[i].id.starts_with("logitech-bat-")
+                    || self.devices[i].id.starts_with("bt-audio-");
+                let j_is_bat = self.devices[j].id.starts_with("logitech-bat-")
+                    || self.devices[j].id.starts_with("bt-audio-");
+                let remove_i = match (i_is_bat, j_is_bat) {
+                    (true, false) => true,
+                    (false, true) => false,
+                    _ => match (self.devices[i].percent.is_some(), self.devices[j].percent.is_some()) {
+                        (false, true) => true,
+                        (true, false) => false,
+                        _ => self.devices[i].last_seen_epoch_sec <= self.devices[j].last_seen_epoch_sec,
+                    },
+                };
+                if remove_i {
+                    self.devices.remove(i);
+                } else {
+                    self.devices.remove(j);
                 }
+                continue;
             }
             i += 1;
         }
@@ -829,16 +879,12 @@ fn poll_windows_bluetooth_batteries(claimed_names: &[String]) -> Vec<BatterySamp
             }
 
             let raw_name = name.unwrap_or_else(|| format!("Bluetooth Audio ({idx})"));
-            let clean_name = raw_name
-                .replace(" Hands-Free AG Audio", "")
-                .replace(" Hands-Free AG", "")
-                .replace(" Hands-Free", "")
-                .replace(" Stereo", "")
-                .replace(" Avrcp Transport", "")
-                .trim()
-                .to_string();
-            let low = clean_name.to_ascii_lowercase();
-            if claimed_names.iter().any(|c| c.contains(&low) || low.contains(c.as_str()))
+            let clean_name = clean_battery_display_name(&raw_name);
+            let low = canonical_battery_name(&clean_name);
+            if claimed_names
+                .iter()
+                .map(|c| canonical_battery_name(c))
+                .any(|c| !c.is_empty() && (c == low || c.contains(&low) || low.contains(c.as_str())))
                 || !seen_names.insert(low.clone())
             {
                 continue;
@@ -1355,5 +1401,78 @@ mod tests {
         assert_eq!(st.devices.len(), 1);
         assert_eq!(st.devices[0].id, "logitech-prox-wireless");
         assert_eq!(st.devices[0].percent, Some(62));
+    }
+
+    #[test]
+    fn deduplicates_thinkpad_bluetooth_and_short_ble_names() {
+        let mut st = BatteryPluginState::default();
+        st.apply_samples(
+            vec![
+                BatterySample {
+                    id: "bt-audio-earfun-air-pro-4-hands-free-ag".into(),
+                    name: "EarFun Air Pro 4+ Hands-Free AG".into(),
+                    brand: DeviceBrand::Bluetooth,
+                    kind: DeviceKind::Headset,
+                    connection: "Bluetooth".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(100),
+                        voltage_mv: None,
+                        charging: false,
+                        full: true,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+                BatterySample {
+                    id: "bt-audio-earfun-air-pro-4".into(),
+                    name: "EarFun Air Pro 4+".into(),
+                    brand: DeviceBrand::Bluetooth,
+                    kind: DeviceKind::Headset,
+                    connection: "Bluetooth".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(100),
+                        voltage_mv: None,
+                        charging: false,
+                        full: true,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+                BatterySample {
+                    id: "logitech-mx-mechanical".into(),
+                    name: "Logitech MX Mechanical".into(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Keyboard,
+                    connection: "Bolt Wireless".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(75),
+                        voltage_mv: None,
+                        charging: false,
+                        full: false,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+                BatterySample {
+                    id: "bt-audio-mx-mchncl".into(),
+                    name: "MX MCHNCL".into(),
+                    brand: DeviceBrand::Bluetooth,
+                    kind: DeviceKind::Keyboard,
+                    connection: "Bluetooth".into(),
+                    raw: RawBatteryInfo {
+                        percent: Some(75),
+                        voltage_mv: None,
+                        charging: false,
+                        full: false,
+                        wired: false,
+                        sleeping: false,
+                    },
+                },
+            ],
+            2_000,
+        );
+        assert_eq!(st.devices.len(), 2);
+        assert!(st.devices.iter().any(|d| d.name == "EarFun Air Pro 4+"));
+        assert!(st.devices.iter().any(|d| d.id == "logitech-mx-mechanical"));
     }
 }
