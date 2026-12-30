@@ -1,6 +1,38 @@
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use tauri::State;
+use tauri::{Manager, State};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct WindowBounds {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    maximized: bool,
+}
+
+fn window_bounds_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|base| std::path::PathBuf::from(base).join("rgb4all").join("window_bounds.json"))
+}
+
+fn load_window_bounds() -> Option<WindowBounds> {
+    let p = window_bounds_path()?;
+    let raw = std::fs::read_to_string(p).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn save_window_bounds(b: &WindowBounds) {
+    if let Some(p) = window_bounds_path() {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(raw) = serde_json::to_string_pretty(b) {
+            let _ = std::fs::write(p, raw);
+        }
+    }
+}
 
 pub type AutostartHook = Arc<dyn Fn(bool) -> Result<bool, String> + Send + Sync>;
 pub type UiModeHook = Arc<dyn Fn(&str) + Send + Sync>;
@@ -545,6 +577,52 @@ pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
 
     tauri::Builder::default()
         .manage(state)
+        .setup(|app| {
+            if let Some(win) = app.get_webview_window("main") {
+                if let Some(b) = load_window_bounds() {
+                    if b.width >= 640 && b.height >= 480 {
+                        let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize {
+                            width: b.width,
+                            height: b.height,
+                        }));
+                    }
+                    let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                        x: b.x,
+                        y: b.y,
+                    }));
+                    if b.maximized {
+                        let _ = win.maximize();
+                    }
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::Moved(_)
+                    | tauri::WindowEvent::Resized(_)
+                    | tauri::WindowEvent::CloseRequested { .. }
+            ) {
+                let maximized = window.is_maximized().unwrap_or(false);
+                if !maximized {
+                    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+                        if size.width >= 640 && size.height >= 480 && pos.x > -10000 && pos.y > -10000 {
+                            save_window_bounds(&WindowBounds {
+                                x: pos.x,
+                                y: pos.y,
+                                width: size.width,
+                                height: size.height,
+                                maximized: false,
+                            });
+                        }
+                    }
+                } else if let Some(mut prev) = load_window_bounds() {
+                    prev.maximized = true;
+                    save_window_bounds(&prev);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             daemon_request,
             get_ui_bootstrap,
