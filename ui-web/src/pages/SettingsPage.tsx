@@ -243,10 +243,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.3";
+  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.4";
 
   return (
-    <div className="max-w-5xl mx-auto p-5 space-y-5">
+    <div className="page-fluid space-y-5">
       {notice && (
         <div
           className="hero-card px-4 py-2.5 text-xs flex items-center justify-between"

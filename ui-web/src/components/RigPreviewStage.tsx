@@ -68,10 +68,10 @@ export const RigPreviewStage: React.FC<RigPreviewStageProps> = ({
 
   if (previewStyle === "minimal") {
     return (
-      <div className="w-full flex flex-col items-center justify-center gap-2">
+      <div className="w-full h-full flex flex-col items-center justify-center gap-2">
         <svg
           viewBox="0 0 340 460"
-          className="w-full max-w-[360px] mx-auto select-none"
+          className="w-full max-w-[380px] max-h-[460px] h-auto mx-auto select-none"
           role="img"
           aria-label="Live Hardware Preview"
         >
@@ -239,10 +239,10 @@ export const RigPreviewStage: React.FC<RigPreviewStageProps> = ({
 
   // Default: Enlarged Brandless Isometric Hardware Schematic with HeroUI Hover Glow
   return (
-    <div className="w-full flex flex-col items-center justify-center gap-2">
+    <div className="w-full h-full flex flex-col items-center justify-center gap-2">
       <svg
         viewBox="0 0 440 460"
-        className="w-full max-w-[440px] mx-auto select-none"
+        className="w-full max-w-[460px] max-h-[460px] h-auto mx-auto select-none"
         role="img"
         aria-label="Live Hardware Preview"
       >

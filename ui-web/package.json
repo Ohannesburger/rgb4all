@@ -1,7 +1,7 @@
 {
   "name": "rgb4all-ui",
   "private": true,
-  "version": "0.8.5-beta.3",
+  "version": "0.8.5-beta.4",
   "type": "module",
   "scripts": {
     "dev": "vite",

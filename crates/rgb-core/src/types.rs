@@ -365,6 +365,10 @@ pub struct EqualizerApoProfile {
     pub voice_mid_db: f32,
     #[serde(default)]
     pub voice_high_db: f32,
+    #[serde(default = "default_hpf_hz")]
+    pub voice_hpf_hz: f32,
+    #[serde(default)]
+    pub voice_lpf_hz: f32,
     #[serde(default)]
     pub voice_preset: String,
     #[serde(default)]
@@ -383,15 +387,21 @@ pub struct EqualizerApoProfile {
     pub super_stereo: String,
 }
 
+fn default_hpf_hz() -> f32 {
+    80.0
+}
+
 impl Default for EqualizerApoProfile {
     fn default() -> Self {
         Self {
             enabled: false,
             voice_eq_enabled: true,
-            voice_preamp_db: 0.0,
-            voice_low_db: 2.0,
+            voice_preamp_db: -3.0,
+            voice_low_db: 1.5,
             voice_mid_db: -2.0,
-            voice_high_db: 5.0,
+            voice_high_db: 4.0,
+            voice_hpf_hz: 90.0,
+            voice_lpf_hz: 0.0,
             voice_preset: "Low Voice - Loud".to_string(),
             headphone_eq_enabled: false,
             bass_db: 0.0,

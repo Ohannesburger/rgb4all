@@ -226,6 +226,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/devices/:id/button-actions", get(get_button_actions).post(post_button_action))
         .route("/api/audio/system", get(get_system_audio).post(post_system_audio))
         .route("/api/audio/eq-apo", get(get_eq_apo).post(post_eq_apo))
+        .route("/api/audio/eq-apo/configurator", post(post_eq_apo_configurator))
         .route("/api/automation", post(post_automation))
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles/export", get(get_export_profiles))
@@ -522,6 +523,14 @@ async fn post_eq_apo(
     .await
     .unwrap_or_default();
     Json(res)
+}
+
+async fn post_eq_apo_configurator() -> Result<Json<serde_json::Value>, StatusCode> {
+    tokio::task::spawn_blocking(rgb_core::win_os::launch_equalizer_apo_device_selector)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map(|p| Json(serde_json::json!({ "ok": true, "path": p })))
+        .map_err(|_| StatusCode::NOT_FOUND)
 }
 
 #[derive(Deserialize, Default)]

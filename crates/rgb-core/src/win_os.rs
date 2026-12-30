@@ -2365,6 +2365,18 @@ pub fn apply_equalizer_apo_profile(
         if profile.voice_eq_enabled {
             lines.push("Stage: capture".to_string());
             lines.push(format!("Preamp: {:.1} dB", profile.voice_preamp_db.clamp(-20.0, 20.0)));
+            if profile.voice_hpf_hz >= 20.0 {
+                lines.push(format!(
+                    "Filter: ON HP Fc {:.0} Hz Q 0.707",
+                    profile.voice_hpf_hz.clamp(20.0, 2000.0)
+                ));
+            }
+            if profile.voice_lpf_hz >= 500.0 {
+                lines.push(format!(
+                    "Filter: ON LP Fc {:.0} Hz Q 0.707",
+                    profile.voice_lpf_hz.clamp(500.0, 20000.0)
+                ));
+            }
             lines.push(format!(
                 "Filter: ON PK Fc 140 Hz Gain {:.1} dB Q 1.0",
                 profile.voice_low_db.clamp(-15.0, 15.0)
@@ -2445,6 +2457,31 @@ pub fn apply_equalizer_apo_profile(
         config_path: Some(eq_file.display().to_string()),
         profile: profile.clone(),
         last_error,
+    }
+}
+
+pub fn launch_equalizer_apo_device_selector() -> anyhow::Result<String> {
+    #[cfg(windows)]
+    {
+        let mut bases = Vec::new();
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            bases.push(std::path::PathBuf::from(pf).join("EqualizerAPO"));
+        }
+        bases.push(std::path::PathBuf::from(r"C:\Program Files\EqualizerAPO"));
+        for base in bases {
+            for exe in ["DeviceSelector.exe", "Configurator.exe"] {
+                let p = base.join(exe);
+                if p.is_file() {
+                    std::process::Command::new(&p).spawn()?;
+                    return Ok(p.display().to_string());
+                }
+            }
+        }
+        anyhow::bail!("Equalizer APO DeviceSelector.exe not found");
+    }
+    #[cfg(not(windows))]
+    {
+        anyhow::bail!("Windows only")
     }
 }
 

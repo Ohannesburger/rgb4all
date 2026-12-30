@@ -323,7 +323,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
   const recentHistory = history.slice(0, 5);
 
   return (
-    <div className="max-w-7xl mx-auto p-5 space-y-5">
+    <div className="page-fluid space-y-5">
       {notice && (
         <div
           className="hero-card px-4 py-2 text-xs flex items-center justify-between"
@@ -340,16 +340,16 @@ export const RgbPage: React.FC<RgbPageProps> = ({
         </div>
       )}
 
-      {/* Asymmetric 12-col HeroUI Bento: Live Hardware Preview (Left, full height) + Master & Profiles (Right) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <section className="hero-card lg:col-span-5 p-5 flex flex-col justify-between gap-3">
+      {/* Container-responsive Bento: Live Hardware Preview (Left) === Master + Quick Profiles (Right) */}
+      <div className="rgb-bento">
+        <section className="hero-card p-5 flex flex-col justify-between gap-3 h-full">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold tracking-tight">{t.livePreview}</h2>
             <span className="text-[11px] font-mono" style={{ color: "var(--text-muted)" }}>
               {rgbDevices.length} RGB
             </span>
           </div>
-          <div className="flex-1 flex items-center justify-center">
+          <div className="flex-1 flex items-center justify-center min-h-0">
             <RigPreviewStage
               devices={devices}
               masterPower={masterPower}
@@ -362,7 +362,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
           </p>
         </section>
 
-        <div className="lg:col-span-7 space-y-5">
+        <div className="flex flex-col gap-5 h-full">
           {/* Master Control (ONLY place with Power ON/OFF; NO Global Default Colors swatch row) */}
           <section className="hero-card p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -509,8 +509,8 @@ export const RgbPage: React.FC<RgbPageProps> = ({
             </div>
           </section>
 
-          {/* Consolidated Quick Profiles & Groups (replaces Profiles tab) */}
-          <section className="hero-card p-5 space-y-4">
+          {/* Consolidated Quick Profiles & Groups (flex-1 aligns bottom with Live Hardware Preview) */}
+          <section className="hero-card p-5 space-y-4 flex-1 flex flex-col justify-between">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold tracking-tight">{t.quickProfiles}</h2>
               <div className="flex flex-wrap gap-1.5">
@@ -767,7 +767,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
         <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
           {t.rgbDevices} ({rgbDevices.length})
         </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="fluid-card-grid-compact">
           {rgbDevices.map((dev) => (
             <button
               key={dev.info.id}

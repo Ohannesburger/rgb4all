@@ -27,6 +27,7 @@ import {
   getEqApoStatus,
   getSystemAudio,
   hexToRgb,
+  openEqApoDeviceSelector,
   openExternalUrl,
   patchSystemAudio,
   rgbToHex,
@@ -52,15 +53,24 @@ const HW_EQ_PRESETS: Record<string, number[]> = {
   MOBA: [2, 1, 2, 3, 2],
 };
 
-const VOICE_PRESETS: Record<string, [number, number, number]> = {
-  "Low Voice - Loud": [2, -2, 5],
-  "Low Voice - Soft": [1, -1, 4],
-  "High Voice - Loud": [4, 0, 2],
-  "High Voice - Soft": [3, -1, 1],
-  "Broadcaster 1": [4, 1, 5],
-  "Broadcaster 2": [6, 0, 4],
-  "FM Station": [3, 2, 4],
-  "AM Radio": [-6, 8, -4],
+interface VoicePresetSpec {
+  low: number;
+  mid: number;
+  high: number;
+  hpf: number;
+  lpf: number;
+  preamp: number;
+}
+
+const VOICE_PRESETS: Record<string, VoicePresetSpec> = {
+  "Broadcaster 1": { low: 2.5, mid: -2.0, high: 3.5, hpf: 80, lpf: 0, preamp: -3.0 },
+  "Broadcaster 2": { low: 4.0, mid: -2.5, high: 3.0, hpf: 80, lpf: 0, preamp: -3.5 },
+  "Low Voice - Loud": { low: 1.5, mid: -2.0, high: 4.0, hpf: 90, lpf: 0, preamp: -3.5 },
+  "Low Voice - Soft": { low: 2.0, mid: -1.5, high: 3.0, hpf: 80, lpf: 0, preamp: -2.5 },
+  "High Voice - Loud": { low: 3.5, mid: -1.0, high: 1.0, hpf: 75, lpf: 0, preamp: -3.0 },
+  "High Voice - Soft": { low: 3.0, mid: 0.0, high: 1.5, hpf: 75, lpf: 0, preamp: -2.5 },
+  "FM Station": { low: 3.0, mid: -1.5, high: 4.0, hpf: 80, lpf: 0, preamp: -3.5 },
+  "AM Radio": { low: -8.0, mid: 5.0, high: -6.0, hpf: 450, lpf: 2600, preamp: -3.0 },
 };
 
 export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
@@ -126,7 +136,13 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
       return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
       const rec = new MediaRecorder(stream);
       const chunks: Blob[] = [];
       rec.ondataavailable = (e) => {
@@ -813,7 +829,16 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      {!eqApo.installed && (
+                      {eqApo.installed ? (
+                        <button
+                          type="button"
+                          onClick={() => void openEqApoDeviceSelector().catch(() => {})}
+                          className="hero-ctrl px-2.5 text-[11px] font-semibold cursor-pointer"
+                          style={{ color: "var(--text-secondary)" }}
+                        >
+                          Device Selector
+                        </button>
+                      ) : (
                         <button
                           type="button"
                           onClick={() => void openExternalUrl("https://sourceforge.net/projects/equalizerapo/")}
@@ -833,6 +858,11 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       />
                     </div>
                   </div>
+                  {eqApo.last_error && (
+                    <div className="text-[11px]" style={{ color: "var(--danger)" }}>
+                      {eqApo.last_error}
+                    </div>
+                  )}
 
                   {/* Microphone Voice EQ (140Hz / 400Hz / 3550Hz) */}
                   <div className="space-y-3 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
@@ -851,7 +881,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       />
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      {Object.entries(VOICE_PRESETS).map(([pname, [low, mid, high]]) => (
+                      {Object.entries(VOICE_PRESETS).map(([pname, spec]) => (
                         <button
                           key={pname}
                           type="button"
@@ -861,9 +891,12 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                               enabled: true,
                               voice_eq_enabled: true,
                               voice_preset: pname,
-                              voice_low_db: low,
-                              voice_mid_db: mid,
-                              voice_high_db: high,
+                              voice_low_db: spec.low,
+                              voice_mid_db: spec.mid,
+                              voice_high_db: spec.high,
+                              voice_hpf_hz: spec.hpf,
+                              voice_lpf_hz: spec.lpf,
+                              voice_preamp_db: spec.preamp,
                             })
                           }
                           className="min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer"
@@ -878,6 +911,77 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                           {pname}
                         </button>
                       ))}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                      <div>
+                        <div className="flex justify-between text-[11px] mb-1">
+                          <span style={{ color: "var(--text-secondary)" }}>Preamp / Headroom</span>
+                          <span className="font-mono font-bold">
+                            {eqApo.profile.voice_preamp_db > 0
+                              ? `+${eqApo.profile.voice_preamp_db}`
+                              : eqApo.profile.voice_preamp_db}{" "}
+                            dB
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={-12}
+                          max={6}
+                          step={0.5}
+                          value={eqApo.profile.voice_preamp_db}
+                          onChange={(e) =>
+                            setEqApo({
+                              ...eqApo,
+                              profile: {
+                                ...eqApo.profile,
+                                voice_preamp_db: Number(e.target.value),
+                              },
+                            })
+                          }
+                          onMouseUp={() => void saveEqApo(eqApo.profile)}
+                          onTouchEnd={() => void saveEqApo(eqApo.profile)}
+                          className="w-full rgb-slider"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between text-[11px] mb-1">
+                          <span style={{ color: "var(--text-secondary)" }}>High-Pass Filter (Rumble Cut)</span>
+                          <span className="font-mono font-bold">
+                            {eqApo.profile.voice_hpf_hz > 0
+                              ? `${Math.round(eqApo.profile.voice_hpf_hz)} Hz`
+                              : "Off"}
+                          </span>
+                        </div>
+                        <div className="flex gap-1">
+                          {[0, 75, 80, 90, 100].map((hz) => (
+                            <button
+                              key={hz}
+                              type="button"
+                              onClick={() =>
+                                void saveEqApo({
+                                  ...eqApo.profile,
+                                  voice_hpf_hz: hz,
+                                  voice_lpf_hz: 0,
+                                })
+                              }
+                              className="flex-1 min-h-[32px] rounded-lg text-[11px] font-mono border cursor-pointer"
+                              style={{
+                                backgroundColor:
+                                  Math.round(eqApo.profile.voice_hpf_hz) === hz
+                                    ? "var(--accent)"
+                                    : "var(--bg-elevated)",
+                                color:
+                                  Math.round(eqApo.profile.voice_hpf_hz) === hz
+                                    ? "var(--accent-fg)"
+                                    : "var(--text-primary)",
+                                borderColor: "var(--border-hairline)",
+                              }}
+                            >
+                              {hz === 0 ? "Off" : hz}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                     <div className="grid grid-cols-3 gap-2">
                       {(

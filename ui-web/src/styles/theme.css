@@ -268,6 +268,34 @@ button:not(:disabled):active {
   animation: navStripIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Container-responsive fluid layout for window resizing & sidebar toggling */
+.page-fluid {
+  container-type: inline-size;
+  width: 100%;
+  padding: clamp(14px, 1.8vw, 24px);
+}
+.rgb-bento {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 1.25rem;
+  align-items: stretch;
+}
+@container (min-width: 820px) {
+  .rgb-bento {
+    grid-template-columns: minmax(320px, 5fr) minmax(420px, 7fr);
+  }
+}
+.fluid-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1rem;
+}
+.fluid-card-grid-compact {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

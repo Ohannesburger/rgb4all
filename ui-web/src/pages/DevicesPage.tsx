@@ -135,7 +135,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
           {title} ({items.length})
         </h2>
         {viewMode === "grid" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="fluid-card-grid">
             {items.map((dev) => {
               const hasRgb = dev.info.zones.length > 0;
               return (
@@ -143,7 +143,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   key={dev.info.id}
                   type="button"
                   onClick={() => onSelectDevice(dev.info.id)}
-                  className="hero-card group p-4 text-left flex flex-col justify-between h-60 cursor-pointer transition-colors hover:border-[var(--accent)]"
+                  className="hero-card group p-4 text-left flex flex-col justify-between min-h-[220px] cursor-pointer transition-colors hover:border-[var(--accent)]"
                 >
                   <div className="flex items-center justify-between text-xs" style={{ color: "var(--text-secondary)" }}>
                     <span className="inline-flex items-center gap-1.5">
@@ -235,7 +235,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   }
 
   return (
-    <div className="max-w-7xl mx-auto p-5 space-y-5">
+    <div className="page-fluid space-y-5">
       {/* 5-second System Telemetry Bar (CPU / GPU / RAM / DISK + PawnIO / LHM alerts) */}
       <div className="hero-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-5 font-mono text-xs sm:text-sm">

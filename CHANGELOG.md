@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.8.5-beta.4] - 2026-12-30
+
+### Container-Responsive Fluid Layout, Equal-Height Live Preview & Pro Equalizer APO Voice Chain
+- **Equal-Height Live Hardware Preview & Container-Responsive Fluid Layout (`theme.css`, `RgbPage.tsx`, `RigPreviewStage.tsx`, all 6 pages):** Replaced fixed `max-w-7xl` / `lg:` viewport-only grids with CSS Container Queries (`.page-fluid`, `.rgb-bento`, `.fluid-card-grid`) so every page and card grid dynamically adapts to window resizing and sidebar expand/collapse; locked **Live Hardware Preview** and **Master Control + Quick Profiles** to matching top/bottom edges (`flex-1`).
+- **Pro Equalizer APO Microphone Voice Chain & APO-Compatible Mic Test (`types.rs`, `win_os.rs`, `server.rs`, `DeviceDetailPage.tsx`):** Added community-verified 8 broadcast/voice EQ presets with **High-Pass Filter (`75–100 Hz` rumble cut)**, **Preamp / Headroom (`-12..+6 dB`)** to prevent clipping, **AM Radio (`HP 450 Hz + LP 2600 Hz`)** bandpass filtering, one-click **Device Selector** launcher (`/api/audio/eq-apo/configurator`), error surfacing (`last_error`), and `echoCancellation/noiseSuppression/autoGainControl: false` in `Mic Test` so WebView2 routes audio through Windows Capture APOs.
+
 ## [v0.8.5-beta.3] - 2026-12-30
 
 ### WebView2 Hardening, Equalizer APO Real-Time DSP, G915 Multi-Device Color Sync & Full-Height Preview

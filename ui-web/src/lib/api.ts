@@ -324,6 +324,8 @@ export interface EqualizerApoProfile {
   voice_low_db: number;
   voice_mid_db: number;
   voice_high_db: number;
+  voice_hpf_hz: number;
+  voice_lpf_hz: number;
   voice_preset: string;
   headphone_eq_enabled: boolean;
   bass_db: number;
@@ -656,7 +658,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5-beta.3",
+    version: "0.8.5-beta.4",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -869,6 +871,9 @@ export const getEqApoStatus = () =>
 
 export const applyEqApoProfile = (profile: EqualizerApoProfile) =>
   daemonRequest<EqualizerApoStatus>("POST", "/api/audio/eq-apo", profile);
+
+export const openEqApoDeviceSelector = () =>
+  daemonRequest<{ ok: boolean; path?: string }>("POST", "/api/audio/eq-apo/configurator");
 
 export const runFanTest = (controlId: string, pct = 70, durationSec = 20) =>
   daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {
