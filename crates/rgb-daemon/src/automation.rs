@@ -586,4 +586,6 @@ impl AutomationManager {
     }
 
     pub fn sync(&self, _engine: &Arc<RgbEngine>) {}
+
+    pub fn reload_hotkeys(&self, _engine: &Arc<RgbEngine>) {}
 }

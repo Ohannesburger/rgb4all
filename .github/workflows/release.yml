@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+    tags-ignore:
+      - "*-macos*"
   workflow_dispatch:
 
 concurrency:
