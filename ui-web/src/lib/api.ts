@@ -669,7 +669,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5-beta.6",
+    version: "0.8.5-beta.7",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -838,14 +838,20 @@ export async function saveDownloadFile(filename: string, content: string): Promi
   if (t) {
     return t.invoke<string>("save_download_file", { filename, content });
   }
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+  const dot = filename.lastIndexOf(".");
+  const stamped =
+    dot > 0 ? `${filename.slice(0, dot)}_${stamp}${filename.slice(dot)}` : `${filename}_${stamp}`;
   const blob = new Blob([content], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = filename;
+  a.download = stamped;
   a.click();
   URL.revokeObjectURL(url);
-  return filename;
+  return stamped;
 }
 
 export async function openExternalUrl(url: string): Promise<void> {

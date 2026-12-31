@@ -169,6 +169,12 @@ async fn daemon_request(
     };
 
     let mut req = state.client.request(req_method, &url);
+    if path.starts_with("/api/hardware/report")
+        || path.starts_with("/api/update/apply")
+        || path.starts_with("/api/plugins/fan/test")
+    {
+        req = req.timeout(std::time::Duration::from_secs(90));
+    }
     if let Some(ref tok) = api_token {
         if !tok.is_empty() {
             req = req.bearer_auth(tok);
@@ -413,11 +419,7 @@ async fn set_ui_mode(state: State<'_, TauriState>, mode: String) -> Result<Strin
 
 #[tauri::command]
 fn save_download_file(filename: String, content: String) -> Result<String, String> {
-    let safe_name = std::path::Path::new(&filename)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| !n.is_empty())
-        .unwrap_or("rgb4all-export.json");
+    let stamped_name = rgb_core::win_os::stamp_export_filename(&filename);
     let base_dir = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(std::path::PathBuf::from)
@@ -431,7 +433,7 @@ fn save_download_file(filename: String, content: String) -> Result<String, Strin
             }
         })
         .unwrap_or_else(std::env::temp_dir);
-    let out = base_dir.join(safe_name);
+    let out = base_dir.join(&stamped_name);
     std::fs::write(&out, content).map_err(|e| format!("Write failed ({}): {e}", out.display()))?;
     Ok(out.display().to_string())
 }
@@ -548,7 +550,7 @@ pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
 
     let state = TauriState {
         client: reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|e| e.to_string())?,
         daemon_url: Mutex::new(cfg.daemon_url.clone()),

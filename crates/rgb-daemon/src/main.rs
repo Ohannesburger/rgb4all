@@ -349,7 +349,8 @@ pub(crate) fn write_user_hardware_report(cfg: &AppConfig) -> Result<PathBuf> {
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
-    let primary = exe_dir.join("User Hardware Report.json");
+    let report_name = rgb_core::win_os::stamp_export_filename("User Hardware Report.json");
+    let primary = exe_dir.join(&report_name);
     if std::fs::write(&primary, &pretty).is_ok() {
         return Ok(primary);
     }
@@ -358,7 +359,7 @@ pub(crate) fn write_user_hardware_report(cfg: &AppConfig) -> Result<PathBuf> {
         .unwrap_or_else(|| PathBuf::from("."))
         .join("rgb4all");
     let _ = std::fs::create_dir_all(&fallback_dir);
-    let fallback = fallback_dir.join("User Hardware Report.json");
+    let fallback = fallback_dir.join(&report_name);
     std::fs::write(&fallback, &pretty)?;
     Ok(fallback)
 }

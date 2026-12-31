@@ -281,10 +281,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.6";
+  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.7";
 
   return (
-    <div className="page-fluid space-y-5">
+    <div className="page-fluid space-y-3.5">
       {notice && (
         <div
           className="fixed top-16 right-5 z-50 max-w-md hero-card px-4 py-2.5 text-xs flex items-center justify-between gap-3 shadow-xl"
@@ -298,7 +298,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       )}
 
       {/* 1. Appearance & Porsche Iconic Accent Palettes (ONLY here) */}
-      <section className="hero-card p-5 space-y-4">
+      <section className="hero-card p-4 space-y-3">
         <h2 className="text-sm font-bold">{t.appearanceTitle}</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -503,7 +503,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </section>
 
       {/* 5. Service, Startup & Interface */}
-      <section className="hero-card p-5 space-y-4">
+      <section className="hero-card p-4 space-y-3">
         <h2 className="text-sm font-bold">{t.serviceTitle}</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div className="flex items-center justify-between min-h-[44px]">
@@ -607,106 +607,76 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       </section>
 
       {/* 6. Setup, Updates & Diagnostics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <section className="hero-card p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold">{t.updatesTitle}</h2>
-            <div className="flex items-center gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
-              <span>{t.includeBeta}</span>
-              <button
-                type="button"
-                className="pill-toggle"
-                data-on={includeBeta ? "true" : "false"}
-                onClick={() => setIncludeBeta((v) => !v)}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void checkUpdates()}
-              className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw size={14} strokeWidth={1.75} />
-              <span>{t.checkUpdates}</span>
-            </button>
-            {updateInfo?.update_available && (
-              <button
-                type="button"
-                onClick={() => void applyUpdate(false)}
-                className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
-                style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
-              >
-                {t.applyUpdate}
-              </button>
-            )}
-            {updateInfo?.is_beta_ahead_of_stable && (
-              <button
-                type="button"
-                onClick={() => void applyUpdate(true)}
-                className="hero-ctrl px-3.5 text-xs font-semibold cursor-pointer"
-              >
-                {t.rollbackStable}
-              </button>
-            )}
-          </div>
-          {updateInfo && (
-            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              {updateInfo.update_available
-                ? `${updateInfo.latest_version} available`
-                : `${t.upToDate} (${updateInfo.current_version})`}
-            </p>
-          )}
-          {updating && (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
-                <span className="truncate">{updateStepText || (lang === "tr" ? "Güncelleniyor..." : "Updating...")}</span>
-                <span className="font-bold shrink-0">{updateProgress}%</span>
-              </div>
-              <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: "var(--bg-elevated)" }}>
-                <div
-                  className="h-full transition-all"
-                  style={{ width: `${updateProgress}%`, backgroundColor: "var(--accent)" }}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
+        <section className="hero-card p-4 h-full flex flex-col justify-between gap-3">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">{t.updatesTitle}</h2>
+              <div className="flex items-center gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+                <span>{t.includeBeta}</span>
+                <button
+                  type="button"
+                  className="pill-toggle"
+                  data-on={includeBeta ? "true" : "false"}
+                  onClick={() => setIncludeBeta((v) => !v)}
                 />
               </div>
             </div>
-          )}
-        </section>
 
-        <section className="hero-card p-5 space-y-3">
-          <h2 className="text-sm font-bold">{t.diagnosticsTitle}</h2>
-          <button
-            type="button"
-            disabled={generatingReport}
-            onClick={() => void generateReport()}
-            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-          >
-            <FileDown size={14} strokeWidth={1.75} />
-            <span>{generatingReport ? (lang === "tr" ? "Rapor hazırlanıyor..." : "Generating report...") : t.exportReport}</span>
-          </button>
-          {reportSavedPath && (
-            <div
-              className="p-2.5 rounded-lg text-[11px] font-mono break-all border"
-              style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--text-primary)" }}
-            >
-              {reportSavedPath}
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void checkUpdates()}
+                className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw size={14} strokeWidth={1.75} />
+                <span>{t.checkUpdates}</span>
+              </button>
+              {updateInfo?.update_available && (
+                <button
+                  type="button"
+                  onClick={() => void applyUpdate(false)}
+                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
+                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                >
+                  {t.applyUpdate}
+                </button>
+              )}
+              {updateInfo?.is_beta_ahead_of_stable && (
+                <button
+                  type="button"
+                  onClick={() => void applyUpdate(true)}
+                  className="hero-ctrl px-3.5 text-xs font-semibold cursor-pointer"
+                >
+                  {t.rollbackStable}
+                </button>
+              )}
             </div>
-          )}
+            {updateInfo && (
+              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                {updateInfo.update_available
+                  ? `${updateInfo.latest_version} available`
+                  : `${t.upToDate} (${updateInfo.current_version})`}
+              </p>
+            )}
+            {updating && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
+                  <span className="truncate">{updateStepText || (lang === "tr" ? "Güncelleniyor..." : "Updating...")}</span>
+                  <span className="font-bold shrink-0">{updateProgress}%</span>
+                </div>
+                <div className="h-2 rounded-full overflow-hidden" style={{ backgroundColor: "var(--bg-elevated)" }}>
+                  <div
+                    className="h-full transition-all"
+                    style={{ width: `${updateProgress}%`, backgroundColor: "var(--accent)" }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
 
           {setupStatus && (
             <div className="pt-3 border-t space-y-2.5 text-xs" style={{ borderColor: "var(--border-hairline)" }}>
-              <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
-                <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
-                  {setupStatus.installed ? "Installed" : "Portable"}
-                </span>
-                <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
-                  PawnIO: {setupStatus.pawnio_found ? "OK" : "No"}
-                </span>
-                <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
-                  LHM: {setupStatus.lhm_found ? "OK" : "No"}
-                </span>
-              </div>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
@@ -737,10 +707,47 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
           )}
         </section>
+
+        <section className="hero-card p-4 h-full flex flex-col justify-between gap-3">
+          <div className="space-y-3">
+            <h2 className="text-sm font-bold">{t.diagnosticsTitle}</h2>
+            <button
+              type="button"
+              disabled={generatingReport}
+              onClick={() => void generateReport()}
+              className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <FileDown size={14} strokeWidth={1.75} />
+              <span>{generatingReport ? (lang === "tr" ? "Rapor hazırlanıyor..." : "Generating report...") : t.exportReport}</span>
+            </button>
+            {reportSavedPath && (
+              <div
+                className="p-2.5 rounded-lg text-[11px] font-mono break-all border"
+                style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--text-primary)" }}
+              >
+                {reportSavedPath}
+              </div>
+            )}
+          </div>
+
+          {setupStatus && (
+            <div className="pt-3 border-t flex flex-wrap gap-1.5 font-mono text-[11px]" style={{ borderColor: "var(--border-hairline)" }}>
+              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
+                {setupStatus.installed ? "Installed" : "Portable"}
+              </span>
+              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
+                PawnIO: {setupStatus.pawnio_found ? "OK" : "No"}
+              </span>
+              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
+                LHM: {setupStatus.lhm_found ? "OK" : "No"}
+              </span>
+            </div>
+          )}
+        </section>
       </div>
 
       {/* 2. Consolidated Automation (replaces Automation tab) */}
-      <section className="hero-card p-5 space-y-4">
+      <section className="hero-card p-4 space-y-3">
         <h2 className="text-sm font-bold">{t.automationTitle}</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">

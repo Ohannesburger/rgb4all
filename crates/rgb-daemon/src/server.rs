@@ -770,13 +770,14 @@ async fn get_profiles(State(st): State<AppState>) -> Json<Vec<Profile>> {
 
 async fn get_export_profiles(State(st): State<AppState>) -> impl IntoResponse {
     let payload = serde_json::to_string_pretty(&st.engine.profiles()).unwrap_or_else(|_| "[]".into());
+    let disp = format!(
+        "attachment; filename=\"{}\"",
+        rgb_core::win_os::stamp_export_filename("rgb4all-profiles.json")
+    );
     (
         [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"rgb4all-profiles.json\"",
-            ),
+            (header::CONTENT_TYPE, "application/json; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, disp),
         ],
         payload,
     )
@@ -1036,13 +1037,14 @@ async fn post_fan_import(
 async fn get_fan_export(State(st): State<AppState>) -> impl IntoResponse {
     let snap = st.plugins.fan_snapshot();
     let payload = serde_json::to_string_pretty(&snap.config).unwrap_or_else(|_| "{}".into());
+    let disp = format!(
+        "attachment; filename=\"{}\"",
+        rgb_core::win_os::stamp_export_filename("rgb4all-fan-config.json")
+    );
     (
         [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"rgb4all-fan-config.json\"",
-            ),
+            (header::CONTENT_TYPE, "application/json; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, disp),
         ],
         payload,
     )
@@ -1236,9 +1238,9 @@ async fn post_mic_test_download(
         .filter(|n| !n.is_empty())
         .unwrap_or("rgb4all-mic-sample.wav");
     let final_name = if safe_name.to_ascii_lowercase().ends_with(".wav") {
-        safe_name.to_string()
+        rgb_core::win_os::stamp_export_filename(safe_name)
     } else {
-        format!("{safe_name}.wav")
+        rgb_core::win_os::stamp_export_filename(&format!("{safe_name}.wav"))
     };
     let base_dir = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
@@ -1318,7 +1320,7 @@ async fn post_settings_export_file(
         .ok()
         .and_then(|p| p.parent().map(std::path::PathBuf::from))
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    let out_path = base_dir.join("rgb4all-settings-backup.json");
+    let out_path = base_dir.join(rgb_core::win_os::stamp_export_filename("rgb4all-settings-backup.json"));
     let raw = serde_json::to_string_pretty(&bundle)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     std::fs::write(&out_path, raw)

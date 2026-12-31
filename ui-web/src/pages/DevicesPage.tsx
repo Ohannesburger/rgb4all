@@ -143,7 +143,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   key={dev.info.id}
                   type="button"
                   onClick={() => onSelectDevice(dev.info.id)}
-                  className="hero-card group p-4 text-left flex flex-col justify-between min-h-[220px] cursor-pointer transition-colors hover:border-[var(--accent)]"
+                  className="hero-card group p-4 text-left flex flex-col justify-between min-h-[172px] cursor-pointer transition-colors hover:border-[var(--accent)]"
                 >
                   <div className="flex items-center justify-between text-xs" style={{ color: "var(--text-secondary)" }}>
                     <span className="inline-flex items-center gap-1.5">
@@ -453,7 +453,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
           {t.noDevices}
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {renderSection(t.rgbDevices, rgbList)}
           {renderSection(t.nonRgbDevices, nonRgbList)}
         </div>

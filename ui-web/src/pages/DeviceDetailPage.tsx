@@ -73,14 +73,14 @@ interface VoicePresetSpec {
 }
 
 const VOICE_PRESETS: Record<string, VoicePresetSpec> = {
-  "Broadcaster 1": { low: 2.5, mid: -2.0, high: 3.5, hpf: 80, lpf: 0, preamp: -3.0 },
-  "Broadcaster 2": { low: 4.0, mid: -2.5, high: 3.0, hpf: 80, lpf: 0, preamp: -3.5 },
-  "Low Voice - Loud": { low: 1.5, mid: -2.0, high: 4.0, hpf: 90, lpf: 0, preamp: -3.5 },
-  "Low Voice - Soft": { low: 2.0, mid: -1.5, high: 3.0, hpf: 80, lpf: 0, preamp: -2.5 },
-  "High Voice - Loud": { low: 3.5, mid: -1.0, high: 1.0, hpf: 75, lpf: 0, preamp: -3.0 },
-  "High Voice - Soft": { low: 3.0, mid: 0.0, high: 1.5, hpf: 75, lpf: 0, preamp: -2.5 },
-  "FM Station": { low: 3.0, mid: -1.5, high: 4.0, hpf: 80, lpf: 0, preamp: -3.5 },
-  "AM Radio": { low: -8.0, mid: 5.0, high: -6.0, hpf: 450, lpf: 2600, preamp: -3.0 },
+  "Broadcaster 1": { low: 6.5, mid: -3.5, high: 5.5, hpf: 80, lpf: 0, preamp: 0.0 },
+  "Broadcaster 2": { low: 8.5, mid: -4.5, high: 4.5, hpf: 75, lpf: 0, preamp: 0.0 },
+  "Low Voice - Loud": { low: 9.0, mid: -4.0, high: 2.0, hpf: 60, lpf: 12000, preamp: 1.0 },
+  "Low Voice - Soft": { low: 7.0, mid: -2.5, high: 1.5, hpf: 65, lpf: 11000, preamp: 0.5 },
+  "High Voice - Loud": { low: -5.5, mid: 3.0, high: 8.5, hpf: 130, lpf: 0, preamp: 0.5 },
+  "High Voice - Soft": { low: -3.5, mid: 2.0, high: 6.5, hpf: 115, lpf: 0, preamp: 0.0 },
+  "FM Station": { low: 7.5, mid: -3.5, high: 7.0, hpf: 70, lpf: 14500, preamp: 1.5 },
+  "AM Radio": { low: -10.0, mid: 7.5, high: -9.0, hpf: 480, lpf: 2400, preamp: 0.0 },
 };
 
 export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
