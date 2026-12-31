@@ -8,8 +8,23 @@
 </p>
 
 <p align="center"><b>Control multi-vendor PC RGB hardware from one ~5 MB native Rust daemon.</b><br>
-Direct USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C and signed PawnIO SMBus.<br>
-Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebView2 runtime.</p>
+Direct USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C, signed PawnIO SMBus &amp; native macOS IOKit HID.<br>
+Windows 10 &amp; 11 · macOS Beta (Universal) · Zero bloatware · Zero telemetry · No Electron.</p>
+
+<p align="center">
+  <a href="https://github.com/Ohannesburger/rgb4all/releases/latest"><b>Download Latest Main</b></a> ·
+  <a href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8"><b>Latest Beta (Windows)</b></a> ·
+  <a href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-macos-beta.1"><b>Beta for macOS (New!)</b></a>
+</p>
+
+| Channel | Platform | Version | Download | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Latest Stable (Main)** | Windows 10/11 (x64) | `v0.8.4` | [**Download Installer / Portable**](https://github.com/Ohannesburger/rgb4all/releases/latest) | Production-ready stable release |
+| **Latest Beta (Windows)** | Windows 10/11 (x64) | `v0.8.5-beta.8` | [**Download Windows Beta**](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8) | Logitech `0x8300` EQ fix, Blue VO!CE `LSC/HSC` & Headphone EQ, 24-command Button Tray |
+| **Beta for macOS** | macOS (Apple Silicon & Intel) | `v0.8.5-macos-beta.1` | [**Download Universal `.dmg`**](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-macos-beta.1) | **Beta Testing Open!** Native zero-crate `IOKit` HID backend (unsigned ad-hoc build) |
+
+> **First-Launch Notes:** On **Windows**, unsigned releases may trigger SmartScreen — click *More info → Run anyway*. On **macOS**, right-click the app → *Open* (or run `xattr -cr /Applications/rgb4all.app`) to bypass Gatekeeper, then enable **System Settings → Privacy & Security → Input Monitoring** for HID device access.  
+> See [PRIVACY.md](PRIVACY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
 
 <p align="center">
   <a href="#quick-start"><b>Quick start</b></a> ·
@@ -20,10 +35,10 @@ Windows 10 &amp; 11 · Zero bloatware · Zero telemetry · No Electron or WebVie
 
 <p align="center">
   <img src="https://img.shields.io/badge/release-v0.8.4-00b4ff" alt="Release v0.8.4">
-  <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
+  <img src="https://img.shields.io/badge/Windows%20beta-v0.8.5--beta.8-f59e0b" alt="Windows Beta v0.8.5-beta.8">
+  <img src="https://img.shields.io/badge/macOS%20beta-v0.8.5--macos--beta.1-a855f7" alt="macOS Beta v0.8.5-macos-beta.1">
   <img src="https://img.shields.io/badge/Idle%20RAM-~6%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="~6 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
-  <img src="https://img.shields.io/badge/crafted%20by-Berkan%20%C3%96zkan-8b5cf6" alt="Crafted by Berkan Özkan">
 </p>
 
 <p align="center"><img src="docs/hero-v0.8.4-en.png" width="880" alt="rgb4all v0.8.4 Modern UI showcase"><br>

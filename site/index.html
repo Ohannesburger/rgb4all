@@ -3,13 +3,30 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>rgb4all v0.8.4 — Unified RGB, Battery, Fan, Telemetry &amp; Home Assistant Controller</title>
-  <meta name="description" content="Control multi-vendor PC RGB hardware, wireless batteries, fan curves, PC telemetry, and Home Assistant lights from one ~6 MB native Rust daemon plus frameless Windows UI. Zero bloatware, zero telemetry." />
+  <title>rgb4all — Unified RGB, Battery, Fan, Audio &amp; Home Assistant Controller (Windows &amp; macOS)</title>
+  <meta name="description" content="Control multi-vendor PC RGB hardware, wireless batteries, fan curves, Blue VO!CE audio, and Home Assistant lights from one ~6 MB native Rust app for Windows & macOS Beta. Zero bloatware, zero telemetry." />
+  <meta name="keywords" content="rgb4all, rgb controller, openrgb alternative, g hub alternative, icue alternative, synapse alternative, rust, windows, macos, fan control, battery monitor, home assistant, mqtt, logitech, razer, corsair, tauri" />
+  <link rel="canonical" href="https://rgb4all.com/" />
   <meta property="og:title" content="rgb4all — Unified PC RGB, Fan, Battery &amp; Smart Home Controller" />
-  <meta property="og:description" content="Replace gigabytes of vendor bloatware with a single ~6 MB native Rust daemon." />
+  <meta property="og:description" content="Replace gigabytes of vendor bloatware with a single ~6 MB native Rust app. Windows & macOS Beta testing is now open!" />
+  <meta property="og:url" content="https://rgb4all.com/" />
   <meta property="og:image" content="assets/og-social-card-1200x630.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:image" content="assets/og-social-card-1200x630.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "rgb4all",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 10, Windows 11, macOS (Beta)",
+    "softwareVersion": "0.8.4",
+    "license": "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html",
+    "url": "https://rgb4all.com/",
+    "downloadUrl": "https://github.com/Ohannesburger/rgb4all/releases/latest",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  }
+  </script>
   <link rel="icon" type="image/png" href="assets/logo-icon.png" />
   <link rel="stylesheet" href="style.css?v=0.8.5" />
 </head>
@@ -46,15 +63,17 @@
       <div class="hero-logo-wrap">
         <img class="hero-logo" src="assets/big-logo-animated.gif" alt="rgb4all animated logo" />
       </div>
-      <div class="hero-badge" data-i18n="heroBadge">Açık Kaynak · GPL-2.0-or-later · Windows 10 &amp; 11</div>
+      <div class="hero-badge" data-i18n="heroBadge">Açık Kaynak · GPL-2.0-or-later · Windows 10/11 &amp; macOS Beta</div>
       <h1 data-i18n="heroTitle">Tüm RGB donanımlar, fanlar ve eviniz için<br><span class="gradient-text">tek, ~6 MB saf Rust servisi.</span></h1>
       <p class="hero-sub" data-i18n="heroSub">
         Farklı markaların GB'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt, DPI &amp; pil), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, fan eğrileri ve Home Assistant REST + MQTT köprüsü — sıfır Electron, sıfır WebView2, sıfır telemetri.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Installer İndir (v0.8.4)</a>
-        <a class="btn btn-ghost" href="https://github.com/Ohannesburger/rgb4all" target="_blank" rel="noopener noreferrer" data-i18n="ctaGithub">GitHub'da İncele</a>
+        <a class="btn btn-primary" href="https://github.com/Ohannesburger/rgb4all/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="ctaDownload">Güncel Main İndir (v0.8.4)</a>
+        <a class="btn btn-ghost" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8" target="_blank" rel="noopener noreferrer" data-i18n="ctaBetaWin">Windows Beta (v0.8.5-beta.8)</a>
+        <a class="btn btn-ghost" href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-macos-beta.1" target="_blank" rel="noopener noreferrer" data-i18n="ctaBetaMac">macOS Beta (Universal .dmg)</a>
       </div>
+      <p class="caption" style="margin-top:10px;opacity:0.9;" data-i18n="macBetaNote">🍎 <strong>macOS Beta Testi Başladı!</strong> Apple Silicon &amp; Intel Universal <code>.dmg</code> hazır — yerel IOKit HID desteğiyle topluluk geri bildirimi bekliyoruz.</p>
       <div class="hero-stats">
         <div class="stat glass"><strong>~6 MB</strong><span data-i18n="statRam">Boşta RAM</span></div>
         <div class="stat glass"><strong>0.0%</strong><span data-i18n="statCpu">Boşta CPU</span></div>
@@ -362,7 +381,7 @@
   <script src="vendor/ola.min.js"></script>
   <script src="vendor/motion.min.js"></script>
   <script src="vendor/two.min.js"></script>
-  <script src="app.js?v=0.8.4"></script>
+  <script src="app.js?v=0.8.5"></script>
   <!-- Cloudflare Web Analytics (cookie-less) -->
   <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "df1a2367a5fa40fd958e9d75713c9c6b"}'></script>
 </body>

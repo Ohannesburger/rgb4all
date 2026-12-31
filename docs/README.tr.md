@@ -8,8 +8,23 @@
 </p>
 
 <p align="center"><b>Farklı markalara ait tüm PC RGB donanımlarını ~5 MB'lık tek bir saf Rust servisiyle yönetin.</b><br>
-Doğrudan USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C ve imzalı PawnIO SMBus sürücüleri.<br>
-Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · Electron veya WebView2 yok.</p>
+Doğrudan USB HID, Logitech HID++ 2.0, NVIDIA NVAPI I2C, imzalı PawnIO SMBus ve yerel macOS IOKit HID.<br>
+Windows 10 &amp; 11 · macOS Beta (Universal) · Sıfır şişkinlik · Sıfır telemetri · Electron yok.</p>
+
+<p align="center">
+  <a href="https://github.com/Ohannesburger/rgb4all/releases/latest"><b>En Güncel Main (Windows)</b></a> ·
+  <a href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8"><b>En Güncel Beta (Windows)</b></a> ·
+  <a href="https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-macos-beta.1"><b>macOS için Beta (Yeni!)</b></a>
+</p>
+
+| Kanal | Platform | Sürüm | İndir | Notlar |
+| :--- | :--- | :--- | :--- | :--- |
+| **Güncel Kararlı (Main)** | Windows 10/11 (x64) | `v0.8.4` | [**Installer / Portable İndir**](https://github.com/Ohannesburger/rgb4all/releases/latest) | Önerilen kararlı sürüm |
+| **Güncel Beta (Windows)** | Windows 10/11 (x64) | `v0.8.5-beta.8` | [**Windows Beta İndir**](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8) | Logitech `0x8300` EQ düzeltmesi, özelleştirilebilir Blue VO!CE & Kulaklık EQ, 24 komutluk Tuş Tepsisi |
+| **macOS için Beta** | macOS (Apple Silicon & Intel) | `v0.8.5-macos-beta.1` | [**Universal `.dmg` İndir**](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-macos-beta.1) | **Beta Testi Başladı!** Yerel `IOKit` HID backend (imzasız ad-hoc derleme) |
+
+> **İlk Açılış Notları:** **Windows'ta** imzasız sürümlerde SmartScreen çıkabilir (*Ek bilgi → Yine de çalıştır*). **macOS'ta** uygulamaya sağ tıklayıp *Aç* deyin (veya `xattr -cr /Applications/rgb4all.app` çalıştırın) ve HID erişimi için **Sistem Ayarları → Gizlilik ve Güvenlik → Giriş İzleme (Input Monitoring)** iznini açın.  
+> [Gizlilik Politikası](../PRIVACY.md) · [Katkı Rehberi](../CONTRIBUTING.md) · [Güvenlik](../SECURITY.md)
 
 <p align="center">
   <a href="#hızlı-başlangıç"><b>Hızlı başlangıç</b></a> ·
@@ -20,10 +35,10 @@ Windows 10 &amp; 11 · Sıfır şişkinlik (bloatware) · Sıfır telemetri · E
 
 <p align="center">
   <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.8.4-00b4ff" alt="Sürüm v0.8.4">
-  <img src="https://img.shields.io/badge/Windows%2010%20%C2%B7%2011-Native%20Rust-dea584" alt="Windows 10/11 Native Rust">
+  <img src="https://img.shields.io/badge/Windows%20beta-v0.8.5--beta.8-f59e0b" alt="Windows Beta v0.8.5-beta.8">
+  <img src="https://img.shields.io/badge/macOS%20beta-v0.8.5--macos--beta.1-a855f7" alt="macOS Beta v0.8.5-macos-beta.1">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-~6%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="~6 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
-  <img src="https://img.shields.io/badge/geli%C5%9Ftirici-Berkan%20%C3%96zkan-8b5cf6" alt="Berkan Özkan">
 </p>
 
 <p align="center"><img src="hero-v0.8.4-tr.png" width="880" alt="rgb4all v0.8.4 Modern UI kontrol paneli"><br>
