@@ -826,7 +826,8 @@ impl RgbDevice for LogitechDevice {
                     .hidpp_tx_timeout(eq_idx, 0x00, &[], 260)
                     .map(|r| (r[4] as usize).clamp(3, 10))
                     .unwrap_or(5);
-                if let Ok(resp) = self.hidpp_tx_timeout(eq_idx, 0x10, &[0x00], 260) {
+                // 0x8300 fn 0x20 = getBandGains (fn 0x10 is getBandFrequencies).
+                if let Ok(resp) = self.hidpp_tx_timeout(eq_idx, 0x20, &[0x00], 260) {
                     let mut bands = Vec::with_capacity(band_count);
                     for i in 0..band_count {
                         let raw = resp.get(5 + i).copied().unwrap_or(0) as i8;
@@ -930,11 +931,24 @@ impl RgbDevice for LogitechDevice {
             let eq_idx = self
                 .query_feature_index(FEAT_EQUALIZER, 250)?
                 .ok_or_else(|| anyhow::anyhow!("Headset does not expose HID++ 0x8300 Equalizer"))?;
-            let mut payload = vec![0x03u8, 0x00u8];
-            for &db in bands.iter().take(10) {
-                payload.push(db.clamp(-12, 12) as u8);
+            let band_count = self
+                .hidpp_tx_timeout(eq_idx, 0x00, &[], 250)
+                .map(|r| (r[4] as usize).clamp(3, 10))
+                .unwrap_or(5);
+            let mut gains = vec![0u8; band_count];
+            for (i, &db) in bands.iter().take(band_count).enumerate() {
+                gains[i] = db.clamp(-12, 12) as u8;
             }
-            self.hidpp_tx_timeout(eq_idx, 0x20, &payload, 250)?;
+            // 0x8300 fn 0x30 = setBandGains. Try slot 0x02 (RAM + EEPROM), fallback to 0x00 (live RAM).
+            let mut payload_eeprom = Vec::with_capacity(1 + gains.len());
+            payload_eeprom.push(0x02u8);
+            payload_eeprom.extend_from_slice(&gains);
+            if self.hidpp_tx_timeout(eq_idx, 0x30, &payload_eeprom, 250).is_err() {
+                let mut payload_ram = Vec::with_capacity(1 + gains.len());
+                payload_ram.push(0x00u8);
+                payload_ram.extend_from_slice(&gains);
+                self.hidpp_tx_timeout(eq_idx, 0x30, &payload_ram, 250)?;
+            }
         }
         if let Some((src_cid, dst_cid_opt)) = patch.button_remap {
             let rc_idx = self

@@ -369,6 +369,21 @@ pub struct CustomVoicePreset {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomHeadphonePreset {
+    pub name: String,
+    #[serde(default)]
+    pub bass_db: f32,
+    #[serde(default)]
+    pub treble_db: f32,
+    #[serde(default)]
+    pub bands_5: [f32; 5],
+    #[serde(default)]
+    pub surround_enabled: bool,
+    #[serde(default)]
+    pub surround_crossfeed: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EqualizerApoProfile {
     #[serde(default)]
     pub enabled: bool,
@@ -382,6 +397,12 @@ pub struct EqualizerApoProfile {
     pub voice_mid_db: f32,
     #[serde(default)]
     pub voice_high_db: f32,
+    #[serde(default = "default_voice_low_hz")]
+    pub voice_low_hz: f32,
+    #[serde(default = "default_voice_mid_hz")]
+    pub voice_mid_hz: f32,
+    #[serde(default = "default_voice_high_hz")]
+    pub voice_high_hz: f32,
     #[serde(default = "default_hpf_hz")]
     pub voice_hpf_hz: f32,
     #[serde(default)]
@@ -390,6 +411,8 @@ pub struct EqualizerApoProfile {
     pub voice_preset: String,
     #[serde(default)]
     pub headphone_eq_enabled: bool,
+    #[serde(default)]
+    pub headphone_preset: String,
     #[serde(default)]
     pub bass_db: f32,
     #[serde(default)]
@@ -403,11 +426,27 @@ pub struct EqualizerApoProfile {
     #[serde(default)]
     pub super_stereo: String,
     #[serde(default)]
+    pub surround_crossfeed: Option<f32>,
+    #[serde(default)]
     pub custom_voice_presets: Vec<CustomVoicePreset>,
+    #[serde(default)]
+    pub custom_headphone_presets: Vec<CustomHeadphonePreset>,
 }
 
 fn default_hpf_hz() -> f32 {
     80.0
+}
+
+fn default_voice_low_hz() -> f32 {
+    200.0
+}
+
+fn default_voice_mid_hz() -> f32 {
+    500.0
+}
+
+fn default_voice_high_hz() -> f32 {
+    3000.0
 }
 
 impl Default for EqualizerApoProfile {
@@ -419,17 +458,23 @@ impl Default for EqualizerApoProfile {
             voice_low_db: 1.5,
             voice_mid_db: -2.0,
             voice_high_db: 4.0,
+            voice_low_hz: default_voice_low_hz(),
+            voice_mid_hz: default_voice_mid_hz(),
+            voice_high_hz: default_voice_high_hz(),
             voice_hpf_hz: 90.0,
             voice_lpf_hz: 0.0,
             voice_preset: "Low Voice - Loud".to_string(),
             headphone_eq_enabled: false,
+            headphone_preset: "Flat".to_string(),
             bass_db: 0.0,
             treble_db: 0.0,
             bands_5: [0.0; 5],
             surround_enabled: false,
             surround_mode: "gaming".to_string(),
             super_stereo: "off".to_string(),
+            surround_crossfeed: None,
             custom_voice_presets: Vec::new(),
+            custom_headphone_presets: Vec::new(),
         }
     }
 }

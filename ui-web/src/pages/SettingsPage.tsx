@@ -281,7 +281,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.7";
+  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.8";
 
   return (
     <div className="page-fluid space-y-3.5">

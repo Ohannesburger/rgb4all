@@ -327,6 +327,15 @@ export interface CustomVoicePreset {
   high_db: number;
 }
 
+export interface CustomHeadphonePreset {
+  name: string;
+  bass_db: number;
+  treble_db: number;
+  bands_5: [number, number, number, number, number];
+  surround_enabled: boolean;
+  surround_crossfeed: number;
+}
+
 export interface EqualizerApoProfile {
   enabled: boolean;
   voice_eq_enabled: boolean;
@@ -334,17 +343,23 @@ export interface EqualizerApoProfile {
   voice_low_db: number;
   voice_mid_db: number;
   voice_high_db: number;
+  voice_low_hz?: number;
+  voice_mid_hz?: number;
+  voice_high_hz?: number;
   voice_hpf_hz: number;
   voice_lpf_hz: number;
   voice_preset: string;
   headphone_eq_enabled: boolean;
+  headphone_preset?: string;
   bass_db: number;
   treble_db: number;
   bands_5: [number, number, number, number, number];
   surround_enabled: boolean;
   surround_mode: string;
   super_stereo: string;
+  surround_crossfeed?: number | null;
   custom_voice_presets?: CustomVoicePreset[];
+  custom_headphone_presets?: CustomHeadphonePreset[];
 }
 
 export interface EqualizerApoStatus {
@@ -669,7 +684,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5-beta.7",
+    version: "0.8.5-beta.8",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -892,6 +907,22 @@ export const patchSystemAudio = (patch: SystemAudioPatch) =>
 export const getEqApoStatus = () =>
   daemonRequest<EqualizerApoStatus>("GET", "/api/audio/eq-apo");
 
+export const getButtonActions = (deviceId: string, layer = 0) =>
+  daemonRequest<Record<string, ButtonAction>>(
+    "GET",
+    `/api/devices/${encodeURIComponent(deviceId)}/button-actions?layer=${layer}`,
+  );
+export const setButtonActionApi = (
+  deviceId: string,
+  cid: number,
+  action: ButtonAction,
+  layer = 0,
+) =>
+  daemonRequest<Record<string, ButtonAction>>(
+    "POST",
+    `/api/devices/${encodeURIComponent(deviceId)}/button-actions`,
+    { cid, layer, action },
+  );
 export const applyEqApoProfile = (profile: EqualizerApoProfile) =>
   daemonRequest<EqualizerApoStatus>("POST", "/api/audio/eq-apo", profile);
 

@@ -2580,28 +2580,41 @@ pub fn apply_equalizer_apo_profile(
                     profile.voice_lpf_hz.clamp(500.0, 20000.0)
                 ));
             }
+            let low_hz = profile.voice_low_hz.clamp(60.0, 500.0);
+            let mid_hz = profile.voice_mid_hz.clamp(200.0, 2500.0);
+            let high_hz = profile.voice_high_hz.clamp(1500.0, 10000.0);
+            // Use Low-Shelf (LSC) and High-Shelf (HSC) so Blue VO!CE tonal shifts are unmistakably audible.
             lines.push(format!(
-                "Filter: ON PK Fc 140 Hz Gain {:.1} dB Q 1.0",
+                "Filter: ON LSC Fc {low_hz:.0} Hz Gain {:.1} dB",
                 profile.voice_low_db.clamp(-15.0, 15.0)
             ));
             lines.push(format!(
-                "Filter: ON PK Fc 400 Hz Gain {:.1} dB Q 1.0",
+                "Filter: ON PK Fc {mid_hz:.0} Hz Gain {:.1} dB Q 1.0",
                 profile.voice_mid_db.clamp(-15.0, 15.0)
             ));
             lines.push(format!(
-                "Filter: ON PK Fc 3550 Hz Gain {:.1} dB Q 1.0",
+                "Filter: ON HSC Fc {high_hz:.0} Hz Gain {:.1} dB",
                 profile.voice_high_db.clamp(-15.0, 15.0)
             ));
         }
         if profile.headphone_eq_enabled || profile.surround_enabled {
             lines.push("Stage: post-mix".to_string());
             if profile.headphone_eq_enabled {
+                let mut max_boost = profile.bass_db.max(profile.treble_db).max(0.0);
+                for &b in &profile.bands_5 {
+                    if b > max_boost {
+                        max_boost = b;
+                    }
+                }
+                if max_boost > 0.5 {
+                    lines.push(format!("Preamp: -{:.1} dB", (max_boost * 0.75).min(9.0)));
+                }
                 lines.push(format!(
-                    "Filter: ON LSC Fc 100 Hz Gain {:.1} dB",
+                    "Filter: ON LSC Fc 105 Hz Gain {:.1} dB",
                     profile.bass_db.clamp(-12.0, 12.0)
                 ));
                 lines.push(format!(
-                    "Filter: ON HSC Fc 8000 Hz Gain {:.1} dB",
+                    "Filter: ON HSC Fc 7500 Hz Gain {:.1} dB",
                     profile.treble_db.clamp(-12.0, 12.0)
                 ));
                 lines.push(format!(
@@ -2614,16 +2627,19 @@ pub fn apply_equalizer_apo_profile(
                 ));
             }
             if profile.surround_enabled {
-                let cross = match profile.super_stereo.as_str() {
-                    "wide" => -0.18,
-                    "front" => 0.12,
-                    "traditional" => 0.06,
-                    _ => match profile.surround_mode.as_str() {
-                        "entertainment" => -0.10,
-                        "sports" => -0.05,
-                        _ => -0.14,
-                    },
-                };
+                let cross = profile
+                    .surround_crossfeed
+                    .unwrap_or_else(|| match profile.super_stereo.as_str() {
+                        "wide" => -0.28,
+                        "front" => 0.14,
+                        "traditional" => 0.08,
+                        _ => match profile.surround_mode.as_str() {
+                            "entertainment" => -0.18,
+                            "sports" => -0.10,
+                            _ => -0.22,
+                        },
+                    })
+                    .clamp(-0.35, 0.25);
                 // Equalizer APO Copy syntax only accepts '+' (negative coefficients use '+-').
                 if cross >= 0.0 {
                     lines.push(format!("Copy: L=L+{cross:.2}*R R=R+{cross:.2}*L"));
