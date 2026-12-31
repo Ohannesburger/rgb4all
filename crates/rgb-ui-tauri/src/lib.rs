@@ -417,9 +417,79 @@ async fn set_ui_mode(state: State<'_, TauriState>, mode: String) -> Result<Strin
     Ok(norm.to_string())
 }
 
+fn stamp_export_filename_local(filename: &str) -> String {
+    let safe_name = std::path::Path::new(filename)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("rgb4all-export.json");
+    let raw_pc = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "PC".to_string());
+    let cleaned: String = raw_pc
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    let pc = {
+        let t = cleaned.trim_matches('-');
+        if t.is_empty() { "PC".to_string() } else { t.chars().take(24).collect() }
+    };
+    let ts = {
+        #[cfg(windows)]
+        {
+            #[repr(C)]
+            struct SystemTimeWin {
+                w_year: u16,
+                w_month: u16,
+                w_day_of_week: u16,
+                w_day: u16,
+                w_hour: u16,
+                w_minute: u16,
+                w_second: u16,
+                w_milliseconds: u16,
+            }
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
+            }
+            let mut st = SystemTimeWin {
+                w_year: 2026,
+                w_month: 1,
+                w_day_of_week: 0,
+                w_day: 1,
+                w_hour: 0,
+                w_minute: 0,
+                w_second: 0,
+                w_milliseconds: 0,
+            };
+            unsafe {
+                GetLocalTime(&mut st);
+            }
+            format!(
+                "{:04}-{:02}-{:02}_{:02}-{:02}",
+                st.w_year, st.w_month, st.w_day, st.w_hour, st.w_minute
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            format!("{secs}")
+        }
+    };
+    match safe_name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
+            format!("{stem}_{pc}_{ts}.{ext}")
+        }
+        _ => format!("{safe_name}_{pc}_{ts}"),
+    }
+}
+
 #[tauri::command]
 fn save_download_file(filename: String, content: String) -> Result<String, String> {
-    let stamped_name = rgb_core::win_os::stamp_export_filename(&filename);
+    let stamped_name = stamp_export_filename_local(&filename);
     let base_dir = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(std::path::PathBuf::from)
