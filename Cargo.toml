@@ -21,7 +21,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.8.5-beta.5"
+version = "0.8.5-beta.6"
 edition = "2021"
 authors = ["Berkan Ozkan <berkanozkan@ymail.com>"]
 license = "GPL-2.0-or-later"
@@ -45,6 +45,8 @@ windows-sys = { version = "0.59", features = [
     "Win32_Devices_HumanInterfaceDevice",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_Media_Audio",
     "Win32_NetworkManagement_IpHelper",
     "Win32_NetworkManagement_Ndis",
     "Win32_Security",

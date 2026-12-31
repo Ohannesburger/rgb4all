@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AccentPalette,
   BatteryDashboardSnapshot,
@@ -37,6 +37,16 @@ export const App: React.FC = () => {
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [deviceKindFilter, setDeviceKindFilter] = useState<DeviceKind | null>(null);
   const [updatedBanner, setUpdatedBanner] = useState<string | null>(null);
+  const dismissedUpdatedRef = useRef(false);
+
+  useEffect(() => {
+    if (!updatedBanner) return;
+    const id = setTimeout(() => {
+      dismissedUpdatedRef.current = true;
+      setUpdatedBanner(null);
+    }, 5000);
+    return () => clearTimeout(id);
+  }, [updatedBanner]);
   const [lang, setLang] = useState<Lang>(
     () => (localStorage.getItem("rgb4all_lang") as Lang) || "en",
   );
@@ -145,7 +155,7 @@ export const App: React.FC = () => {
       setBootstrap(info);
       if (info.launch_mode === "setup") {
         setActiveTab("settings");
-      } else if (info.launch_mode.startsWith("updated:")) {
+      } else if (info.launch_mode.startsWith("updated:") && !dismissedUpdatedRef.current) {
         setUpdatedBanner(info.launch_mode.slice("updated:".length));
       }
     } catch {
@@ -222,7 +232,7 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.5-beta.5";
+  const version = status?.version || bootstrap?.version || "0.8.5-beta.6";
 
   return (
     <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>
@@ -259,7 +269,10 @@ export const App: React.FC = () => {
           </span>
           <button
             type="button"
-            onClick={() => setUpdatedBanner(null)}
+            onClick={() => {
+              dismissedUpdatedRef.current = true;
+              setUpdatedBanner(null);
+            }}
             className="ui-target-44 font-semibold cursor-pointer"
           >
             ✕

@@ -669,7 +669,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5-beta.5",
+    version: "0.8.5-beta.6",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -891,6 +891,23 @@ export const applyEqApoProfile = (profile: EqualizerApoProfile) =>
 
 export const openEqApoDeviceSelector = () =>
   daemonRequest<{ ok: boolean; path?: string }>("POST", "/api/audio/eq-apo/configurator");
+
+export const startNativeMicTest = (deviceHint?: string) =>
+  daemonRequest<{ ok: boolean; device: string }>("POST", "/api/audio/mic-test/start", {
+    device_hint: deviceHint ?? null,
+  });
+
+export const stopNativeMicTest = () =>
+  daemonRequest<{ ok: boolean; device: string; bytes: number; wav_data_url: string }>(
+    "POST",
+    "/api/audio/mic-test/stop",
+    {},
+  );
+
+export const downloadNativeMicSample = (filename?: string) =>
+  daemonRequest<{ ok: boolean; path: string }>("POST", "/api/audio/mic-test/download", {
+    filename: filename ?? null,
+  });
 
 export const runFanTest = (controlId: string, pct = 70, durationSec = 20) =>
   daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {

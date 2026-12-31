@@ -136,7 +136,7 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 }
 
 fn query_token_allowed_path(path: &str) -> bool {
-    path == "/ws" || path == "/api/profiles/export"
+    path == "/ws" || path == "/api/profiles/export" || path == "/api/audio/mic-test/sample.wav"
 }
 
 async fn security_headers_middleware(req: Request, next: Next) -> Response {
@@ -257,6 +257,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/ha/refresh", post(post_ha_refresh))
         .route("/api/plugins/ha/entity/control", post(post_ha_entity_control))
         .route("/api/hardware/report", post(post_hardware_report))
+        .route("/api/audio/mic-test/start", post(post_mic_test_start))
+        .route("/api/audio/mic-test/stop", post(post_mic_test_stop))
+        .route("/api/audio/mic-test/sample.wav", get(get_mic_test_sample_wav))
+        .route("/api/audio/mic-test/download", post(post_mic_test_download))
         .route("/api/telemetry", get(get_telemetry))
         .route("/api/catalog", get(get_catalog))
         .route("/api/import/external", post(post_import_external))
@@ -1137,6 +1141,121 @@ async fn post_ha_entity_control(
         });
     }
     res.map(Json).map_err(|_| StatusCode::BAD_GATEWAY)
+}
+
+static LAST_MIC_WAV: std::sync::OnceLock<std::sync::Mutex<Option<Vec<u8>>>> =
+    std::sync::OnceLock::new();
+
+#[derive(Deserialize, Default)]
+struct MicTestStartReq {
+    device_hint: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct MicTestDownloadReq {
+    filename: Option<String>,
+}
+
+async fn post_mic_test_start(
+    body: Option<Json<MicTestStartReq>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let hint = body.and_then(|b| b.0.device_hint);
+    match tokio::task::spawn_blocking(move || rgb_core::win_os::start_native_mic_recording(hint)).await {
+        Ok(Ok(device)) => Ok(Json(serde_json::json!({ "ok": true, "device": device }))),
+        Ok(Err(e)) => Err((StatusCode::BAD_REQUEST, e.to_string())),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 0x3F) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 0x3F) as usize] as char } else { '=' });
+    }
+    out
+}
+
+async fn post_mic_test_stop() -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    match tokio::task::spawn_blocking(rgb_core::win_os::stop_native_mic_recording).await {
+        Ok(Ok((wav, device))) => {
+            let bytes = wav.len();
+            let data_url = format!("data:audio/wav;base64,{}", encode_base64(&wav));
+            if let Ok(mut g) = LAST_MIC_WAV.get_or_init(|| std::sync::Mutex::new(None)).lock() {
+                *g = Some(wav);
+            }
+            Ok(Json(serde_json::json!({
+                "ok": true,
+                "device": device,
+                "bytes": bytes,
+                "wav_data_url": data_url
+            })))
+        }
+        Ok(Err(e)) => Err((StatusCode::BAD_REQUEST, e.to_string())),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
+async fn get_mic_test_sample_wav() -> Result<Response, StatusCode> {
+    let bytes = LAST_MIC_WAV
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or(StatusCode::NOT_FOUND)?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "audio/wav")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(bytes))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn post_mic_test_download(
+    body: Option<Json<MicTestDownloadReq>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let bytes = LAST_MIC_WAV
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "No recorded sample available".to_string()))?;
+    let raw_name = body
+        .and_then(|b| b.0.filename)
+        .unwrap_or_else(|| "rgb4all-mic-sample.wav".to_string());
+    let safe_name = std::path::Path::new(&raw_name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("rgb4all-mic-sample.wav");
+    let final_name = if safe_name.to_ascii_lowercase().ends_with(".wav") {
+        safe_name.to_string()
+    } else {
+        format!("{safe_name}.wav")
+    };
+    let base_dir = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+        .map(|home| {
+            let dl = home.join("Downloads");
+            if dl.is_dir() {
+                dl
+            } else {
+                let desk = home.join("Desktop");
+                if desk.is_dir() { desk } else { home }
+            }
+        })
+        .unwrap_or_else(std::env::temp_dir);
+    let out = base_dir.join(final_name);
+    std::fs::write(&out, &bytes).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true, "path": out.display().to_string() })))
 }
 
 async fn post_hardware_report(

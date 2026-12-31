@@ -1249,36 +1249,62 @@ pub fn collect_extended_system_report() -> serde_json::Value {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let ps_script = r#"
+        let tmp_json = std::env::temp_dir().join(format!("rgb4all-ext-diag-{}.json", std::process::id()));
+        let tmp_str = tmp_json.display().to_string().replace('\'', "''");
+        let ps_script = format!(
+            r#"
 $ErrorActionPreference = 'SilentlyContinue'
-$os = Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture
-$cs = Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model, TotalPhysicalMemory
-$bios = Get-CimInstance Win32_BIOS | Select-Object Manufacturer, SMBIOSBIOSVersion, ReleaseDate
-$cpu = Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed
-$gpu = Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, AdapterRAM
-$ram = Get-CimInstance Win32_PhysicalMemory | Select-Object Manufacturer, PartNumber, Capacity, Speed
-$disk = Get-CimInstance Win32_DiskDrive | Select-Object Model, MediaType, Size, FirmwareRevision
-$net = Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.PhysicalAdapter -eq $true } | Select-Object Name, AdapterType, Speed
-$drv = Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName } | Select-Object DeviceName, DriverVersion, DriverProviderName | Sort-Object DeviceName -Unique | Select-Object -First 200
-$apps = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') | ForEach-Object { Get-ItemProperty $_ } | Where-Object { $_.DisplayName } | Select-Object DisplayName, DisplayVersion, Publisher | Sort-Object DisplayName -Unique
-@{
-  os_details = $os
-  hardware_inventory = @{ system = $cs; bios = $bios; cpu = $cpu; gpus = @($gpu); memory_modules = @($ram); disks = @($disk); network_adapters = @($net) }
-  installed_drivers = @($drv)
-  installed_applications = @($apps)
-} | ConvertTo-Json -Depth 4 -Compress
-"#;
-        if let Ok(out) = std::process::Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", ps_script])
+$osObj = $null
+try {{
+  $o = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
+  if ($o) {{ $osObj = @{{ caption = [string]$o.Caption; version = [string]$o.Version; build = [string]$o.BuildNumber; arch = [string]$o.OSArchitecture }} }}
+}} catch {{}}
+$hwObj = @{{}}
+try {{
+  $cs = Get-CimInstance Win32_ComputerSystem | Select-Object -First 1
+  if ($cs) {{ $hwObj.system = @{{ manufacturer = [string]$cs.Manufacturer; model = [string]$cs.Model; total_ram_bytes = [uint64]$cs.TotalPhysicalMemory }} }}
+  $b = Get-CimInstance Win32_BIOS | Select-Object -First 1
+  if ($b) {{ $hwObj.bios = @{{ manufacturer = [string]$b.Manufacturer; version = [string]$b.SMBIOSBIOSVersion }} }}
+  $c = Get-CimInstance Win32_Processor | Select-Object -First 1
+  if ($c) {{ $hwObj.cpu = @{{ name = [string]$c.Name; cores = [int]$c.NumberOfCores; threads = [int]$c.NumberOfLogicalProcessors; max_mhz = [int]$c.MaxClockSpeed }} }}
+  $hwObj.gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {{ @{{ name = [string]$_.Name; driver_version = [string]$_.DriverVersion; vram_bytes = [uint64]$_.AdapterRAM }} }})
+  $hwObj.memory_modules = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {{ @{{ manufacturer = [string]$_.Manufacturer; part_number = ([string]$_.PartNumber).Trim(); capacity_bytes = [uint64]$_.Capacity; speed_mhz = [int]$_.Speed }} }})
+  $hwObj.disks = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {{ @{{ model = [string]$_.Model; media_type = [string]$_.MediaType; size_bytes = [uint64]$_.Size; firmware = [string]$_.FirmwareRevision }} }})
+  $hwObj.network_adapters = @(Get-CimInstance Win32_NetworkAdapter | Where-Object {{ $_.PhysicalAdapter -eq $true }} | ForEach-Object {{ @{{ name = [string]$_.Name; adapter_type = [string]$_.AdapterType }} }})
+}} catch {{}}
+$drvList = @()
+try {{
+  $drvList = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object {{ $_.DeviceName }} | Sort-Object DeviceName -Unique | Select-Object -First 250 | ForEach-Object {{ @{{ device = [string]$_.DeviceName; version = [string]$_.DriverVersion; provider = [string]$_.DriverProviderName }} }})
+}} catch {{}}
+$appList = @()
+try {{
+  $appList = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') | ForEach-Object {{ Get-ItemProperty $_ }} | Where-Object {{ $_.DisplayName }} | Sort-Object DisplayName -Unique | ForEach-Object {{ @{{ name = [string]$_.DisplayName; version = [string]$_.DisplayVersion; publisher = [string]$_.Publisher }} }}
+}} catch {{}}
+$root = @{{
+  os_details = $osObj
+  hardware_inventory = $hwObj
+  installed_drivers = $drvList
+  installed_applications = $appList
+}}
+$json = $root | ConvertTo-Json -Depth 5 -Compress
+[System.IO.File]::WriteAllText('{tmp_str}', $json, (New-Object System.Text.UTF8Encoding($false)))
+"#
+        );
+        let _ = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &ps_script])
             .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        {
-            if out.status.success() {
-                if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
-                    return val;
-                }
+            .status();
+        if let Ok(raw) = std::fs::read_to_string(&tmp_json) {
+            let _ = std::fs::remove_file(&tmp_json);
+            let cleaned = raw
+                .trim_start_matches('\u{feff}')
+                .replace("C:\\Users", "[REDACTED_USER_DIR]")
+                .replace("C:\\\\Users", "[REDACTED_USER_DIR]");
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&cleaned) {
+                return val;
             }
         }
+        let _ = std::fs::remove_file(&tmp_json);
         serde_json::json!({})
     }
     #[cfg(not(windows))]
@@ -2372,8 +2398,8 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
         type GetMuteFn = unsafe extern "system" fn(*mut c_void, *mut i32) -> i32;
 
         extern "system" {
-            fn LoadLibraryA(name: *const u8) -> *mut c_void;
-            fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+            fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
+            fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
         }
 
         let mut state = crate::SystemAudioState {
@@ -2533,7 +2559,11 @@ pub fn apply_equalizer_apo_profile(
     };
 
     let eq_file = apo_dir.join("rgb4all_eq.txt");
-    let mut lines = vec!["# Managed by rgb4all".to_string()];
+    let mut lines = vec![
+        "# Managed by rgb4all".to_string(),
+        "Device: all".to_string(),
+        "Channel: all".to_string(),
+    ];
     if profile.enabled {
         if profile.voice_eq_enabled {
             lines.push("Stage: capture".to_string());
@@ -2612,20 +2642,20 @@ pub fn apply_equalizer_apo_profile(
     } else {
         let main_cfg = apo_dir.join("config.txt");
         let existing = std::fs::read_to_string(&main_cfg).unwrap_or_default();
-        if !existing.lines().any(|l| l.trim() == "Include: rgb4all_eq.txt") {
-            let sep = if existing.is_empty() || existing.ends_with('\n') {
-                ""
-            } else {
-                "\r\n"
-            };
-            let _ = std::fs::write(
-                &main_cfg,
-                format!("{existing}{sep}Include: rgb4all_eq.txt\r\n"),
-            );
-        } else if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&main_cfg) {
-            // Touch config.txt mtime so Configuration Editor's Analysis Panel reloads Include: rgb4all_eq.txt live.
-            let _ = f.set_modified(std::time::SystemTime::now());
+        let sync_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let mut kept: Vec<&str> = existing
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("# rgb4all-sync:"))
+            .collect();
+        if !kept.iter().any(|l| l.trim() == "Include: rgb4all_eq.txt") {
+            kept.push("Include: rgb4all_eq.txt");
         }
+        let sync_tag = format!("# rgb4all-sync: {sync_ms}");
+        kept.push(&sync_tag);
+        let _ = std::fs::write(&main_cfg, kept.join("\r\n") + "\r\n");
     }
 
     crate::EqualizerApoStatus {
@@ -2665,6 +2695,194 @@ pub fn launch_equalizer_apo_device_selector() -> anyhow::Result<String> {
     {
         anyhow::bail!("Windows only")
     }
+}
+
+mod mic_recorder {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex, OnceLock,
+    };
+
+    type MicWavResult = anyhow::Result<(Vec<u8>, String)>;
+
+    struct ActiveMicSession {
+        stop_flag: Arc<AtomicBool>,
+        done_rx: mpsc::Receiver<MicWavResult>,
+    }
+
+    static SESSION: OnceLock<Mutex<Option<ActiveMicSession>>> = OnceLock::new();
+
+    #[cfg(windows)]
+    fn build_wav_bytes(pcm: &[u8], sample_rate: u32, channels: u16, bits: u16) -> Vec<u8> {
+        let byte_rate = sample_rate * (channels as u32) * ((bits / 8) as u32);
+        let block_align = channels * (bits / 8);
+        let data_len = pcm.len() as u32;
+        let riff_len = 36u32.saturating_add(data_len);
+        let mut out = Vec::with_capacity(44 + pcm.len());
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&riff_len.to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        out.extend_from_slice(&channels.to_le_bytes());
+        out.extend_from_slice(&sample_rate.to_le_bytes());
+        out.extend_from_slice(&byte_rate.to_le_bytes());
+        out.extend_from_slice(&block_align.to_le_bytes());
+        out.extend_from_slice(&bits.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(pcm);
+        out
+    }
+
+    pub fn start(device_hint: Option<String>) -> anyhow::Result<String> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Media::Audio::{
+                waveInAddBuffer, waveInClose, waveInGetDevCapsW, waveInGetNumDevs, waveInOpen,
+                waveInPrepareHeader, waveInReset, waveInStart, waveInStop, waveInUnprepareHeader,
+                HWAVEIN, WAVEFORMATEX, WAVEHDR, WAVEINCAPSW, WAVE_FORMAT_PCM, WAVE_MAPPER,
+            };
+
+            let mtx = SESSION.get_or_init(|| Mutex::new(None));
+            let mut guard = mtx.lock().map_err(|_| anyhow::anyhow!("Mic lock poisoned"))?;
+            if let Some(prev) = guard.take() {
+                prev.stop_flag.store(true, Ordering::SeqCst);
+                let _ = prev.done_rx.recv_timeout(std::time::Duration::from_secs(2));
+            }
+
+            // Locate best matching capture endpoint (e.g. Logitech PRO X / G733) or fall back to WAVE_MAPPER
+            let mut chosen_id: u32 = WAVE_MAPPER;
+            let mut chosen_name = "Windows Default Microphone".to_string();
+            unsafe {
+                let count = waveInGetNumDevs();
+                let hint_low = device_hint
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                for idx in 0..count {
+                    let mut caps: WAVEINCAPSW = std::mem::zeroed();
+                    let rc = waveInGetDevCapsW(
+                        idx as usize,
+                        &mut caps,
+                        std::mem::size_of::<WAVEINCAPSW>() as u32,
+                    );
+                    if rc == 0 {
+                        let nul = caps.szPname.iter().position(|&c| c == 0).unwrap_or(caps.szPname.len());
+                        let name = String::from_utf16_lossy(&caps.szPname[..nul]);
+                        let low = name.to_ascii_lowercase();
+                        let matches_hint = (!hint_low.is_empty()
+                            && (low.contains("pro x")
+                                || low.contains("g733")
+                                || low.contains("logitech")
+                                || hint_low.split_whitespace().any(|w| w.len() >= 4 && low.contains(w))))
+                            || low.contains("pro x")
+                            || low.contains("logitech");
+                        if matches_hint {
+                            chosen_id = idx;
+                            chosen_name = name;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            let stop_flag = Arc::new(AtomicBool::new(false));
+            let stop_clone = Arc::clone(&stop_flag);
+            let (ready_tx, ready_rx) = mpsc::channel::<anyhow::Result<String>>();
+            let (done_tx, done_rx) = mpsc::channel::<MicWavResult>();
+            let dev_label = chosen_name.clone();
+
+            std::thread::spawn(move || unsafe {
+                let sample_rate = 48_000u32;
+                let channels = 1u16;
+                let bits = 16u16;
+                let block_align = channels * (bits / 8);
+                let wfx = WAVEFORMATEX {
+                    wFormatTag: WAVE_FORMAT_PCM as u16,
+                    nChannels: channels,
+                    nSamplesPerSec: sample_rate,
+                    nAvgBytesPerSec: sample_rate * (block_align as u32),
+                    nBlockAlign: block_align,
+                    wBitsPerSample: bits,
+                    cbSize: 0,
+                };
+                let mut hwi: HWAVEIN = std::ptr::null_mut();
+                let mut rc = waveInOpen(&mut hwi, chosen_id, &wfx, 0, 0, 0);
+                if rc != 0 && chosen_id != WAVE_MAPPER {
+                    rc = waveInOpen(&mut hwi, WAVE_MAPPER, &wfx, 0, 0, 0);
+                }
+                if rc != 0 {
+                    let _ = ready_tx.send(Err(anyhow::anyhow!("waveInOpen failed (MMRESULT={rc})")));
+                    return;
+                }
+
+                // Allocate 45 seconds of 48kHz 16-bit mono PCM (~4.32 MB)
+                let max_bytes = (sample_rate as usize) * 2 * 45;
+                let mut pcm_buf = vec![0u8; max_bytes];
+                let mut hdr: WAVEHDR = std::mem::zeroed();
+                hdr.lpData = pcm_buf.as_mut_ptr();
+                hdr.dwBufferLength = max_bytes as u32;
+
+                let hdr_size = std::mem::size_of::<WAVEHDR>() as u32;
+                if waveInPrepareHeader(hwi, &mut hdr, hdr_size) != 0
+                    || waveInAddBuffer(hwi, &mut hdr, hdr_size) != 0
+                    || waveInStart(hwi) != 0
+                {
+                    let _ = waveInClose(hwi);
+                    let _ = ready_tx.send(Err(anyhow::anyhow!("waveInStart failed")));
+                    return;
+                }
+
+                let _ = ready_tx.send(Ok(dev_label.clone()));
+
+                let started = std::time::Instant::now();
+                while !stop_clone.load(Ordering::SeqCst) && started.elapsed().as_secs() < 44 {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+
+                let _ = waveInStop(hwi);
+                let _ = waveInReset(hwi);
+                let recorded = (hdr.dwBytesRecorded as usize).min(pcm_buf.len());
+                let _ = waveInUnprepareHeader(hwi, &mut hdr, hdr_size);
+                let _ = waveInClose(hwi);
+
+                let wav = build_wav_bytes(&pcm_buf[..recorded], sample_rate, channels, bits);
+                let _ = done_tx.send(Ok((wav, dev_label)));
+            });
+
+            let opened_label = ready_rx
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .map_err(|_| anyhow::anyhow!("Timed out opening Windows audio capture device"))??;
+            *guard = Some(ActiveMicSession { stop_flag, done_rx });
+            Ok(opened_label)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = device_hint;
+            anyhow::bail!("Native WAV recording is Windows-only")
+        }
+    }
+
+    pub fn stop() -> anyhow::Result<(Vec<u8>, String)> {
+        let mtx = SESSION.get_or_init(|| Mutex::new(None));
+        let mut guard = mtx.lock().map_err(|_| anyhow::anyhow!("Mic lock poisoned"))?;
+        let Some(sess) = guard.take() else {
+            anyhow::bail!("No active microphone recording session");
+        };
+        sess.stop_flag.store(true, Ordering::SeqCst);
+        sess.done_rx
+            .recv_timeout(std::time::Duration::from_secs(4))
+            .map_err(|_| anyhow::anyhow!("Timed out finalizing WAV recording"))?
+    }
+}
+
+pub fn start_native_mic_recording(device_hint: Option<String>) -> anyhow::Result<String> {
+    mic_recorder::start(device_hint)
+}
+
+pub fn stop_native_mic_recording() -> anyhow::Result<(Vec<u8>, String)> {
+    mic_recorder::stop()
 }
 
 #[cfg(test)]

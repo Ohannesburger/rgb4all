@@ -80,6 +80,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [updating, setUpdating] = useState(false);
   const [updateProgress, setUpdateProgress] = useState(0);
   const [updateStepText, setUpdateStepText] = useState("");
+  const [reportSavedPath, setReportSavedPath] = useState<string | null>(null);
+  const [generatingReport, setGeneratingReport] = useState(false);
   const [noticeObj, setNoticeObj] = useState<{ id: number; text: string } | null>(null);
   const notice = noticeObj?.text ?? null;
   const setNotice = (msg: string | null) =>
@@ -170,8 +172,23 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   }
 
   async function generateReport() {
-    const res = await daemonRequest<{ path?: string }>("POST", "/api/hardware/report", {});
-    setNotice(res.path ? `Saved: ${res.path}` : "Hardware report generated.");
+    setGeneratingReport(true);
+    try {
+      const res = await daemonRequest<{ path?: string }>("POST", "/api/hardware/report", {});
+      const msg = res.path
+        ? lang === "tr"
+          ? `Donanım raporu oluşturuldu: ${res.path}`
+          : `Hardware report saved: ${res.path}`
+        : lang === "tr"
+          ? "Donanım raporu oluşturuldu."
+          : "Hardware report generated.";
+      setReportSavedPath(msg);
+      setNotice(msg);
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setGeneratingReport(false);
+    }
   }
 
   async function handleSaveConnection() {
@@ -264,17 +281,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.5";
+  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.6";
 
   return (
     <div className="page-fluid space-y-5">
       {notice && (
         <div
-          className="hero-card px-4 py-2.5 text-xs flex items-center justify-between"
-          style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)" }}
+          className="fixed top-16 right-5 z-50 max-w-md hero-card px-4 py-2.5 text-xs flex items-center justify-between gap-3 shadow-xl"
+          style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--accent)", borderWidth: "1.5px" }}
         >
-          <span className="truncate">{notice}</span>
-          <button type="button" onClick={() => setNotice(null)} className="ui-target-44 cursor-pointer font-bold">
+          <span className="break-all">{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} className="ui-target-44 cursor-pointer font-bold shrink-0">
             ✕
           </button>
         </div>
@@ -661,12 +678,21 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           <h2 className="text-sm font-bold">{t.diagnosticsTitle}</h2>
           <button
             type="button"
+            disabled={generatingReport}
             onClick={() => void generateReport()}
-            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             <FileDown size={14} strokeWidth={1.75} />
-            <span>{t.exportReport}</span>
+            <span>{generatingReport ? (lang === "tr" ? "Rapor hazırlanıyor..." : "Generating report...") : t.exportReport}</span>
           </button>
+          {reportSavedPath && (
+            <div
+              className="p-2.5 rounded-lg text-[11px] font-mono break-all border"
+              style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--text-primary)" }}
+            >
+              {reportSavedPath}
+            </div>
+          )}
 
           {setupStatus && (
             <div className="pt-3 border-t space-y-2.5 text-xs" style={{ borderColor: "var(--border-hairline)" }}>

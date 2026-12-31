@@ -29,6 +29,7 @@ import {
   SystemAudioState,
   applyEqApoProfile,
   daemonRequest,
+  downloadNativeMicSample,
   getEqApoStatus,
   getSystemAudio,
   hexToRgb,
@@ -38,6 +39,8 @@ import {
   pickFile,
   rgbToHex,
   saveDownloadFile,
+  startNativeMicTest,
+  stopNativeMicTest,
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 import { DeviceSvg } from "../components/DeviceSvg";
@@ -100,6 +103,8 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   const [recordSec, setRecordSec] = useState(0);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [micTestErr, setMicTestErr] = useState<string | null>(null);
+  const [micTestInfo, setMicTestInfo] = useState<string | null>(null);
+  const [nativeRecActive, setNativeRecActive] = useState(false);
   const [addingVoice, setAddingVoice] = useState(false);
   const [newVoiceName, setNewVoiceName] = useState("");
   const mediaRecRef = useRef<MediaRecorder | null>(null);
@@ -139,19 +144,48 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
 
   async function toggleMicRecord() {
     setMicTestErr(null);
-    if (recording && mediaRecRef.current) {
-      mediaRecRef.current.stop();
+    setMicTestInfo(null);
+    if (recording) {
       setRecording(false);
+      if (nativeRecActive) {
+        setNativeRecActive(false);
+        try {
+          const res = await stopNativeMicTest();
+          setRecordedUrl(res.wav_data_url);
+          setMicTestInfo(
+            lang === "tr"
+              ? `WAV kaydedildi (${res.device})`
+              : `WAV recorded (${res.device})`,
+          );
+        } catch (e) {
+          setMicTestErr(String(e));
+        }
+        return;
+      }
+      if (mediaRecRef.current) {
+        mediaRecRef.current.stop();
+      }
       return;
     }
+
+    // Prefer native Windows shared-mode WinMM WAV capture so Equalizer APO is never bypassed by Chromium RAW mode
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-        },
-      });
+      const started = await startNativeMicTest(device.info.name);
+      setNativeRecActive(true);
+      setRecordSec(0);
+      setRecording(true);
+      setMicTestInfo(
+        lang === "tr"
+          ? `Kaydediliyor: ${started.device}`
+          : `Recording: ${started.device}`,
+      );
+      return;
+    } catch {
+      setNativeRecActive(false);
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const rec = new MediaRecorder(stream);
       const chunks: Blob[] = [];
       rec.ondataavailable = (e) => {
@@ -867,6 +901,13 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       />
                     </div>
                   </div>
+                  {eqApo.installed && (
+                    <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      {lang === "tr"
+                        ? "İpucu: PRO X / USB mikrofonlarda ses değişmiyorsa Device Selector → Capture devices sekmesinde mikrofon adına tıklayıp 'Troubleshooting options' kutusunu açın ve 'Install as LFX/GFX' seçip PC'yi yeniden başlatın."
+                        : "Tip: If USB headset mic ignores APO on Windows 11, open Device Selector → Capture devices, click your microphone name, check 'Troubleshooting options', switch to 'Install as LFX/GFX', and reboot."}
+                    </p>
+                  )}
                   {eqApo.last_error && (
                     <div className="text-[11px]" style={{ color: "var(--danger)" }}>
                       {eqApo.last_error}
@@ -1222,44 +1263,74 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                 </div>
               )}
 
-              {/* Real Browser Mic Test Recorder */}
+              {/* Native Shared-Mode WAV Mic Test Recorder */}
               <div
-                className="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3"
+                className="p-3 rounded-xl border space-y-2"
                 style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
               >
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void toggleMicRecord()}
-                    className="min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    style={{
-                      backgroundColor: recording ? "var(--danger)" : "var(--accent)",
-                      color: "#ffffff",
-                    }}
-                  >
-                    {recording ? <Square size={12} /> : <Mic size={13} />}
-                    <span>{recording ? "Stop" : "Mic Test"}</span>
-                  </button>
-                  {recordedUrl && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => void audioPlayRef.current?.play()}
-                      className="hero-ctrl px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      onClick={() => void toggleMicRecord()}
+                      className="min-h-[40px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      style={{
+                        backgroundColor: recording ? "var(--accent-neg, var(--danger))" : "var(--accent)",
+                        color: "#ffffff",
+                      }}
                     >
-                      <Play size={12} />
-                      <span>Play Sample</span>
+                      {recording ? <Square size={12} /> : <Mic size={13} />}
+                      <span>{recording ? "Stop" : "Mic Test"}</span>
                     </button>
-                  )}
-                  <span className="text-xs font-mono" style={{ color: "var(--text-secondary)" }}>
-                    {String(Math.floor(recordSec / 60)).padStart(2, "0")}:
-                    {String(recordSec % 60).padStart(2, "0")}
-                  </span>
+                    {recordedUrl && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void audioPlayRef.current?.play()}
+                          className="hero-ctrl px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Play size={12} />
+                          <span>Play Sample</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const presetSlug = (eqApo?.profile.voice_preset || "sample")
+                              .replace(/[^a-zA-Z0-9_-]+/g, "_");
+                            const fname = `rgb4all-mic-${presetSlug}.wav`;
+                            void downloadNativeMicSample(fname)
+                              .then((r) =>
+                                setMicTestInfo(
+                                  lang === "tr"
+                                    ? `İndirildi: ${r.path}`
+                                    : `Saved: ${r.path}`,
+                                ),
+                              )
+                              .catch((e) => setMicTestErr(String(e)));
+                          }}
+                          className="hero-ctrl px-3 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Download size={12} />
+                          <span>Download Sample</span>
+                        </button>
+                      </>
+                    )}
+                    <span className="text-xs font-mono" style={{ color: "var(--text-secondary)" }}>
+                      {String(Math.floor(recordSec / 60)).padStart(2, "0")}:
+                      {String(recordSec % 60).padStart(2, "0")}
+                    </span>
+                  </div>
                 </div>
                 {recordedUrl && <audio ref={audioPlayRef} src={recordedUrl} className="hidden" />}
+                {micTestInfo && (
+                  <div className="text-[11px] font-mono break-all" style={{ color: "var(--accent-hover)" }}>
+                    {micTestInfo}
+                  </div>
+                )}
                 {micTestErr && (
-                  <span className="text-[11px]" style={{ color: "var(--danger)" }}>
+                  <div className="text-[11px]" style={{ color: "var(--danger)" }}>
                     {micTestErr}
-                  </span>
+                  </div>
                 )}
               </div>
             </div>
