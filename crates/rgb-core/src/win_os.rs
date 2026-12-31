@@ -2768,8 +2768,9 @@ mod mic_recorder {
                         std::mem::size_of::<WAVEINCAPSW>() as u32,
                     );
                     if rc == 0 {
-                        let nul = caps.szPname.iter().position(|&c| c == 0).unwrap_or(caps.szPname.len());
-                        let name = String::from_utf16_lossy(&caps.szPname[..nul]);
+                        let pname = caps.szPname;
+                        let nul = pname.iter().position(|&c| c == 0).unwrap_or(pname.len());
+                        let name = String::from_utf16_lossy(&pname[..nul]);
                         let low = name.to_ascii_lowercase();
                         let matches_hint = (!hint_low.is_empty()
                             && (low.contains("pro x")
