@@ -1158,6 +1158,16 @@ impl RgbEngine {
                     };
                     if let Err(e) = res {
                         tracing::warn!("set_color({}) failed: {}", m.device.id(), e);
+                    } else if force && !m.device.info().zones.is_empty() {
+                        tracing::info!(
+                            "RGB apply [{}]: #{:02X}{:02X}{:02X} (brightness={}%, effect={:?})",
+                            m.device.id(),
+                            color.r,
+                            color.g,
+                            color.b,
+                            m.state.brightness,
+                            m.state.effect
+                        );
                     }
                     m.last_color = color;
                 }

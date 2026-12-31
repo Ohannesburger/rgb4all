@@ -121,19 +121,22 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
                 })),
                 on_probe_setup: Some(std::sync::Arc::new(move || {
                     let st = crate::installer::probe_setup_status(&probe_dir);
+                    let lhm_found = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "LOCALAPPDATA"]
+                        .iter()
+                        .filter_map(|k| std::env::var(k).ok())
+                        .map(|b| std::path::PathBuf::from(b).join("LibreHardwareMonitor"))
+                        .chain(std::iter::once(std::path::PathBuf::from(r"C:\Program Files\LibreHardwareMonitor")))
+                        .any(|d| d.join("LibreHardwareMonitor.exe").is_file() || d.join("LibreHardwareMonitorLib.dll").is_file());
                     rgb_ui_tauri::SetupStatusDto {
                         target_dir: st.target_dir.display().to_string(),
-                        installed: st.daemon_installed && st.ui_installed,
+                        installed: st.daemon_installed && (st.ui_installed || st.uninstall_reg_present),
                         startup_task_enabled: st.startup_task_enabled,
                         uninstall_registered: st.uninstall_reg_present,
                         is_elevated: st.is_elevated,
                         run_as_admin_compat: rgb_core::win_os::get_run_as_admin_compat(),
                         pawnio_found: st.pawnio_dll,
                         nvapi_found: st.nvapi_dll,
-                        lhm_found: std::path::Path::new(
-                            r"C:\Program Files\LibreHardwareMonitor\LibreHardwareMonitorLib.dll",
-                        )
-                        .is_file(),
+                        lhm_found,
                     }
                 })),
                 on_stop_conflicts: Some(std::sync::Arc::new(|| {

@@ -47,7 +47,7 @@ export const App: React.FC = () => {
     () => (localStorage.getItem("rgb4all_accent") as AccentPalette) || "miami-blue",
   );
   const [previewStyle, setPreviewStyle] = useState<PreviewStyle>(
-    () => (localStorage.getItem("rgb4all_preview_style") as PreviewStyle) || "isometric",
+    () => (localStorage.getItem("rgb4all_preview_style") as PreviewStyle) || "minimal",
   );
 
   const [bootstrap, setBootstrap] = useState<BootstrapInfo | null>(null);
@@ -222,7 +222,7 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.5-beta.4";
+  const version = status?.version || bootstrap?.version || "0.8.5-beta.5";
 
   return (
     <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>
@@ -356,6 +356,7 @@ export const App: React.FC = () => {
               onSetAccent={setAccent}
               previewStyle={previewStyle}
               onSetPreviewStyle={setPreviewStyle}
+              serviceLive={serviceLive}
               bootstrap={bootstrap}
               status={status}
               onReloadBootstrap={() => void loadBootstrap()}

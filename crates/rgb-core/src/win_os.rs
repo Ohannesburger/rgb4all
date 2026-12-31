@@ -1114,6 +1114,179 @@ pub fn read_system_disk_usage() -> Option<(f32, f32, f32)> {
     }
 }
 
+/// Read live system network throughput `(download_kbps, upload_kbps)` via `GetIfTable2` (zero drivers).
+pub fn read_system_network_kbps() -> Option<(f32, f32)> {
+    #[cfg(windows)]
+    {
+        use std::sync::{Mutex, OnceLock};
+        use std::time::Instant;
+        use windows_sys::Win32::NetworkManagement::IpHelper::{
+            FreeMibTable, GetIfTable2, MIB_IF_TABLE2,
+        };
+
+        static PREV: OnceLock<Mutex<Option<(Instant, u64, u64)>>> = OnceLock::new();
+
+        let mut table_ptr: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        let rc = unsafe { GetIfTable2(&mut table_ptr) };
+        if rc != 0 || table_ptr.is_null() {
+            return None;
+        }
+        let mut rx_total = 0u64;
+        let mut tx_total = 0u64;
+        unsafe {
+            let count = (*table_ptr).NumEntries as usize;
+            let rows = std::slice::from_raw_parts((*table_ptr).Table.as_ptr(), count);
+            for row in rows {
+                // Skip software loopback (24) and tunnel (131); keep operational interfaces (IfOperStatusUp = 1)
+                if row.Type == 24 || row.Type == 131 || row.OperStatus != 1 {
+                    continue;
+                }
+                rx_total = rx_total.saturating_add(row.InOctets);
+                tx_total = tx_total.saturating_add(row.OutOctets);
+            }
+            FreeMibTable(table_ptr as *const std::ffi::c_void);
+        }
+
+        let now = Instant::now();
+        let mutex = PREV.get_or_init(|| Mutex::new(None));
+        let mut guard = mutex.lock().ok()?;
+        let out = if let Some((prev_t, prev_rx, prev_tx)) = *guard {
+            let dt = now.duration_since(prev_t).as_secs_f64();
+            if dt > 0.05 && rx_total >= prev_rx && tx_total >= prev_tx {
+                let dl_kbps = ((rx_total - prev_rx) as f64 / 1024.0) / dt;
+                let ul_kbps = ((tx_total - prev_tx) as f64 / 1024.0) / dt;
+                Some((dl_kbps as f32, ul_kbps as f32))
+            } else {
+                Some((0.0, 0.0))
+            }
+        } else {
+            Some((0.0, 0.0))
+        };
+        *guard = Some((now, rx_total, tx_total));
+        out
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Read NVMe/SSD temperature (°C) from `\\.\PhysicalDrive0` via `IOCTL_STORAGE_QUERY_PROPERTY` (zero LHM).
+pub fn read_system_disk_temp_c() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        };
+        use windows_sys::Win32::System::Ioctl::{
+            PropertyStandardQuery, StorageDeviceTemperatureProperty, IOCTL_STORAGE_QUERY_PROPERTY,
+            STORAGE_PROPERTY_QUERY, STORAGE_TEMPERATURE_DATA_DESCRIPTOR,
+        };
+        use windows_sys::Win32::System::IO::DeviceIoControl;
+
+        for idx in 0..4 {
+            let path = format!(r"\\.\PhysicalDrive{idx}");
+            let wide: Vec<u16> = std::ffi::OsStr::new(&path)
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let handle = unsafe {
+                CreateFileW(
+                    wide.as_ptr(),
+                    0,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    std::ptr::null(),
+                    OPEN_EXISTING,
+                    0,
+                    std::ptr::null_mut(),
+                )
+            };
+            if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+                continue;
+            }
+            let query = STORAGE_PROPERTY_QUERY {
+                PropertyId: StorageDeviceTemperatureProperty,
+                QueryType: PropertyStandardQuery,
+                AdditionalParameters: [0],
+            };
+            let mut desc: STORAGE_TEMPERATURE_DATA_DESCRIPTOR = unsafe { std::mem::zeroed() };
+            let mut bytes = 0u32;
+            let ok = unsafe {
+                DeviceIoControl(
+                    handle,
+                    IOCTL_STORAGE_QUERY_PROPERTY,
+                    &query as *const _ as *const std::ffi::c_void,
+                    std::mem::size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+                    &mut desc as *mut _ as *mut std::ffi::c_void,
+                    std::mem::size_of::<STORAGE_TEMPERATURE_DATA_DESCRIPTOR>() as u32,
+                    &mut bytes,
+                    std::ptr::null_mut(),
+                )
+            };
+            unsafe {
+                CloseHandle(handle);
+            }
+            if ok != 0 && desc.InfoCount > 0 {
+                let temp = desc.TemperatureInfo[0].Temperature as f32;
+                if temp > 0.0 && temp < 120.0 {
+                    return Some(temp);
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Collect anonymized OS, hardware inventory, installed drivers, and installed apps for `User Hardware Report.json`.
+pub fn collect_extended_system_report() -> serde_json::Value {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let ps_script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$os = Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, BuildNumber, OSArchitecture
+$cs = Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer, Model, TotalPhysicalMemory
+$bios = Get-CimInstance Win32_BIOS | Select-Object Manufacturer, SMBIOSBIOSVersion, ReleaseDate
+$cpu = Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors, MaxClockSpeed
+$gpu = Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, AdapterRAM
+$ram = Get-CimInstance Win32_PhysicalMemory | Select-Object Manufacturer, PartNumber, Capacity, Speed
+$disk = Get-CimInstance Win32_DiskDrive | Select-Object Model, MediaType, Size, FirmwareRevision
+$net = Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.PhysicalAdapter -eq $true } | Select-Object Name, AdapterType, Speed
+$drv = Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName } | Select-Object DeviceName, DriverVersion, DriverProviderName | Sort-Object DeviceName -Unique | Select-Object -First 200
+$apps = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') | ForEach-Object { Get-ItemProperty $_ } | Where-Object { $_.DisplayName } | Select-Object DisplayName, DisplayVersion, Publisher | Sort-Object DisplayName -Unique
+@{
+  os_details = $os
+  hardware_inventory = @{ system = $cs; bios = $bios; cpu = $cpu; gpus = @($gpu); memory_modules = @($ram); disks = @($disk); network_adapters = @($net) }
+  installed_drivers = @($drv)
+  installed_applications = @($apps)
+} | ConvertTo-Json -Depth 4 -Compress
+"#;
+        if let Ok(out) = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", ps_script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            if out.status.success() {
+                if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+                    return val;
+                }
+            }
+        }
+        serde_json::json!({})
+    }
+    #[cfg(not(windows))]
+    {
+        serde_json::json!({})
+    }
+}
+
 /// Read Windows system uptime in seconds via `GetTickCount64`.
 pub fn read_uptime_sec() -> Option<u64> {
     #[cfg(windows)]
@@ -2449,6 +2622,9 @@ pub fn apply_equalizer_apo_profile(
                 &main_cfg,
                 format!("{existing}{sep}Include: rgb4all_eq.txt\r\n"),
             );
+        } else if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&main_cfg) {
+            // Touch config.txt mtime so Configuration Editor's Analysis Panel reloads Include: rgb4all_eq.txt live.
+            let _ = f.set_modified(std::time::SystemTime::now());
         }
     }
 
@@ -2472,7 +2648,13 @@ pub fn launch_equalizer_apo_device_selector() -> anyhow::Result<String> {
             for exe in ["DeviceSelector.exe", "Configurator.exe"] {
                 let p = base.join(exe);
                 if p.is_file() {
-                    std::process::Command::new(&p).spawn()?;
+                    let mut cmd = std::process::Command::new(&p);
+                    cmd.current_dir(&base);
+                    let plat = base.join("platforms");
+                    if plat.is_dir() {
+                        cmd.env("QT_QPA_PLATFORM_PLUGIN_PATH", &plat);
+                    }
+                    cmd.spawn()?;
                     return Ok(p.display().to_string());
                 }
             }

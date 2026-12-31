@@ -2,19 +2,24 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Cpu,
+  Download,
   Gauge,
   Lightbulb,
   Mic,
   MicOff,
   MousePointerClick,
   Play,
+  Plus,
   RefreshCw,
   Square,
+  Trash2,
+  Upload,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import {
   ButtonAction,
+  CustomVoicePreset,
   DeviceSnapshot,
   EqualizerApoProfile,
   EqualizerApoStatus,
@@ -30,7 +35,9 @@ import {
   openEqApoDeviceSelector,
   openExternalUrl,
   patchSystemAudio,
+  pickFile,
   rgbToHex,
+  saveDownloadFile,
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 import { DeviceSvg } from "../components/DeviceSvg";
@@ -93,6 +100,8 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   const [recordSec, setRecordSec] = useState(0);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [micTestErr, setMicTestErr] = useState<string | null>(null);
+  const [addingVoice, setAddingVoice] = useState(false);
+  const [newVoiceName, setNewVoiceName] = useState("");
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const audioPlayRef = useRef<HTMLAudioElement | null>(null);
 
@@ -864,22 +873,123 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                     </div>
                   )}
 
-                  {/* Microphone Voice EQ (140Hz / 400Hz / 3550Hz) */}
+                  {/* Blue VO!CE (140Hz / 400Hz / 3550Hz) */}
                   <div className="space-y-3 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold">Microphone Voice EQ (140 / 400 / 3550 Hz)</span>
-                      <button
-                        type="button"
-                        className="pill-toggle"
-                        data-on={eqApo.profile.voice_eq_enabled ? "true" : "false"}
-                        onClick={() =>
-                          void saveEqApo({
-                            ...eqApo.profile,
-                            voice_eq_enabled: !eqApo.profile.voice_eq_enabled,
-                          })
-                        }
-                      />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold">Blue VO!CE (140 / 400 / 3550 Hz)</span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setAddingVoice((v) => !v)}
+                          className="hero-ctrl px-2 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          title="Save current settings as custom Blue VO!CE preset"
+                        >
+                          <Plus size={12} />
+                          <span>Add New</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const payload = {
+                              custom_voice_presets: eqApo.profile.custom_voice_presets ?? [],
+                              active_profile: eqApo.profile,
+                            };
+                            void saveDownloadFile(
+                              "rgb4all-blue-voice.json",
+                              JSON.stringify(payload, null, 2),
+                            ).catch(() => {});
+                          }}
+                          className="hero-ctrl px-2 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          title="Export Blue VO!CE presets"
+                        >
+                          <Download size={12} />
+                          <span>Export</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void (async () => {
+                              const picked = await pickFile("Import Blue VO!CE JSON", ["json"]);
+                              if (!picked?.content) return;
+                              const parsed = JSON.parse(picked.content) as {
+                                custom_voice_presets?: CustomVoicePreset[];
+                                active_profile?: Partial<EqualizerApoProfile>;
+                              };
+                              const merged = [
+                                ...(eqApo.profile.custom_voice_presets ?? []),
+                                ...(parsed.custom_voice_presets ?? []),
+                              ];
+                              const dedup = merged.filter(
+                                (item, idx, arr) =>
+                                  arr.findIndex((x) => x.name.toLowerCase() === item.name.toLowerCase()) === idx,
+                              );
+                              await saveEqApo({
+                                ...eqApo.profile,
+                                ...(parsed.active_profile ?? {}),
+                                custom_voice_presets: dedup,
+                              });
+                            })().catch(() => {});
+                          }}
+                          className="hero-ctrl px-2 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          title="Import Blue VO!CE presets"
+                        >
+                          <Upload size={12} />
+                          <span>Import</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-toggle"
+                          data-on={eqApo.profile.voice_eq_enabled ? "true" : "false"}
+                          onClick={() =>
+                            void saveEqApo({
+                              ...eqApo.profile,
+                              voice_eq_enabled: !eqApo.profile.voice_eq_enabled,
+                            })
+                          }
+                        />
+                      </div>
                     </div>
+                    {addingVoice && (
+                      <div className="flex gap-1.5">
+                        <input
+                          type="text"
+                          value={newVoiceName}
+                          onChange={(e) => setNewVoiceName(e.target.value)}
+                          placeholder={lang === "tr" ? "Özel Blue VO!CE adı..." : "Custom Blue VO!CE name..."}
+                          className="hero-ctrl flex-1 px-2.5 text-xs outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const name = newVoiceName.trim();
+                            if (!name) return;
+                            const nextPreset: CustomVoicePreset = {
+                              name,
+                              preamp_db: eqApo.profile.voice_preamp_db,
+                              hpf_hz: eqApo.profile.voice_hpf_hz,
+                              lpf_hz: eqApo.profile.voice_lpf_hz,
+                              low_db: eqApo.profile.voice_low_db,
+                              mid_db: eqApo.profile.voice_mid_db,
+                              high_db: eqApo.profile.voice_high_db,
+                            };
+                            const existing = (eqApo.profile.custom_voice_presets ?? []).filter(
+                              (p) => p.name.toLowerCase() !== name.toLowerCase(),
+                            );
+                            void saveEqApo({
+                              ...eqApo.profile,
+                              voice_preset: name,
+                              custom_voice_presets: [...existing, nextPreset],
+                            });
+                            setNewVoiceName("");
+                            setAddingVoice(false);
+                          }}
+                          className="min-h-[36px] px-3 rounded-lg text-xs font-bold cursor-pointer"
+                          style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                        >
+                          Save
+                        </button>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-1.5">
                       {Object.entries(VOICE_PRESETS).map(([pname, spec]) => (
                         <button
@@ -910,6 +1020,53 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                         >
                           {pname}
                         </button>
+                      ))}
+                      {(eqApo.profile.custom_voice_presets ?? []).map((cp) => (
+                        <div key={cp.name} className="inline-flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void saveEqApo({
+                                ...eqApo.profile,
+                                enabled: true,
+                                voice_eq_enabled: true,
+                                voice_preset: cp.name,
+                                voice_low_db: cp.low_db,
+                                voice_mid_db: cp.mid_db,
+                                voice_high_db: cp.high_db,
+                                voice_hpf_hz: cp.hpf_hz,
+                                voice_lpf_hz: cp.lpf_hz,
+                                voice_preamp_db: cp.preamp_db,
+                              })
+                            }
+                            className="min-h-[34px] px-2.5 rounded-l-lg text-[11px] font-semibold border cursor-pointer"
+                            style={{
+                              backgroundColor:
+                                eqApo.profile.voice_preset === cp.name ? "var(--accent)" : "var(--bg-elevated)",
+                              color:
+                                eqApo.profile.voice_preset === cp.name ? "var(--accent-fg)" : "var(--text-primary)",
+                              borderColor: "var(--border-hairline)",
+                            }}
+                          >
+                            {cp.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void saveEqApo({
+                                ...eqApo.profile,
+                                custom_voice_presets: (eqApo.profile.custom_voice_presets ?? []).filter(
+                                  (p) => p.name !== cp.name,
+                                ),
+                              })
+                            }
+                            className="min-h-[34px] px-1.5 rounded-r-lg border border-l-0 cursor-pointer"
+                            style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)", color: "var(--accent-neg, var(--danger))" }}
+                            title="Delete custom preset"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
                       ))}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

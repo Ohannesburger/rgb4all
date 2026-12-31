@@ -115,7 +115,18 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
       <div key={dev.id} className="hero-card p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-sm font-semibold truncate">{dev.name}</div>
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="text-sm font-semibold truncate">{dev.name}</div>
+              {dev.state === "Charging" && (
+                <span
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0"
+                  style={{ backgroundColor: "rgba(34, 197, 94, 0.16)", color: "#22c55e", border: "1px solid rgba(34, 197, 94, 0.45)" }}
+                >
+                  <span className="w-2 h-2 rounded-full charge-pulse" style={{ backgroundColor: "#22c55e" }} />
+                  {t.charging}
+                </span>
+              )}
+            </div>
             <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
               {dev.brand} · {dev.connection}
             </div>

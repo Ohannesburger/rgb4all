@@ -561,16 +561,37 @@ pub fn schedule_clean_restart(
 }
 
 mod progress_ui {
+    use std::sync::{Mutex, OnceLock};
+
+    static PROGRESS: OnceLock<Mutex<(u32, String)>> = OnceLock::new();
+
+    pub fn current_progress() -> (u32, String) {
+        PROGRESS
+            .get_or_init(|| Mutex::new((0, String::new())))
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| (0, String::new()))
+    }
+
     pub struct UpdateProgressWindow;
     impl UpdateProgressWindow {
-        pub fn show(_initial_status: &str) -> Self {
+        pub fn show(initial_status: &str) -> Self {
+            let m = PROGRESS.get_or_init(|| Mutex::new((0, String::new())));
+            if let Ok(mut g) = m.lock() {
+                *g = (10, initial_status.to_string());
+            }
             Self
         }
-        pub fn set_progress(&self, _pct: u32, _status: &str) {}
+        pub fn set_progress(&self, pct: u32, status: &str) {
+            let m = PROGRESS.get_or_init(|| Mutex::new((0, String::new())));
+            if let Ok(mut g) = m.lock() {
+                *g = (pct.min(100), status.to_string());
+            }
+        }
     }
 }
 
-pub use progress_ui::UpdateProgressWindow;
+pub use progress_ui::{current_progress as current_update_progress, UpdateProgressWindow};
 
 pub fn spawn_elevated_update_apply(
     exe_path: &Path,

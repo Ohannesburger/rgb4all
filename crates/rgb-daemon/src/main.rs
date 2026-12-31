@@ -308,6 +308,7 @@ pub(crate) fn build_diag_report(cfg: &AppConfig) -> serde_json::Value {
     let pawnio = setup::check_pawnio_status();
     let nvapi_available = setup::check_nvapi_available();
     let conflicts = automation::detect_vendor_conflicts();
+    let sys_ext = rgb_core::win_os::collect_extended_system_report();
 
     // Strictly anonymized hardware report: no IP, MAC, hostname, username, serial, or paths.
     serde_json::json!({
@@ -316,6 +317,10 @@ pub(crate) fn build_diag_report(cfg: &AppConfig) -> serde_json::Value {
         "version": APP_VERSION,
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
+        "os_details": sys_ext.get("os_details").cloned().unwrap_or(serde_json::Value::Null),
+        "hardware_inventory": sys_ext.get("hardware_inventory").cloned().unwrap_or(serde_json::Value::Null),
+        "installed_drivers": sys_ext.get("installed_drivers").cloned().unwrap_or(serde_json::Value::Null),
+        "installed_applications": sys_ext.get("installed_applications").cloned().unwrap_or(serde_json::Value::Null),
         "pawnio": pawnio,
         "nvapi_available": nvapi_available,
         "vendor_conflicts": conflicts,

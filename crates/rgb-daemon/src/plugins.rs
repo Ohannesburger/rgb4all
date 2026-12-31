@@ -625,7 +625,13 @@ impl PluginManager {
                 let low = format!("{} {}", t.id, t.name).to_ascii_lowercase();
                 low.contains("nvme") || low.contains("ssd") || low.contains("disk") || low.contains("drive")
             })
-            .and_then(|t| t.temp_c);
+            .and_then(|t| t.temp_c)
+            .or_else(rgb_core::win_os::read_system_disk_temp_c);
+        let win_net = if lhm.net_download_kbps.is_none() && lhm.net_upload_kbps.is_none() {
+            rgb_core::win_os::read_system_network_kbps()
+        } else {
+            None
+        };
         let pawnio_active = self
             .fan_pawnio
             .lock()
@@ -676,8 +682,8 @@ impl PluginManager {
             },
             network: rgb_core::NetworkTelemetry {
                 name: None,
-                download_kbps: lhm.net_download_kbps,
-                upload_kbps: lhm.net_upload_kbps,
+                download_kbps: lhm.net_download_kbps.or_else(|| win_net.map(|(d, _)| d)),
+                upload_kbps: lhm.net_upload_kbps.or_else(|| win_net.map(|(_, u)| u)),
             },
             liquid_temp_c: liquid_temp,
             pc_power_w: pc_power,

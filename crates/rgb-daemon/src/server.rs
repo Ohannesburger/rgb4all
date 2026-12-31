@@ -234,6 +234,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/profiles/:name/apply", post(post_apply_profile))
         .route("/api/update/check", get(get_update_check))
         .route("/api/update/apply", post(post_update_apply))
+        .route("/api/update/status", get(get_update_status))
+        .route("/api/service/stop", post(post_service_stop))
         .route("/api/plugins/battery", get(get_battery_plugin))
         .route("/api/plugins/battery/install", post(post_battery_install))
         .route("/api/plugins/battery/uninstall", post(post_battery_uninstall))
@@ -854,6 +856,19 @@ async fn get_update_check(
             Json(serde_json::json!({ "error": e.to_string() })),
         )),
     }
+}
+
+async fn get_update_status() -> Json<serde_json::Value> {
+    let (pct, status) = crate::updater::current_update_progress();
+    Json(serde_json::json!({ "pct": pct, "status": status }))
+}
+
+async fn post_service_stop() -> Json<serde_json::Value> {
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        std::process::exit(0);
+    });
+    Json(serde_json::json!({ "ok": true }))
 }
 
 async fn post_update_apply(

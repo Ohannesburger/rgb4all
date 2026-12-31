@@ -317,6 +317,16 @@ export interface SystemAudioPatch {
   mic_muted?: boolean;
 }
 
+export interface CustomVoicePreset {
+  name: string;
+  preamp_db: number;
+  hpf_hz: number;
+  lpf_hz: number;
+  low_db: number;
+  mid_db: number;
+  high_db: number;
+}
+
 export interface EqualizerApoProfile {
   enabled: boolean;
   voice_eq_enabled: boolean;
@@ -334,6 +344,7 @@ export interface EqualizerApoProfile {
   surround_enabled: boolean;
   surround_mode: string;
   super_stereo: string;
+  custom_voice_presets?: CustomVoicePreset[];
 }
 
 export interface EqualizerApoStatus {
@@ -658,7 +669,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5-beta.4",
+    version: "0.8.5-beta.5",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -815,6 +826,12 @@ export async function runUninstall(plan: UninstallPlan): Promise<string> {
 export async function startLocalDaemon(): Promise<void> {
   await tauriInvoke("start_local_daemon");
 }
+
+export const stopLocalDaemon = () =>
+  daemonRequest<{ ok: boolean }>("POST", "/api/service/stop", {});
+
+export const getUpdateStatus = () =>
+  daemonRequest<{ pct: number; status: string }>("GET", "/api/update/status");
 
 export async function saveDownloadFile(filename: string, content: string): Promise<string> {
   const t = getTauri();

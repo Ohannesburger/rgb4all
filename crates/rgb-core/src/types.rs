@@ -352,6 +352,23 @@ pub struct SystemAudioPatch {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomVoicePreset {
+    pub name: String,
+    #[serde(default)]
+    pub preamp_db: f32,
+    #[serde(default = "default_hpf_hz")]
+    pub hpf_hz: f32,
+    #[serde(default)]
+    pub lpf_hz: f32,
+    #[serde(default)]
+    pub low_db: f32,
+    #[serde(default)]
+    pub mid_db: f32,
+    #[serde(default)]
+    pub high_db: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EqualizerApoProfile {
     #[serde(default)]
     pub enabled: bool,
@@ -385,6 +402,8 @@ pub struct EqualizerApoProfile {
     pub surround_mode: String,
     #[serde(default)]
     pub super_stereo: String,
+    #[serde(default)]
+    pub custom_voice_presets: Vec<CustomVoicePreset>,
 }
 
 fn default_hpf_hz() -> f32 {
@@ -410,6 +429,7 @@ impl Default for EqualizerApoProfile {
             surround_enabled: false,
             surround_mode: "gaming".to_string(),
             super_stereo: "off".to_string(),
+            custom_voice_presets: Vec::new(),
         }
     }
 }
@@ -995,7 +1015,7 @@ fn default_profiles() -> Vec<Profile> {
             name: "Red".into(),
             brightness: 100,
             effect: Effect::Static {
-                color: RgbColor::new(213, 0, 28),
+                color: RgbColor::new(255, 0, 0),
             },
             overrides: HashMap::new(),
         },
