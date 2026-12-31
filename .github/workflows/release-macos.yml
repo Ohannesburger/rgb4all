@@ -1,0 +1,123 @@
+name: Release macOS Beta
+
+on:
+  push:
+    tags:
+      - "v*-macos*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust stable toolchain (Apple Silicon + Intel)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Setup Node & build ui-web frontend
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+
+      - name: Build ui-web
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.15.9 --activate
+          pnpm --dir ui-web install --frozen-lockfile
+          pnpm --dir ui-web build
+
+      - name: Run unit tests
+        run: cargo test --workspace --locked
+
+      - name: Build universal macOS binary
+        run: |
+          cargo build --release --bin rgb4all --locked --target aarch64-apple-darwin
+          cargo build --release --bin rgb4all --locked --target x86_64-apple-darwin
+          mkdir -p dist-macos
+          lipo -create \
+            target/aarch64-apple-darwin/release/rgb4all \
+            target/x86_64-apple-darwin/release/rgb4all \
+            -output dist-macos/rgb4all
+
+      - name: Assemble rgb4all.app bundle & universal DMG
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME:-v0.8.5-macos-beta.1}"
+          VER="${TAG#v}"
+          APP="dist-macos/rgb4all.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp dist-macos/rgb4all "$APP/Contents/MacOS/rgb4all"
+          chmod +x "$APP/Contents/MacOS/rgb4all"
+
+          # Build AppIcon.icns from assets/logo-icon.png
+          ICONSET="dist-macos/AppIcon.iconset"
+          mkdir -p "$ICONSET"
+          for sz in 16 32 64 128 256 512; do
+            sips -z $sz $sz assets/logo-icon.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+          done
+          sips -z 32 32 assets/logo-icon.png --out "$ICONSET/icon_16x16@2x.png" >/dev/null
+          sips -z 64 64 assets/logo-icon.png --out "$ICONSET/icon_32x32@2x.png" >/dev/null
+          sips -z 256 256 assets/logo-icon.png --out "$ICONSET/icon_128x128@2x.png" >/dev/null
+          sips -z 512 512 assets/logo-icon.png --out "$ICONSET/icon_256x256@2x.png" >/dev/null
+          sips -z 1024 1024 assets/logo-icon.png --out "$ICONSET/icon_512x512@2x.png" >/dev/null
+          iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns" || true
+
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>rgb4all</string>
+            <key>CFBundleDisplayName</key><string>rgb4all</string>
+            <key>CFBundleIdentifier</key><string>com.rgb4all.app</string>
+            <key>CFBundleVersion</key><string>${VER}</string>
+            <key>CFBundleShortVersionString</key><string>0.8.5</string>
+            <key>CFBundleExecutable</key><string>rgb4all</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+          codesign --force --deep --sign - "$APP" || true
+
+          DMG_STAGE="dist-macos/dmg-stage"
+          mkdir -p "$DMG_STAGE"
+          cp -R "$APP" "$DMG_STAGE/rgb4all.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+
+          DMG="rgb4all-${TAG}-universal.dmg"
+          hdiutil create -volname "rgb4all ${TAG}" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG"
+          shasum -a 256 "$DMG" > SHA256SUMS-macos.txt
+
+      - name: Publish macOS Beta Pre-Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        with:
+          prerelease: true
+          name: "rgb4all ${GITHUB_REF_NAME} (macOS Beta 1)"
+          files: |
+            rgb4all-*-universal.dmg
+            SHA256SUMS-macos.txt
+          body: |
+            ## rgb4all macOS Beta 1 (Unsigned Universal `.dmg`)
+
+            First preliminary macOS build (`aarch64` Apple Silicon + `x86_64` Intel) using Apple's native **IOKit HID** framework (no extra kernel drivers required).
+
+            ### First Launch (Gatekeeper & Permissions)
+            1. Drag `rgb4all.app` into **Applications**.
+            2. Because this beta build is unsigned (ad-hoc signed), run once if blocked:
+               ```bash
+               xattr -cr /Applications/rgb4all.app
+               ```
+               Or go to **System Settings → Privacy & Security → Open Anyway**.
+            3. Grant **Input Monitoring** under *System Settings → Privacy & Security → Input Monitoring* so `IOHIDManager` can read/write Logitech/Razer/SteelSeries/QMK devices.

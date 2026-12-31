@@ -684,7 +684,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5-beta.8",
+    version: "0.8.5-macos-beta.1",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,

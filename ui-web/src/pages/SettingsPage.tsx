@@ -281,10 +281,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.5-beta.8";
+  const versionStr = status?.version || bootstrap?.version || "0.8.5-macos-beta.1";
+
+  const isMac = typeof navigator !== "undefined" && navigator.userAgent.includes("Mac");
 
   return (
     <div className="page-fluid space-y-3.5">
+      {isMac && (
+        <div
+          className="hero-card p-3.5 text-xs flex flex-wrap items-center justify-between gap-2 border"
+          style={{ borderColor: "var(--accent)", backgroundColor: "var(--accent-soft)" }}
+        >
+          <span>
+            <strong>macOS Beta 1 (IOKit HID):</strong>{" "}
+            {lang === "tr"
+              ? "USB/Bluetooth cihazlar için Sistem Ayarları → Gizlilik ve Güvenlik → Giriş İzleme iznini açın."
+              : "Grant Input Monitoring under System Settings → Privacy & Security → Input Monitoring for USB/BT devices."}
+          </span>
+        </div>
+      )}
       {notice && (
         <div
           className="fixed top-16 right-5 z-50 max-w-md hero-card px-4 py-2.5 text-xs flex items-center justify-between gap-3 shadow-xl"

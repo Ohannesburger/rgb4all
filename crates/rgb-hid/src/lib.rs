@@ -402,7 +402,348 @@ mod win {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::HidDeviceInfo;
+    use anyhow::{bail, Result};
+    use std::ffi::{c_char, c_void, CStr, CString};
+    use std::ptr::{null, null_mut};
+    use std::sync::Mutex;
+
+    type CFTypeRef = *const c_void;
+    type CFAllocatorRef = *const c_void;
+    type CFSetRef = *const c_void;
+    type CFStringRef = *const c_void;
+    type CFNumberRef = *const c_void;
+    type IOHIDManagerRef = *mut c_void;
+    type IOHIDDeviceRef = *mut c_void;
+    type IOReturn = i32;
+    type CFIndex = isize;
+
+    const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+    const K_CF_NUMBER_SINT32_TYPE: CFIndex = 3;
+    const K_IO_RETURN_SUCCESS: IOReturn = 0;
+    const K_IO_HID_REPORT_TYPE_OUTPUT: u32 = 1;
+    const K_IO_HID_REPORT_TYPE_FEATURE: u32 = 2;
+    const K_IO_HID_OPTIONS_NONE: u32 = 0;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(cf: CFTypeRef);
+        fn CFSetGetCount(the_set: CFSetRef) -> CFIndex;
+        fn CFSetGetValues(the_set: CFSetRef, values: *mut *const c_void);
+        fn CFStringCreateWithCString(
+            alloc: CFAllocatorRef,
+            c_str: *const c_char,
+            encoding: u32,
+        ) -> CFStringRef;
+        fn CFStringGetCString(
+            the_string: CFStringRef,
+            buffer: *mut c_char,
+            buffer_size: CFIndex,
+            encoding: u32,
+        ) -> bool;
+        fn CFNumberGetValue(
+            number: CFNumberRef,
+            the_type: CFIndex,
+            value_ptr: *mut c_void,
+        ) -> bool;
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOHIDManagerCreate(allocator: CFAllocatorRef, options: u32) -> IOHIDManagerRef;
+        fn IOHIDManagerSetDeviceMatching(manager: IOHIDManagerRef, matching: CFTypeRef);
+        fn IOHIDManagerOpen(manager: IOHIDManagerRef, options: u32) -> IOReturn;
+        fn IOHIDManagerClose(manager: IOHIDManagerRef, options: u32) -> IOReturn;
+        fn IOHIDManagerCopyDevices(manager: IOHIDManagerRef) -> CFSetRef;
+        fn IOHIDDeviceGetProperty(device: IOHIDDeviceRef, key: CFStringRef) -> CFTypeRef;
+        fn IOHIDDeviceOpen(device: IOHIDDeviceRef, options: u32) -> IOReturn;
+        fn IOHIDDeviceClose(device: IOHIDDeviceRef, options: u32) -> IOReturn;
+        fn IOHIDDeviceSetReport(
+            device: IOHIDDeviceRef,
+            report_type: u32,
+            report_id: CFIndex,
+            report: *const u8,
+            report_length: CFIndex,
+        ) -> IOReturn;
+        fn IOHIDDeviceGetReport(
+            device: IOHIDDeviceRef,
+            report_type: u32,
+            report_id: CFIndex,
+            report: *mut u8,
+            p_report_length: *mut CFIndex,
+        ) -> IOReturn;
+    }
+
+    unsafe fn cf_prop_i32(dev: IOHIDDeviceRef, key_ascii: &str) -> Option<i32> {
+        let ckey = CString::new(key_ascii).ok()?;
+        let cfkey = CFStringCreateWithCString(null(), ckey.as_ptr(), K_CF_STRING_ENCODING_UTF8);
+        if cfkey.is_null() {
+            return None;
+        }
+        let val = IOHIDDeviceGetProperty(dev, cfkey);
+        CFRelease(cfkey);
+        if val.is_null() {
+            return None;
+        }
+        let mut out: i32 = 0;
+        if CFNumberGetValue(val, K_CF_NUMBER_SINT32_TYPE, &mut out as *mut i32 as *mut c_void) {
+            Some(out)
+        } else {
+            None
+        }
+    }
+
+    unsafe fn cf_prop_string(dev: IOHIDDeviceRef, key_ascii: &str) -> Option<String> {
+        let ckey = CString::new(key_ascii).ok()?;
+        let cfkey = CFStringCreateWithCString(null(), ckey.as_ptr(), K_CF_STRING_ENCODING_UTF8);
+        if cfkey.is_null() {
+            return None;
+        }
+        let val = IOHIDDeviceGetProperty(dev, cfkey);
+        CFRelease(cfkey);
+        if val.is_null() {
+            return None;
+        }
+        let mut buf = [0i8; 256];
+        if CFStringGetCString(val, buf.as_mut_ptr(), buf.len() as CFIndex, K_CF_STRING_ENCODING_UTF8)
+        {
+            let s = CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned();
+            if s.is_empty() { None } else { Some(s) }
+        } else {
+            None
+        }
+    }
+
+    unsafe fn collect_raw_devices() -> (IOHIDManagerRef, Vec<(HidDeviceInfo, IOHIDDeviceRef)>) {
+        let mgr = IOHIDManagerCreate(null(), K_IO_HID_OPTIONS_NONE);
+        if mgr.is_null() {
+            return (null_mut(), Vec::new());
+        }
+        IOHIDManagerSetDeviceMatching(mgr, null());
+        let _ = IOHIDManagerOpen(mgr, K_IO_HID_OPTIONS_NONE);
+        let set = IOHIDManagerCopyDevices(mgr);
+        if set.is_null() {
+            return (mgr, Vec::new());
+        }
+        let count = CFSetGetCount(set).max(0) as usize;
+        let mut vals: Vec<*const c_void> = vec![null(); count];
+        if count > 0 {
+            CFSetGetValues(set, vals.as_mut_ptr());
+        }
+        let mut out = Vec::with_capacity(count);
+        for (idx, ptr) in vals.into_iter().enumerate() {
+            if ptr.is_null() {
+                continue;
+            }
+            let dev = ptr as IOHIDDeviceRef;
+            let vid = cf_prop_i32(dev, "VendorID").unwrap_or(0) as u16;
+            let pid = cf_prop_i32(dev, "ProductID").unwrap_or(0) as u16;
+            if vid == 0 && pid == 0 {
+                continue;
+            }
+            let usage_page = cf_prop_i32(dev, "PrimaryUsagePage").unwrap_or(0) as u16;
+            let usage = cf_prop_i32(dev, "PrimaryUsage").unwrap_or(0) as u16;
+            let input_report_len = cf_prop_i32(dev, "MaxInputReportSize").unwrap_or(0).max(0) as u16;
+            let output_report_len =
+                cf_prop_i32(dev, "MaxOutputReportSize").unwrap_or(0).max(0) as u16;
+            let feature_report_len =
+                cf_prop_i32(dev, "MaxFeatureReportSize").unwrap_or(0).max(0) as u16;
+            let product_string = cf_prop_string(dev, "Product");
+            let manufacturer_string = cf_prop_string(dev, "Manufacturer");
+            let path = format!("iokit://{vid:04x}:{pid:04x}:{usage_page:04x}:{usage:04x}:{idx}");
+            out.push((
+                HidDeviceInfo {
+                    path,
+                    vid,
+                    pid,
+                    usage_page,
+                    usage,
+                    input_report_len,
+                    output_report_len,
+                    feature_report_len,
+                    product_string,
+                    manufacturer_string,
+                },
+                dev,
+            ));
+        }
+        CFRelease(set);
+        (mgr, out)
+    }
+
+    pub fn enumerate_hid_devices() -> Vec<HidDeviceInfo> {
+        unsafe {
+            let (mgr, devs) = collect_raw_devices();
+            let list = devs.into_iter().map(|(info, _)| info).collect();
+            if !mgr.is_null() {
+                let _ = IOHIDManagerClose(mgr, K_IO_HID_OPTIONS_NONE);
+                CFRelease(mgr);
+            }
+            list
+        }
+    }
+
+    pub struct HidDevice {
+        pub info: HidDeviceInfo,
+        manager: IOHIDManagerRef,
+        device: IOHIDDeviceRef,
+        io_lock: Mutex<()>,
+    }
+
+    unsafe impl Send for HidDevice {}
+    unsafe impl Sync for HidDevice {}
+
+    impl Drop for HidDevice {
+        fn drop(&mut self) {
+            unsafe {
+                if !self.device.is_null() {
+                    let _ = IOHIDDeviceClose(self.device, K_IO_HID_OPTIONS_NONE);
+                }
+                if !self.manager.is_null() {
+                    let _ = IOHIDManagerClose(self.manager, K_IO_HID_OPTIONS_NONE);
+                    CFRelease(self.manager);
+                }
+            }
+        }
+    }
+
+    impl HidDevice {
+        pub fn open(info: HidDeviceInfo) -> Result<Self> {
+            unsafe {
+                let (mgr, devs) = collect_raw_devices();
+                if mgr.is_null() {
+                    bail!("IOHIDManagerCreate failed on macOS");
+                }
+                let matched = devs
+                    .into_iter()
+                    .find(|(d, _)| {
+                        d.path == info.path
+                            || (d.vid == info.vid
+                                && d.pid == info.pid
+                                && d.usage_page == info.usage_page
+                                && d.usage == info.usage)
+                    })
+                    .map(|(_, dev)| dev);
+                let Some(dev) = matched else {
+                    let _ = IOHIDManagerClose(mgr, K_IO_HID_OPTIONS_NONE);
+                    CFRelease(mgr);
+                    bail!("IOKit HID device not found: {}", info.path);
+                };
+                let rc = IOHIDDeviceOpen(dev, K_IO_HID_OPTIONS_NONE);
+                if rc != K_IO_RETURN_SUCCESS {
+                    let _ = IOHIDManagerClose(mgr, K_IO_HID_OPTIONS_NONE);
+                    CFRelease(mgr);
+                    bail!(
+                        "IOHIDDeviceOpen failed (0x{:08X}) — grant Input Monitoring in macOS Privacy & Security",
+                        rc as u32
+                    );
+                }
+                Ok(Self {
+                    info,
+                    manager: mgr,
+                    device: dev,
+                    io_lock: Mutex::new(()),
+                })
+            }
+        }
+
+        pub fn write_report(&self, data: &[u8]) -> Result<usize> {
+            if data.is_empty() {
+                bail!("Empty HID output report");
+            }
+            let _g = self.io_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let report_id = data[0] as CFIndex;
+            let rc = unsafe {
+                IOHIDDeviceSetReport(
+                    self.device,
+                    K_IO_HID_REPORT_TYPE_OUTPUT,
+                    report_id,
+                    data.as_ptr(),
+                    data.len() as CFIndex,
+                )
+            };
+            if rc != K_IO_RETURN_SUCCESS {
+                bail!("IOHIDDeviceSetReport failed (0x{:08X})", rc as u32);
+            }
+            Ok(data.len())
+        }
+
+        pub fn read_report(&self, buf: &mut [u8]) -> Result<usize> {
+            self.read_report_timeout(buf, 0)
+        }
+
+        pub fn read_report_timeout(&self, buf: &mut [u8], _timeout_ms: u32) -> Result<usize> {
+            let _g = self.io_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut len = buf.len() as CFIndex;
+            let report_id = buf.first().copied().unwrap_or(0) as CFIndex;
+            let rc = unsafe {
+                IOHIDDeviceGetReport(
+                    self.device,
+                    0, // input report
+                    report_id,
+                    buf.as_mut_ptr(),
+                    &mut len,
+                )
+            };
+            if rc != K_IO_RETURN_SUCCESS {
+                bail!("IOHIDDeviceGetReport(input) returned 0x{:08X}", rc as u32);
+            }
+            Ok(len.max(0) as usize)
+        }
+
+        pub fn send_feature_report(&self, data: &[u8]) -> Result<()> {
+            if data.is_empty() {
+                bail!("Empty HID feature report");
+            }
+            let _g = self.io_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let report_id = data[0] as CFIndex;
+            let rc = unsafe {
+                IOHIDDeviceSetReport(
+                    self.device,
+                    K_IO_HID_REPORT_TYPE_FEATURE,
+                    report_id,
+                    data.as_ptr(),
+                    data.len() as CFIndex,
+                )
+            };
+            if rc != K_IO_RETURN_SUCCESS {
+                bail!("IOHIDDeviceSetReport(feature) failed (0x{:08X})", rc as u32);
+            }
+            Ok(())
+        }
+
+        pub fn get_feature_report(&self, buf: &mut [u8]) -> Result<()> {
+            let _g = self.io_lock.lock().unwrap_or_else(|e| e.into_inner());
+            let mut len = buf.len() as CFIndex;
+            let report_id = buf.first().copied().unwrap_or(0) as CFIndex;
+            let rc = unsafe {
+                IOHIDDeviceGetReport(
+                    self.device,
+                    K_IO_HID_REPORT_TYPE_FEATURE,
+                    report_id,
+                    buf.as_mut_ptr(),
+                    &mut len,
+                )
+            };
+            if rc != K_IO_RETURN_SUCCESS {
+                bail!("IOHIDDeviceGetReport(feature) failed (0x{:08X})", rc as u32);
+            }
+            Ok(())
+        }
+
+        pub fn write_padded(&self, payload: &[u8]) -> Result<usize> {
+            let target_len = (self.info.output_report_len as usize).max(payload.len());
+            let mut buf = vec![0u8; target_len];
+            let n = payload.len().min(buf.len());
+            buf[..n].copy_from_slice(&payload[..n]);
+            self.write_report(&buf)
+        }
+    }
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 mod stub {
     use super::HidDeviceInfo;
     use anyhow::{bail, Result};
@@ -443,5 +784,8 @@ mod stub {
 #[cfg(windows)]
 pub use win::{enumerate_hid_devices, HidDevice};
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub use mac::{enumerate_hid_devices, HidDevice};
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 pub use stub::{enumerate_hid_devices, HidDevice};
