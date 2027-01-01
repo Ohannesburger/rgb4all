@@ -1243,7 +1243,37 @@ pub fn read_system_disk_temp_c() -> Option<f32> {
     }
 }
 
-/// Collect anonymized OS, hardware inventory, installed drivers, and installed apps for `User Hardware Report.json`.
+/// Detect x86/x86_64 CPU instruction set extensions safely via Rust runtime feature detection.
+fn collect_cpu_isa_features() -> serde_json::Value {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        serde_json::json!({
+            "sse2": std::arch::is_x86_feature_detected!("sse2"),
+            "sse3": std::arch::is_x86_feature_detected!("sse3"),
+            "ssse3": std::arch::is_x86_feature_detected!("ssse3"),
+            "sse4_1": std::arch::is_x86_feature_detected!("sse4.1"),
+            "sse4_2": std::arch::is_x86_feature_detected!("sse4.2"),
+            "aes": std::arch::is_x86_feature_detected!("aes"),
+            "avx": std::arch::is_x86_feature_detected!("avx"),
+            "avx2": std::arch::is_x86_feature_detected!("avx2"),
+            "avx512f": std::arch::is_x86_feature_detected!("avx512f"),
+            "avx512vnni": std::arch::is_x86_feature_detected!("avx512vnni"),
+            "sha": std::arch::is_x86_feature_detected!("sha"),
+            "bmi1": std::arch::is_x86_feature_detected!("bmi1"),
+            "bmi2": std::arch::is_x86_feature_detected!("bmi2"),
+            "f16c": std::arch::is_x86_feature_detected!("f16c"),
+            "fma": std::arch::is_x86_feature_detected!("fma"),
+            "cmpxchg16b": std::arch::is_x86_feature_detected!("cmpxchg16b"),
+        })
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        serde_json::json!({})
+    }
+}
+
+/// Collect anonymized OS, Steam Survey-style hardware inventory, security, display, audio,
+/// storage summary, installed drivers, and installed apps for `User Hardware Report.json` (Zero-PII).
 pub fn collect_extended_system_report() -> serde_json::Value {
     #[cfg(windows)]
     {
@@ -1259,19 +1289,140 @@ try {{
   $o = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
   if ($o) {{ $osObj = @{{ caption = [string]$o.Caption; version = [string]$o.Version; build = [string]$o.BuildNumber; arch = [string]$o.OSArchitecture }} }}
 }} catch {{}}
+
 $hwObj = @{{}}
+$secObj = @{{ form_factor = 'Unknown'; touch_input = $false; ntfs = $false; secure_boot = 'Unsupported'; tpm_version = 'Unavailable' }}
+$cpuFeat = @{{}}
+$dispObj = @{{ gpus = @(); monitor_count = 0; primary_resolution = ''; desktop_resolution = ''; primary_display_size_cm = '' }}
+$audioList = @()
+$storageObj = @{{ total_space_mb = 0; largest_free_mb = 0; ssd_count = 0; hdd_count = 0; removable_count = 0 }}
+$uiLocale = @{{ name = ''; display_name = '' }}
+
 try {{
   $cs = Get-CimInstance Win32_ComputerSystem | Select-Object -First 1
   if ($cs) {{ $hwObj.system = @{{ manufacturer = [string]$cs.Manufacturer; model = [string]$cs.Model; total_ram_bytes = [uint64]$cs.TotalPhysicalMemory }} }}
   $b = Get-CimInstance Win32_BIOS | Select-Object -First 1
   if ($b) {{ $hwObj.bios = @{{ manufacturer = [string]$b.Manufacturer; version = [string]$b.SMBIOSBIOSVersion }} }}
   $c = Get-CimInstance Win32_Processor | Select-Object -First 1
-  if ($c) {{ $hwObj.cpu = @{{ name = [string]$c.Name; cores = [int]$c.NumberOfCores; threads = [int]$c.NumberOfLogicalProcessors; max_mhz = [int]$c.MaxClockSpeed }} }}
+  if ($c) {{
+    $hwObj.cpu = @{{ name = [string]$c.Name; cores = [int]$c.NumberOfCores; threads = [int]$c.NumberOfLogicalProcessors; max_mhz = [int]$c.MaxClockSpeed }}
+    $cpuFeat = @{{
+      vendor = [string]$c.Manufacturer
+      brand = ([string]$c.Name).Trim()
+      family = [int]$c.Family
+      model_level = [int]$c.Level
+      stepping = [int]$c.Revision
+      base_mhz = [int]$c.MaxClockSpeed
+      physical_cores = [int]$c.NumberOfCores
+      logical_cores = [int]$c.NumberOfLogicalProcessors
+      hyper_threading = ([int]$c.NumberOfLogicalProcessors -gt [int]$c.NumberOfCores)
+    }}
+  }}
   $hwObj.gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {{ @{{ name = [string]$_.Name; driver_version = [string]$_.DriverVersion; vram_bytes = [uint64]$_.AdapterRAM }} }})
   $hwObj.memory_modules = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {{ @{{ manufacturer = [string]$_.Manufacturer; part_number = ([string]$_.PartNumber).Trim(); capacity_bytes = [uint64]$_.Capacity; speed_mhz = [int]$_.Speed }} }})
   $hwObj.disks = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {{ @{{ model = [string]$_.Model; media_type = [string]$_.MediaType; size_bytes = [uint64]$_.Size; firmware = [string]$_.FirmwareRevision }} }})
   $hwObj.network_adapters = @(Get-CimInstance Win32_NetworkAdapter | Where-Object {{ $_.PhysicalAdapter -eq $true }} | ForEach-Object {{ @{{ name = [string]$_.Name; adapter_type = [string]$_.AdapterType }} }})
 }} catch {{}}
+
+try {{
+  $enc = Get-CimInstance Win32_SystemEnclosure | Select-Object -First 1
+  if ($enc -and $enc.ChassisTypes) {{
+    $ct = [int]($enc.ChassisTypes | Select-Object -First 1)
+    if ($ct -in 8,9,10,14,31,32) {{ $secObj.form_factor = 'Laptop' }}
+    elseif ($ct -in 30) {{ $secObj.form_factor = 'Tablet' }}
+    elseif ($ct -in 3,4,5,6,7,15,16,35,36) {{ $secObj.form_factor = 'Desktop' }}
+  }}
+  $vol = Get-Volume -DriveLetter C -ErrorAction SilentlyContinue
+  if ($vol) {{ $secObj.ntfs = ([string]$vol.FileSystem -eq 'NTFS') }}
+  $sb = $null
+  try {{ $sb = Confirm-SecureBootUEFI -ErrorAction Stop; $secObj.secure_boot = if ($sb) {{ 'Enabled' }} else {{ 'Disabled' }} }} catch {{ $secObj.secure_boot = 'Unsupported' }}
+  $tpm = Get-CimInstance -Namespace root\cimv2\Security\MicrosoftTpm -ClassName Win32_Tpm -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($tpm -and $tpm.SpecVersion) {{ $secObj.tpm_version = ([string]$tpm.SpecVersion).Split(',')[0].Trim() }}
+  $touch = @(Get-PnpDevice -Class HIDClass -Status OK -ErrorAction SilentlyContinue | Where-Object {{ $_.FriendlyName -match 'touch screen|touchscreen|digitizer' }})
+  $secObj.touch_input = ($touch.Count -gt 0)
+}} catch {{}}
+
+try {{
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $screens = [System.Windows.Forms.Screen]::AllScreens
+  if ($screens) {{ $dispObj.monitor_count = [int]$screens.Length }}
+  if ($vs) {{ $dispObj.desktop_resolution = ('{{0}} x {{1}}' -f $vs.Width, $vs.Height) }}
+  $ps = [System.Windows.Forms.Screen]::PrimaryScreen
+  if ($ps) {{ $dispObj.primary_resolution = ('{{0}} x {{1}}' -f $ps.Bounds.Width, $ps.Bounds.Height) }}
+}} catch {{}}
+
+try {{
+  $mon = Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBasicDisplayParams -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($mon -and $mon.MaxHorizontalImageSize -gt 0 -and $mon.MaxVerticalImageSize -gt 0) {{
+    $dispObj.primary_display_size_cm = ('{{0}} x {{1}} cm' -f $mon.MaxHorizontalImageSize, $mon.MaxVerticalImageSize)
+  }}
+}} catch {{}}
+
+try {{
+  $gpuList = @()
+  foreach ($g in (Get-CimInstance Win32_VideoController)) {{
+    $pnp = [string]$g.PNPDeviceID
+    $vid = ''; $did = ''; $rev = ''
+    if ($pnp -match 'VEN_([0-9A-Fa-f]{{4}})') {{ $vid = '0x' + $Matches[1].ToLower() }}
+    if ($pnp -match 'DEV_([0-9A-Fa-f]{{4}})') {{ $did = '0x' + $Matches[1].ToLower() }}
+    if ($pnp -match 'REV_([0-9A-Fa-f]{{2}})') {{ $rev = '0x' + $Matches[1].ToLower() }}
+    $dd = ''
+    if ($g.DriverDate) {{ try {{ $dd = ([datetime]$g.DriverDate).ToString('yyyy-MM-dd') }} catch {{}} }}
+    $vramMb = [int]([math]::Round(([double]$g.AdapterRAM) / 1MB))
+    if ($g.CurrentHorizontalResolution -and $g.CurrentVerticalResolution -and -not $dispObj.primary_resolution) {{
+      $dispObj.primary_resolution = ('{{0}} x {{1}}' -f $g.CurrentHorizontalResolution, $g.CurrentVerticalResolution)
+    }}
+    $gpuList += @{{
+      name = [string]$g.Name
+      vendor_id = $vid
+      device_id = $did
+      revision = $rev
+      driver_version = [string]$g.DriverVersion
+      driver_date = $dd
+      vram_mb = $vramMb
+      refresh_rate_hz = [int]$g.CurrentRefreshRate
+      color_depth_bpp = [int]$g.CurrentBitsPerPixel
+    }}
+  }}
+  $dispObj.gpus = $gpuList
+}} catch {{}}
+
+try {{
+  $eps = @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | ForEach-Object {{ [string]$_.FriendlyName }} | Sort-Object -Unique)
+  $snds = @(Get-CimInstance Win32_SoundDevice | Where-Object {{ $_.Status -eq 'OK' }} | ForEach-Object {{ [string]$_.Name }} | Sort-Object -Unique)
+  $audioList = @{{ endpoints = $eps; sound_devices = $snds }}
+}} catch {{}}
+
+try {{
+  $fixed = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue)
+  $totalMb = 0; $maxFreeMb = 0
+  foreach ($d in $fixed) {{
+    $totalMb += [int64]([math]::Round(([double]$d.Size) / 1MB))
+    $fr = [int64]([math]::Round(([double]$d.FreeSpace) / 1MB))
+    if ($fr -gt $maxFreeMb) {{ $maxFreeMb = $fr }}
+  }}
+  $rem = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' -ErrorAction SilentlyContinue)
+  $ssd = 0; $hdd = 0
+  $pds = @(Get-PhysicalDisk -ErrorAction SilentlyContinue)
+  foreach ($pd in $pds) {{
+    if ([string]$pd.MediaType -eq 'SSD') {{ $ssd++ }}
+    elseif ([string]$pd.MediaType -eq 'HDD') {{ $hdd++ }}
+  }}
+  $storageObj = @{{
+    total_space_mb = $totalMb
+    largest_free_mb = $maxFreeMb
+    ssd_count = $ssd
+    hdd_count = $hdd
+    removable_count = $rem.Count
+  }}
+}} catch {{}}
+
+try {{
+  $ci = [System.Globalization.CultureInfo]::CurrentUICulture
+  $uiLocale = @{{ name = [string]$ci.Name; display_name = [string]$ci.DisplayName }}
+}} catch {{}}
+
 $drvList = @()
 try {{
   $drvList = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object {{ $_.DeviceName }} | Sort-Object DeviceName -Unique | Select-Object -First 250 | ForEach-Object {{ @{{ device = [string]$_.DeviceName; version = [string]$_.DriverVersion; provider = [string]$_.DriverProviderName }} }})
@@ -1283,10 +1434,16 @@ try {{
 $root = @{{
   os_details = $osObj
   hardware_inventory = $hwObj
+  computer_security = $secObj
+  cpu_features = $cpuFeat
+  display_and_gpu = $dispObj
+  audio_devices = $audioList
+  storage_summary = $storageObj
+  ui_locale = $uiLocale
   installed_drivers = $drvList
   installed_applications = $appList
 }}
-$json = $root | ConvertTo-Json -Depth 5 -Compress
+$json = $root | ConvertTo-Json -Depth 6 -Compress
 [System.IO.File]::WriteAllText('{tmp_str}', $json, (New-Object System.Text.UTF8Encoding($false)))
 "#
         );
@@ -1294,22 +1451,31 @@ $json = $root | ConvertTo-Json -Depth 5 -Compress
             .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &ps_script])
             .creation_flags(CREATE_NO_WINDOW)
             .status();
+        let isa = collect_cpu_isa_features();
         if let Ok(raw) = std::fs::read_to_string(&tmp_json) {
             let _ = std::fs::remove_file(&tmp_json);
             let cleaned = raw
                 .trim_start_matches('\u{feff}')
                 .replace("C:\\Users", "[REDACTED_USER_DIR]")
                 .replace("C:\\\\Users", "[REDACTED_USER_DIR]");
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&cleaned) {
+            if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&cleaned) {
+                if let Some(obj) = val.as_object_mut() {
+                    let cpu_entry = obj
+                        .entry("cpu_features")
+                        .or_insert_with(|| serde_json::json!({}));
+                    if let Some(cpu_obj) = cpu_entry.as_object_mut() {
+                        cpu_obj.insert("isa".to_string(), isa);
+                    }
+                }
                 return val;
             }
         }
         let _ = std::fs::remove_file(&tmp_json);
-        serde_json::json!({})
+        serde_json::json!({ "cpu_features": { "isa": isa } })
     }
     #[cfg(not(windows))]
     {
-        serde_json::json!({})
+        serde_json::json!({ "cpu_features": { "isa": collect_cpu_isa_features() } })
     }
 }
 

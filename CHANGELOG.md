@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.5] - 2027-01-01
+
+### Steam-Style Hardware Report (v3), Blue VO!CE & Onboard EQ, 24-Command Button Tray, Collapsible Headset UI & Fluid HeroUI Polish
+- **Steam Survey-Style `User Hardware Report` (Schema v3, Zero-PII) (`rgb-core`, `rgb-daemon`):** Upgraded `collect_extended_system_report()` and `build_diag_report()` with `computer_security` (Form Factor, Touch, Secure Boot, TPM 2.0, NTFS), `cpu_features` (Vendor, Family/Model/Stepping, cores/threads, x86 ISA flags `SSE2..AVX512/AES/SHA/BMI/FMA`), `display_and_gpu` (`VendorID`/`DeviceID`/`Revision`, driver date, monitor count, primary & virtual desktop resolution, refresh rate Hz, display size), `audio_devices`, `storage_summary`, and `ui_locale`. Zero PII — omits MAC/disk serial hashes and user paths.
+- **Logitech `0x8300` Onboard EQ & Pro Blue VO!CE / Headphone Audio (`driver-logitech`, `rgb-core`, `DeviceDetailPage.tsx`):** Fixed HID++ `0x8300` EQ read (`fn 0x20`) and write (`fn 0x30`, slot `0x02` RAM+EEPROM with live `0x00` fallback); switched Blue VO!CE Low/High to `LSC`/`HSC` with auto anti-clipping `Preamp`; added customizable Headphone Playback EQ presets, Surround Width slider (`+-` Equalizer APO syntax), native shared-mode WAV **Mic Test + Download Sample**, and 4 collapsible Headset Audio Inspector cards with clickable Headset SVG zones.
+- **24-Command Button Inspector Tray & G-Shift Layer 2 (`DeviceDetailPage.tsx`, `api.ts`):** Expanded button remapping to a full categorized 24-command tray with `Normal` / `G-Shift 2` layer switcher, Hardware Remap, Custom Shortcut Builder, and Live Macro Recorder.
+- **Stamped Exports, 90s Report Timeout & Equal Settings Cards (`rgb-ui-tauri`, `SettingsPage.tsx`):** Added `_<COMPUTERNAME>_YYYY-MM-DD_HH-MM` stamping to all exports/reports/WAV samples, extended Tauri daemon timeout (`90s` for hardware reports, updates, fan tests), equal-height Software Updates & Diagnostics cards, and tighter spacing.
+- **Container-Responsive Fluid Layout, Isometric Preview & NPU/NET Telemetry (`theme.css`, `RigPreviewStage.tsx`, `DevicesPage.tsx`):** Added selectable brandless **Detailed Isometric** / **Minimal Flat** Live Hardware Preview, CSS Container Queries for smooth resizing, **NPU** & **Network (`↓`/`↑`)** 5s telemetry, tray `--modern-ui` launch + 350ms debounce, hidden `rgb4allPowerWatcher`, and WebView2 media-key hardening.
+
 ## [v0.8.5-beta.4] - 2026-12-30
 
 ### Container-Responsive Fluid Layout, Equal-Height Live Preview & Pro Equalizer APO Voice Chain
