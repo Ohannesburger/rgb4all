@@ -3,12 +3,12 @@
   --surface: #111114;
   --surface-2: #18181b;
   --border: #27272a;
-  --border-hi: #00a9ce;
+  --border-hi: #009959;
   --text: #f4f4f5;
   --muted: #a1a1aa;
-  --accent: #00a9ce;
-  --accent-soft: rgba(0, 169, 206, 0.14);
-  --accent-fg: #041318;
+  --accent: #007a47;
+  --accent-soft: rgba(0, 122, 71, 0.22);
+  --accent-fg: #ffffff;
   --good: #007a33;
   --good-bright: #22c55e;
   --warning: #f59e0b;

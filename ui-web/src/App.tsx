@@ -54,7 +54,7 @@ export const App: React.FC = () => {
     () => (localStorage.getItem("rgb4all_mode") as ThemeMode) || "dark",
   );
   const [accent, setAccent] = useState<AccentPalette>(
-    () => (localStorage.getItem("rgb4all_accent") as AccentPalette) || "miami-blue",
+    () => (localStorage.getItem("rgb4all_accent") as AccentPalette) || "irish-green",
   );
   const [previewStyle, setPreviewStyle] = useState<PreviewStyle>(
     () => (localStorage.getItem("rgb4all_preview_style") as PreviewStyle) || "minimal",
