@@ -19,8 +19,8 @@ Windows 10 &amp; 11 · macOS Beta (Universal) · Sıfır şişkinlik · Sıfır 
 
 | Kanal | Platform | Sürüm | İndir | Notlar |
 | :--- | :--- | :--- | :--- | :--- |
-| **Güncel Kararlı (Main)** | Windows 10/11 (x64) | `v0.8.4` | [**Installer / Portable İndir**](https://github.com/Ohannesburger/rgb4all/releases/latest) | Önerilen kararlı sürüm |
-| **Güncel Beta (Windows)** | Windows 10/11 (x64) | `v0.8.5-beta.8` | [**Windows Beta İndir**](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8) | Logitech `0x8300` EQ düzeltmesi, özelleştirilebilir Blue VO!CE & Kulaklık EQ, 24 komutluk Tuş Tepsisi |
+| **Güncel Kararlı (Main)** | Windows 10/11 (x64) | **`v0.8.5`** | [**Installer / Portable İndir**](https://github.com/Ohannesburger/rgb4all/releases/latest) | **En Güncel · Önerilen** — Blue VO!CE & EQ, 24 komutluk Tuş Tepsisi, Steam tarzı v3 Rapor |
+| **Windows Beta** | Windows 10/11 (x64) | `v0.8.5-beta.8` | [Arşiv Beta](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8) | *Eski — `Main v0.8.5` şu an daha günceldir; yeni beta açılana kadar Main sürümü kullanın* |
 | **macOS için Beta** | macOS (Apple Silicon & Intel) | `v0.8.5-macos-beta.1` | [**Universal `.dmg` İndir**](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-macos-beta.1) | **Beta Testi Başladı!** Yerel `IOKit` HID backend (imzasız ad-hoc derleme) |
 
 > **İlk Açılış Notları:** **Windows'ta** imzasız sürümlerde SmartScreen çıkabilir (*Ek bilgi → Yine de çalıştır*). **macOS'ta** uygulamaya sağ tıklayıp *Aç* deyin (veya `xattr -cr /Applications/rgb4all.app` çalıştırın) ve HID erişimi için **Sistem Ayarları → Gizlilik ve Güvenlik → Giriş İzleme (Input Monitoring)** iznini açın.  
@@ -34,15 +34,14 @@ Windows 10 &amp; 11 · macOS Beta (Universal) · Sıfır şişkinlik · Sıfır 
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.8.4-00b4ff" alt="Sürüm v0.8.4">
-  <img src="https://img.shields.io/badge/Windows%20beta-v0.8.5--beta.8-f59e0b" alt="Windows Beta v0.8.5-beta.8">
+  <img src="https://img.shields.io/badge/s%C3%BCr%C3%BCm-v0.8.5-00b4ff" alt="Sürüm v0.8.5">
   <img src="https://img.shields.io/badge/macOS%20beta-v0.8.5--macos--beta.1-a855f7" alt="macOS Beta v0.8.5-macos-beta.1">
   <img src="https://img.shields.io/badge/Bo%C5%9Fta%20RAM-~6%20MB%20%C2%B7%20%250%20CPU-22c55e" alt="~6 MB Boşta RAM, %0 CPU">
   <a href="../LICENSE"><img src="https://img.shields.io/badge/lisans-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
 </p>
 
-<p align="center"><img src="hero-v0.8.4-tr.png" width="880" alt="rgb4all v0.8.4 Modern UI kontrol paneli"><br>
-<sub><a href="../assets/brand-kit/videos/01-website-hero-16x9.mp4"><b>10s Ana Tanıtım Videosunu İzle (1080p MP4)</b></a> &nbsp;|&nbsp; <a href="../assets/brand-kit/v0.8.4-modern-ui-brand-kit.png"><b>v0.8.4 Marka Kiti</b></a> &nbsp;|&nbsp; <a href="https://rgb4all.com"><b>rgb4all.com</b></a></sub></p>
+<p align="center"><img src="hero-v0.8.5-tr.png" width="880" alt="rgb4all v0.8.5 Modern UI canlı kontrol paneli"><br>
+<sub><a href="../site/assets/rgb4all-v0.8.5-showcase-30s.mp4"><b>30s Tam Tanıtım Videosunu İzle (1080p MP4)</b></a> &nbsp;|&nbsp; <a href="v0.8.5-brand-kit.png"><b>v0.8.5 Marka Kiti</b></a> &nbsp;|&nbsp; <a href="https://rgb4all.com"><b>rgb4all.com</b></a></sub></p>
 
 ---
 
@@ -62,7 +61,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
-## Neler Yapabilirsiniz? (`v0.8.4`)
+## Neler Yapabilirsiniz? (`v0.8.5`)
 
 - **Modüler Ek Modüller (Kurulana kadar %0 CPU/RAM yükü):**
   - **Home Assistant (`plugin-ha`):** REST API + `rumqttc` MQTT Auto-Discovery köprüsü ile **`PC Online` (LWT)**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, sıcaklıklar, fan/pompa RPM, RGB profil & fan preset kontrolü ve kablosuz pil % sensörleri. Küratörlü **Favoriler (vektör kalp ikonu)**, **RGB Lights**, **Switches & Fans**, **Scenes**, aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + 150 ms + `hs_color`) ve PC senkronu kapatıldığında otomatik `FOLLOW_VIDEO: STANDARD` dönüşü.
@@ -141,7 +140,7 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ## Hızlı Başlangıç
 
-1. [**En Güncel Kararlı Sürüm (v0.8.4)**](https://github.com/Ohannesburger/rgb4all/releases/latest) sayfasından **`rgb4all-v0.8.4-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.8.4-portable-windows-x86_64.zip`** paketini indirin.
+1. [**En Güncel Kararlı Sürüm (v0.8.5)**](https://github.com/Ohannesburger/rgb4all/releases/latest) sayfasından **`rgb4all-v0.8.5-installer-x64.msi`** (önerilen) veya **`rgb4all-v0.8.5-portable-windows-x86_64.zip`** paketini indirin.
 2. *(İsteğe Bağlı — Intel Corsair & AMD AM4/AM5 SMBus DRAM için)* Resmi imzalı [**PawnIO**](https://pawnio.eu) sürücüsünü kurun, **Intel** için `SmbusI801.bin` ve/veya **AMD** için `SmbusPIIX4.bin` modülünü `rgb4all.exe` yanına (veya `C:\Program Files\PawnIO\` içine) koyup `config.toml` içinde ilgili `safe_mode = false` yapın ve uygulamayı Yönetici olarak çalıştırın. Her iki platform birlikte aktiftir.
 3. `rgb4all.exe` dosyasını çalıştırdığınızda çerçevesiz Windows arayüzü açılır ve arka plan servisi otomatik başlar. **Sistem & Güncelleme** sekmesinden **"Windows açılışında rgb4all'u otomatik başlat"** seçeneğini açabilir, güncellemeler için tray veya UI üzerinden **Güncelleme Kontrol** kullanabilirsiniz.
 
@@ -170,7 +169,8 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 - **`v0.6.2` *(Tray Çıkış Senkronizasyonu, Başlangıç Anahtarı, 15 Global Efekt / 28 Profil & Donmayan Kaldırıcı)*:** Görev çubuğundan çıkışta UI'ın açık kalıp servisi yeniden başlatması düzeltildi, `pill_toggle_switch` tıklama hatası giderilip **"Windows ile Başlat"** anahtarı eklendi, `uninstall.exe` `%TEMP%`'e kopyalanıp arka planda çalışacak şekilde güncellendi (*"Ayarlarımı koru"* seçiliyken kilitlenme giderildi), üst Hızlı Profiller **10** adetle sınırlandırılıp **16 Global Renk + 15 Efekt + 18 ekstra hazır profil** Genel Kontrol açılır menüsüne eklendi.
 - **`v0.7.0–v0.8.2` *(Pil, Fan & Kompakt UI)*:** Modüler **Pil Durumu** (`plugin-battery`, PRO X Kablosuz Kulaklık & DualSense dahil) ve **Fan & Soğutma** (`plugin-fan`, 2D eğri editörü, FanControl `.json` içe aktarma, RPM/% geçiş, Pompa Güvenlik Kilidi, Global/Bireysel Tester & Fan Bul), kompakt başlık çubuğu, unified pill UI, eksik sürücü bağlantıları ve Logitech HID++ 2.0 **mouse DPI & Polling Rate** ayarı.
 - **`v0.8.0–v0.8.3` *(Home Assistant Entegrasyonu, Güç Telemetrisi, DXGI & Kopyala/Yapıştır)*:** İsteğe bağlı `plugin-ha` (16. workspace crate) — **REST + MQTT Auto-Discovery (`rumqttc 0.24`)**, **LWT `PC Online`**, **CPU / GPU / Tahmini PC Gücü (W)**, **CPU / GPU Yükü (%)**, **RAM Kullanımı (%)**, küratörlü **Favoriler (vektör kalp ikonu)** / **RGB Lights** / **Switches & Fans** / **Scenes** + aranabilir **+ Add Device** seçici, **Philips TV Ambilight 2 aşamalı senkron** (`Mode: manual` + otomatik `FOLLOW_VIDEO: STANDARD` dönüşü), **DXGI monitör/HDR geçiş çökme düzeltmesi**, global Win32 **`Ctrl+C`/`Ctrl+X`/`Ctrl+V`**, ve Ayarlar'da tek tık **`User Hardware Report`** butonu.
-- **`v0.8.4` *(Güncel — Modern UI (HeroUI) Varsayılan, 6 Sekme, Fan RPM Editörü & Classic UI Eşitliği)*:** Çerçevesiz **Modern UI (HeroUI)** varsayılan masaüstü deneyimi (`rgb-ui-tauri` 17. crate), 8 Porsche aksan paleti, varsayılan kapalı hamburger menü, 5 sn Donanım CPU/GPU/RAM/Disk telemetrisi + PawnIO/LHM uyarıları, Aktif/Pasif Pil ayrımı + Bluetooth/BLE tekilleştirme, tam genişlik `% PWM` / `RPM` fan eğrisi editörü (`+ Özel Eğri Ekle`, düzenlenebilir nokta kartları), küçültülmüş pencerenin tray çift tıklamasıyla geri yüklenmesi, sadeleştirilmiş 12 yerleşik profil (`Off`, `Sunset` ve 14 tek renk kaldırıldı) ve tam Classic UI eşitliği.
+- **`v0.8.4` *(Modern UI (HeroUI) Varsayılan, 6 Sekme, Fan RPM Editörü & Classic UI Eşitliği)*:** Çerçevesiz **Modern UI (HeroUI)** varsayılan masaüstü deneyimi (`rgb-ui-tauri` 17. crate), 8 Porsche aksan paleti, varsayılan kapalı hamburger menü, 5 sn Donanım CPU/GPU/RAM/Disk telemetrisi + PawnIO/LHM uyarıları, Aktif/Pasif Pil ayrımı + Bluetooth/BLE tekilleştirme, tam genişlik `% PWM` / `RPM` fan eğrisi editörü (`+ Özel Eğri Ekle`, düzenlenebilir nokta kartları), küçültülmüş pencerenin tray çift tıklamasıyla geri yüklenmesi, sadeleştirilmiş 12 yerleşik profil (`Off`, `Sunset` ve 14 tek renk kaldırıldı) ve tam Classic UI eşitliği.
+- **`v0.8.5` *(Güncel — Steam Tarzı v3 Rapor, Pro Kulaklık Ses & Blue VO!CE, 24 Komutluk Tuş Tepsisi & İzometrik Önizleme)*:** Secure Boot/TPM 2.0, CPU ISA, GPU VendorID/Hz, Ses cihazları & disk özetli **Steam Survey bazlı `User Hardware Report` (`v3`, Zero-PII)**; **Logitech `0x8300` donanım EQ**, **Blue VO!CE `LSC`/`PK`/`HSC`**, özelleştirilebilir Kulaklık EQ + Surround Genişliği + canlı WAV **Mic Test & Örnek İndir**; **24 komutluk Tuş Tepsisi + G-Shift 2 + Makro Kaydedici**, **İzometrik Canlı Önizleme**, **NPU/Ağ** 5 sn telemetrisi ve tarih/PC damgalı dışa aktarımlar eklendi.
 - **`v0.9` *(Planlandı)*:** **Bug Squash & Kod İmzalı Uygulama** — kararlılık temizliği ve SmartScreen uyarısız imzalı MSI / `.exe` sürümü.
 - **`v1.0` *(Planlandı)*:** **Feature-Complete Major Release** — tam kararlı genel sürüm.
 

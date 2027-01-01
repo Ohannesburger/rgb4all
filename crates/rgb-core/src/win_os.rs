@@ -2795,7 +2795,7 @@ pub fn apply_equalizer_apo_profile(
             if profile.surround_enabled {
                 let cross = profile
                     .surround_crossfeed
-                    .unwrap_or_else(|| match profile.super_stereo.as_str() {
+                    .unwrap_or(match profile.super_stereo.as_str() {
                         "wide" => -0.28,
                         "front" => 0.14,
                         "traditional" => 0.08,

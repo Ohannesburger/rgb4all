@@ -9,8 +9,8 @@ const I18N = {
     heroBadge: 'Açık Kaynak · GPL-2.0-or-later · Windows 10/11 & macOS Beta',
     heroTitle: 'Tüm RGB donanımlar, fanlar ve eviniz için<br><span class="gradient-text">tek, ~6 MB saf Rust servisi.</span>',
     heroSub: 'Farklı markaların GB\'larca RAM yiyen yazılımlarını bırakın. USB HID, Logitech HID++ 2.0 (donanım içi efekt, DPI & pil), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, fan eğrileri ve Home Assistant REST + MQTT köprüsü — sıfır Electron, sıfır WebView2, sıfır telemetri.',
-    ctaDownload: 'Güncel Main İndir (v0.8.4)',
-    ctaBetaWin: 'Windows Beta (v0.8.5-beta.8)',
+    ctaDownload: 'Güncel Main İndir (v0.8.5)',
+    ctaBetaWin: 'Windows Beta (v0.8.5-beta.8 · Eski)',
     ctaBetaMac: 'macOS Beta (Universal .dmg)',
     macBetaNote: '🍎 <strong>macOS Beta Testi Başladı!</strong> Apple Silicon &amp; Intel Universal <code>.dmg</code> hazır — yerel IOKit HID desteğiyle topluluk geri bildirimi bekliyoruz.',
     ctaGithub: 'GitHub\'da İncele',
@@ -18,7 +18,7 @@ const I18N = {
     statCpu: 'Boşta CPU',
     statSize: 'Tek Taşınabilir .exe',
     statLeak: 'Handle / Bellek Sızıntısı',
-    demoEyebrow: 'v0.8.4 İnteraktif Motor',
+    demoEyebrow: 'v0.8.5 İnteraktif Motor',
     demoTitle: 'Arayüzü Şimdi Tarayıcıda Dene',
     demoSub: 'HeroUI tasarım diliyle yenilenen koyu arayüz — <strong>+ HA Integration</strong> ile salon ışıklarını da canlı senkronize et.',
     demoPcLabel: 'PC & Aksesuarlar',
@@ -51,9 +51,9 @@ const I18N = {
     benchTitle: 'GB\'larca Bloatware Yerine ~5 MB Rust',
     benchSub: 'Windows 11 Pro x64 üzerinde 6 fiziksel RGB kontrolcünün tamamı aktifken ölçülen gerçek değerler.',
     bVendors: '4 Üretici RGB Yazılımı (Toplam)',
-    bWinUi: 'rgb4all v0.8.4 Windows UI (yalnızca pencere açıkken)',
+    bWinUi: 'rgb4all v0.8.5 Windows UI (yalnızca pencere açıkken)',
     bWinUiVal: '~55 – 65 MB RAM (kapalıyken 0 MB)',
-    bIdle: 'rgb4all v0.8.4 (Boşta / HW Offload)',
+    bIdle: 'rgb4all v0.8.5 (Boşta / HW Offload)',
     benchNote: '* Üretici yazılımı değeri 4 marka uygulamasının toplamıdır; 5. ve 6. RGB yazılımı yüklendiğinde RAM ve arka plan servis yükü daha da artacaktır. Tekil rgb4all.exe penceresi kapatıldığında arka planda 0 MB arayüz RAM\'i tüketir; 7/24 çalışan arka plan servisi (RGB + Pil + Fan + HA MQTT) yalnızca ~6–8 MB RAM kullanır.',
     hwEyebrow: 'Donanım & Yol Haritası',
     hwTitle: 'Desteklenen Markalar ve Gelecek Planı',
@@ -84,12 +84,13 @@ const I18N = {
     rm073: 'Kablosuz Pil Merkezi (Logitech PRO X &amp; DualSense HID dahil), Fan &amp; Pompa Eğrisi Kontrolü (RPM/% + tester + teşhis), kompakt başlık çubuğu, unified pill UI, eksik sürücü uyarıları &amp; Logitech mouse DPI/Polling Rate ayarı',
     rm080: '<strong>Home Assistant REST + MQTT Auto-Discovery:</strong> PC Online (LWT), CPU/GPU/Tahmini PC Watt &amp; yük/RAM sensörleri, küratörlü Favoriler/Işıklar/Anahtarlar panelleri, Philips Ambilight 2 aşamalı senkron + otomatik video moduna dönüş, tek tık <code>User Hardware Report</code>',
     rm084: '<strong>Modern UI (HeroUI) Varsayılan:</strong> Çerçevesiz Tauri v2 penceresi, 8 Porsche aksan paleti, 6 sekmeli sade gezinme, 5 sn Donanım telemetrisi (CPU/GPU/RAM/Disk), Bluetooth pil tekilleştirme, tam genişlik % PWM / RPM fan eğrisi editörü &amp; Classic UI eşitliği',
+    rm085: '<strong>Güncel Main:</strong> Steam Survey bazlı v3 Donanım Raporu (Zero-PII), Logitech 0x8300 EQ &amp; Blue VO!CE LSC/HSC + WAV Mic Test, 24 komutluk Tuş Tepsisi + G-Shift 2, İzometrik Canlı Önizleme &amp; NPU/Ağ telemetrisi',
     rm09: '<strong>Planlandı:</strong> Bug Squash &amp; Kod İmzalı Uygulama (Code-Signed MSI &amp; .exe — SmartScreen uyarısız kurulum)',
     rm10: '<strong>Planlandı:</strong> Feature-Complete Major Release — tam kararlı genel sürüm',
     archEyebrow: 'Mimari',
     archTitle: 'Modüler ve Sıfır-Şişkinlik Rust Katmanları',
     aLayer1: 'İstemciler & Otomasyon',
-    aLayer2: 'rgb4all v0.8.4 Çekirdek',
+    aLayer2: 'rgb4all v0.8.5 Çekirdek',
     aLayer3: 'Donanım Sürücüleri (17 Crate)',
     crowdEyebrow: 'Topluluk Desteği',
     crowdTitle: 'rgb4all\'ı Birlikte Evrensel Yapalım',
@@ -112,8 +113,8 @@ const I18N = {
     heroBadge: 'Open Source · GPL-2.0-or-later · Windows 10/11 & macOS Beta',
     heroTitle: 'One ~6 MB native Rust daemon<br><span class="gradient-text">for your PC, fans &amp; whole home.</span>',
     heroSub: 'Replace gigabytes of vendor bloatware. Direct USB HID, Logitech HID++ 2.0 (HW offload, DPI & battery), NVIDIA NVAPI I2C, Intel + AMD PawnIO SMBus, fan curves, and Home Assistant REST + MQTT bridge — zero Electron, zero WebView2, zero telemetry.',
-    ctaDownload: 'Download Latest Main (v0.8.4)',
-    ctaBetaWin: 'Windows Beta (v0.8.5-beta.8)',
+    ctaDownload: 'Download Latest Main (v0.8.5)',
+    ctaBetaWin: 'Windows Beta (v0.8.5-beta.8 · Outdated)',
     ctaBetaMac: 'macOS Beta (Universal .dmg)',
     macBetaNote: '🍎 <strong>macOS Beta Testing Open!</strong> Universal Apple Silicon &amp; Intel <code>.dmg</code> is ready with native IOKit HID — community feedback welcome.',
     ctaGithub: 'View on GitHub',
@@ -121,7 +122,7 @@ const I18N = {
     statCpu: 'Idle CPU',
     statSize: 'Single Portable .exe',
     statLeak: 'Handle / Memory Leak',
-    demoEyebrow: 'v0.8.4 Interactive Engine',
+    demoEyebrow: 'v0.8.5 Interactive Engine',
     demoTitle: 'Try the Interface Live in Your Browser',
     demoSub: 'Refreshed HeroUI dark design language — toggle <strong>+ HA Integration</strong> to sync living room lights live.',
     demoPcLabel: 'PC & Accessories',
@@ -154,9 +155,9 @@ const I18N = {
     benchTitle: '~5 MB Native Rust vs. Gigabytes of Bloat',
     benchSub: 'Measured live on Windows 11 Pro x64 driving all 6 physical RGB controllers simultaneously.',
     bVendors: '4 Vendor RGB Suites (Combined)',
-    bWinUi: 'rgb4all v0.8.4 Windows UI (only while window is open)',
+    bWinUi: 'rgb4all v0.8.5 Windows UI (only while window is open)',
     bWinUiVal: '~55 – 65 MB RAM (0 MB when closed)',
-    bIdle: 'rgb4all v0.8.4 (Idle / HW Offload)',
+    bIdle: 'rgb4all v0.8.5 (Idle / HW Offload)',
     benchNote: '* Vendor footprint reflects 4 RGB suites combined; adding a 5th or 6th vendor app increases RAM and background service overhead even further. The unified rgb4all.exe window uses 0 MB UI RAM when closed; the 24/7 background daemon (RGB + Battery + Fan + HA MQTT) stays at ~6–8 MB RAM.',
     hwEyebrow: 'Hardware & Roadmap',
     hwTitle: 'Supported Brands & Future Plan',
@@ -187,12 +188,13 @@ const I18N = {
     rm073: 'Wireless Power &amp; Battery (Logitech PRO X &amp; DualSense HID included), Fan &amp; Pump Curve Control (RPM/% + tester + diagnostics), compact titlebar, unified pill UI, missing driver warnings &amp; Logitech mouse DPI/Polling Rate',
     rm080: '<strong>Home Assistant REST + MQTT Auto-Discovery:</strong> PC Online (LWT), CPU/GPU/Estimated PC Watt &amp; load/RAM sensors, curated Favorites/Lights/Switches panels, Philips Ambilight 2-stage sync + auto video-mode restore, one-click <code>User Hardware Report</code>',
     rm084: '<strong>Modern UI (HeroUI) Default:</strong> Frameless Tauri v2 window, 8 Porsche accent palettes, 6-tab navigation, 5s Hardware telemetry (CPU/GPU/RAM/Disk), Bluetooth battery dedup, full-width % PWM / RPM fan curve editor &amp; Classic UI parity',
+    rm085: '<strong>Current Main:</strong> Steam-style v3 Hardware Report (Zero-PII), Logitech 0x8300 EQ &amp; Blue VO!CE LSC/HSC + WAV Mic Test, 24-command Button Tray + G-Shift 2, Isometric Live Preview &amp; NPU/Network telemetry',
     rm09: '<strong>Planned:</strong> Bug Squash &amp; Code-Signed App (Signed MSI &amp; .exe — SmartScreen-free install)',
     rm10: '<strong>Planned:</strong> Feature-Complete Major Release',
     archEyebrow: 'Architecture',
     archTitle: 'Modular, Zero-Bloat Rust Layers',
     aLayer1: 'Clients & Automation',
-    aLayer2: 'rgb4all v0.8.4 Core',
+    aLayer2: 'rgb4all v0.8.5 Core',
     aLayer3: 'Hardware Drivers (17 Crates)',
     crowdEyebrow: 'Community Support',
     crowdTitle: 'Help Make rgb4all Universal',
@@ -224,10 +226,10 @@ function applyLang(next) {
   document.documentElement.lang = lang;
   document.getElementById('btn-tr').classList.toggle('active', lang === 'tr');
   document.getElementById('btn-en').classList.toggle('active', lang === 'en');
-  const shotSrc = lang === 'tr' ? 'assets/hero-v0.8.4-tr.png?v=0.8.4' : 'assets/hero-v0.8.4-en.png?v=0.8.4';
+  const shotSrc = lang === 'tr' ? 'assets/hero-v0.8.5-tr.png?v=0.8.5' : 'assets/hero-v0.8.5-en.png?v=0.8.5';
   document.getElementById('hero-shot').src = shotSrc;
   const webLink = document.getElementById('link-web-shot');
-  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.8.4-tr.png' : 'assets/hero-v0.8.4-en.png';
+  if (webLink) webLink.href = lang === 'tr' ? 'assets/hero-v0.8.5-tr.png' : 'assets/hero-v0.8.5-en.png';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (I18N[lang][key] != null) el.innerHTML = I18N[lang][key];

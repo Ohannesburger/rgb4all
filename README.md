@@ -19,8 +19,8 @@ Windows 10 &amp; 11 · macOS Beta (Universal) · Zero bloatware · Zero telemetr
 
 | Channel | Platform | Version | Download | Notes |
 | :--- | :--- | :--- | :--- | :--- |
-| **Latest Stable (Main)** | Windows 10/11 (x64) | `v0.8.4` | [**Download Installer / Portable**](https://github.com/Ohannesburger/rgb4all/releases/latest) | Production-ready stable release |
-| **Latest Beta (Windows)** | Windows 10/11 (x64) | `v0.8.5-beta.8` | [**Download Windows Beta**](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8) | Logitech `0x8300` EQ fix, Blue VO!CE `LSC/HSC` & Headphone EQ, 24-command Button Tray |
+| **Latest Stable (Main)** | Windows 10/11 (x64) | **`v0.8.5`** | [**Download Installer / Portable**](https://github.com/Ohannesburger/rgb4all/releases/latest) | **Latest · Recommended** — Blue VO!CE & EQ, 24-command Button Tray, Steam-style v3 Report |
+| **Windows Beta** | Windows 10/11 (x64) | `v0.8.5-beta.8` | [Archived Beta](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-beta.8) | *Outdated — `Main v0.8.5` is newer; use Main `v0.8.5` until the next beta cycle opens* |
 | **Beta for macOS** | macOS (Apple Silicon & Intel) | `v0.8.5-macos-beta.1` | [**Download Universal `.dmg`**](https://github.com/Ohannesburger/rgb4all/releases/tag/v0.8.5-macos-beta.1) | **Beta Testing Open!** Native zero-crate `IOKit` HID backend (unsigned ad-hoc build) |
 
 > **First-Launch Notes:** On **Windows**, unsigned releases may trigger SmartScreen — click *More info → Run anyway*. On **macOS**, right-click the app → *Open* (or run `xattr -cr /Applications/rgb4all.app`) to bypass Gatekeeper, then enable **System Settings → Privacy & Security → Input Monitoring** for HID device access.  
@@ -34,15 +34,14 @@ Windows 10 &amp; 11 · macOS Beta (Universal) · Zero bloatware · Zero telemetr
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/release-v0.8.4-00b4ff" alt="Release v0.8.4">
-  <img src="https://img.shields.io/badge/Windows%20beta-v0.8.5--beta.8-f59e0b" alt="Windows Beta v0.8.5-beta.8">
+  <img src="https://img.shields.io/badge/release-v0.8.5-00b4ff" alt="Release v0.8.5">
   <img src="https://img.shields.io/badge/macOS%20beta-v0.8.5--macos--beta.1-a855f7" alt="macOS Beta v0.8.5-macos-beta.1">
   <img src="https://img.shields.io/badge/Idle%20RAM-~6%20MB%20%C2%B7%200%25%20CPU-22c55e" alt="~6 MB Idle RAM, 0% CPU">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--2.0--or--later-blue" alt="GPL-2.0-or-later"></a>
 </p>
 
-<p align="center"><img src="docs/hero-v0.8.4-en.png" width="880" alt="rgb4all v0.8.4 Modern UI showcase"><br>
-<sub><a href="assets/brand-kit/videos/01-website-hero-16x9.mp4"><b>Watch 10s Flagship Hero Video (1080p MP4)</b></a> &nbsp;|&nbsp; <a href="assets/brand-kit/v0.8.4-modern-ui-brand-kit.png"><b>v0.8.4 Brand Kit</b></a> &nbsp;|&nbsp; <a href="https://rgb4all.com"><b>rgb4all.com</b></a></sub></p>
+<p align="center"><img src="docs/hero-v0.8.5-en.png" width="880" alt="rgb4all v0.8.5 Modern UI live showcase"><br>
+<sub><a href="site/assets/rgb4all-v0.8.5-showcase-30s.mp4"><b>Watch 30s Full Feature Showcase (1080p MP4)</b></a> &nbsp;|&nbsp; <a href="docs/v0.8.5-brand-kit.png"><b>v0.8.5 Brand Kit</b></a> &nbsp;|&nbsp; <a href="https://rgb4all.com"><b>rgb4all.com</b></a></sub></p>
 
 ---
 
@@ -62,7 +61,7 @@ Beyond the PC itself, the vision extends to the **entire room and home via Home 
 
 ---
 
-## What you can do (`v0.8.4`)
+## What you can do (`v0.8.5`)
 
 - **Modular Add-on Plugins (0% overhead until installed):**
   - **Home Assistant (`plugin-ha`):** REST API + `rumqttc` MQTT Auto-Discovery bridge exposing **`PC Online` (LWT)**, **CPU/GPU/Estimated PC Power (W)**, **CPU/GPU Load (%)**, **RAM Usage (%)**, temperatures, RPMs, RGB light/profile select, fan preset/active switch, and wireless battery % sensors. Includes curated **Favorites (vector heart icon)**, **RGB Lights**, **Switches & Fans**, **Scenes**, **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + 150 ms + `hs_color`), and automatic return to `FOLLOW_VIDEO: STANDARD` when PC sync is disabled.
@@ -217,7 +216,7 @@ flowchart TD
 ## Quick Start
 
 ### 1. Install via `.msi` Wizard or Run Portable
-1. Download **`rgb4all-v0.8.4-installer-x64.msi`** (recommended) or **`rgb4all-v0.8.4-portable-windows-x86_64.zip`** from [**Latest Stable Release (v0.8.4)**](https://github.com/Ohannesburger/rgb4all/releases/latest).
+1. Download **`rgb4all-v0.8.5-installer-x64.msi`** (recommended) or **`rgb4all-v0.8.5-portable-windows-x86_64.zip`** from [**Latest Stable Release (v0.8.5)**](https://github.com/Ohannesburger/rgb4all/releases/latest).
 2. *(Optional — Intel Corsair & AMD AM4/AM5 SMBus DRAM only)* Install the signed [**PawnIO**](https://pawnio.eu) driver, place `SmbusI801.bin` (**Intel**) and/or `SmbusPIIX4.bin` (**AMD**) next to `rgb4all.exe` (or in `C:\Program Files\PawnIO\`), set `safe_mode = false` under `[drivers.corsair]` / `[drivers.amd]`, and run `rgb4all.exe` as Administrator. Both Intel and AMD SMBus drivers work side-by-side.
 3. Launch `rgb4all.exe` — it opens the frameless Windows UI and auto-starts the background daemon (`serve`) in the Windows System Tray. You can enable **"Start rgb4all with Windows"** under **System & Updates**, or use `Check for updates...` in the tray/UI for one-click SHA-256 verified updates.
 
@@ -279,7 +278,8 @@ cargo build --release
 - **`v0.6.2` *(Tray Quit Sync, Startup Toggles, 15 Effects / 28 Presets & Non-Freezing Uninstaller)*:** Fixed Tray Quit leaving UI open / resurrecting daemon, fixed `pill_toggle_switch` responsiveness + added **"Start with Windows"** (`HKCU\...\Run` / Task Scheduler), made `uninstall.exe` self-evacuate to `%TEMP%` & run asynchronously without freezing when *"Keep my settings"* is checked, capped top Quick Profiles at **10**, and added **16 Global Color swatches + 15 effects + 18 extra presets** in the **Master Control pull-down**.
 - **`v0.7.0–v0.8.2` *(Battery, Fan & Compact UI)*:** Modular **Power & Battery** (`plugin-battery`, incl. Logitech PRO X Wireless Headset & DualSense) and **Fans & Cooling** (`plugin-fan`, 2D curve editor, FanControl `.json` import, RPM/% toggle, Pump Safety Floor, Global/Per-Fan Tester & Identifier), compact frameless titlebar, unified pill UI, missing driver warnings with official download links, and Logitech HID++ 2.0 **mouse DPI & Polling Rate** tuning.
 - **`v0.8.0–v0.8.3` *(Home Assistant, Power Telemetry, DXGI & Clipboard Fixes)*:** Optional `plugin-ha` (16th workspace crate) with **REST + MQTT Auto-Discovery**, **LWT `PC Online`**, **CPU / GPU / Estimated PC Power (W)**, **CPU / GPU Load (%)**, **RAM Usage (%)**, curated **Favorites (vector heart icon)** / **RGB Lights** / **Switches & Fans** / **Scenes** + searchable **+ Add Device** picker, **Philips TV Ambilight 2-stage sync** (`Mode: manual` + auto-restore to `FOLLOW_VIDEO: STANDARD`), **DXGI monitor/HDR switch crash fix**, global **Win32 `Ctrl+C`/`Ctrl+X`/`Ctrl+V`**, and one-click **`User Hardware Report`** button in Settings.
-- **`v0.8.4` *(Current — Modern UI (HeroUI) Default, 6-Tab Consolidation, Fan RPM Editor & Classic Parity)*:** Launched the frameless **Modern UI (HeroUI)** as the default desktop experience (`rgb-ui-tauri` 17th crate) with 8 Porsche Iconic Accent palettes, collapsed-by-default hamburger sidebar, 5s Hardware CPU/GPU/RAM/Disk telemetry + PawnIO/LHM alerts, Active/Passive Battery split + Bluetooth/BLE deduplication, full-width `% PWM` / `RPM` interactive fan curve editor (`+ Add Custom Curve`, editable point cards), tray double-click restore for minimized frameless windows, curated 12 built-in profiles (removed `Off`, `Sunset` & 14 single-color presets), and full Classic UI feature parity.
+- **`v0.8.4` *(Modern UI (HeroUI) Default, 6-Tab Consolidation, Fan RPM Editor & Classic Parity)*:** Launched the frameless **Modern UI (HeroUI)** as the default desktop experience (`rgb-ui-tauri` 17th crate) with 8 Porsche Iconic Accent palettes, collapsed-by-default hamburger sidebar, 5s Hardware CPU/GPU/RAM/Disk telemetry + PawnIO/LHM alerts, Active/Passive Battery split + Bluetooth/BLE deduplication, full-width `% PWM` / `RPM` interactive fan curve editor (`+ Add Custom Curve`, editable point cards), tray double-click restore for minimized frameless windows, curated 12 built-in profiles (removed `Off`, `Sunset` & 14 single-color presets), and full Classic UI feature parity.
+- **`v0.8.5` *(Current — Steam-Style v3 Report, Pro Headset Audio & Blue VO!CE, 24-Command Button Tray & Isometric Preview)*:** Added **Steam Survey-style `User Hardware Report` (`schema_version: 3`, Zero-PII)** with Secure Boot/TPM 2.0, CPU ISA flags, GPU VendorID/DeviceID/Hz, Audio endpoints & storage summary; fixed **Logitech `0x8300` onboard EQ** (`fn 0x20`/`0x30`), **Blue VO!CE `LSC`/`PK`/`HSC`** + anti-clipping Preamp, customizable Headphone EQ presets, Equalizer APO Surround width, and native WAV **Mic Test + Download Sample**; added **24-command Button Inspector Tray + G-Shift 2 + Macro Recorder**, **Detailed Isometric** Live Hardware Preview, **NPU & Network** 5s telemetry, stamped export filenames, and container-responsive fluid layout.
 - **`v0.9` *(Planned)*:** **Bug Squash & Code-Signed App** — stability polish and signed MSI / `.exe` releases for SmartScreen-free installation.
 - **`v1.0` *(Planned)*:** **Feature-Complete Major Release** — full stable public release.
 
