@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.8.5] - 2027-01-01
+
+### Steam-Style Hardware Report (v3), Blue VO!CE & Onboard EQ, 24-Command Button Tray, Collapsible Headset UI & Fluid HeroUI Polish
+- **Steam Survey-Style `User Hardware Report` (Schema v3, Zero-PII) (`rgb-core`, `rgb-daemon`):** Upgraded `collect_extended_system_report()` and `build_diag_report()` with `computer_security` (Form Factor, Touch, Secure Boot, TPM 2.0, NTFS), `cpu_features` (Vendor, Family/Model/Stepping, cores/threads, x86 ISA flags `SSE2..AVX512/AES/SHA/BMI/FMA`), `display_and_gpu` (`VendorID`/`DeviceID`/`Revision`, driver date, monitor count, primary & virtual desktop resolution, refresh rate Hz, display size), `audio_devices`, `storage_summary`, and `ui_locale`. Zero PII — omits MAC/disk serial hashes and user paths.
+- **Logitech `0x8300` Onboard EQ & Pro Blue VO!CE / Headphone Audio (`driver-logitech`, `rgb-core`, `DeviceDetailPage.tsx`):** Fixed HID++ `0x8300` EQ read (`fn 0x20`) and write (`fn 0x30`, slot `0x02` RAM+EEPROM with live `0x00` fallback); switched Blue VO!CE Low/High to `LSC`/`HSC` with auto anti-clipping `Preamp`; added customizable Headphone Playback EQ presets, Surround Width slider (`+-` Equalizer APO syntax), native shared-mode WAV **Mic Test + Download Sample**, and 4 collapsible Headset Audio Inspector cards with clickable Headset SVG zones.
+- **24-Command Button Inspector Tray & G-Shift Layer 2 (`DeviceDetailPage.tsx`, `api.ts`):** Expanded button remapping to a full categorized 24-command tray with `Normal` / `G-Shift 2` layer switcher, Hardware Remap, Custom Shortcut Builder, and Live Macro Recorder.
+- **Stamped Exports, 90s Report Timeout & Equal Settings Cards (`rgb-ui-tauri`, `SettingsPage.tsx`):** Added `_<COMPUTERNAME>_YYYY-MM-DD_HH-MM` stamping to all exports/reports/WAV samples, extended Tauri daemon timeout (`90s` for hardware reports, updates, fan tests), equal-height Software Updates & Diagnostics cards, and tighter spacing.
+- **Container-Responsive Fluid Layout, Isometric Preview & NPU/NET Telemetry (`theme.css`, `RigPreviewStage.tsx`, `DevicesPage.tsx`):** Added selectable brandless **Detailed Isometric** / **Minimal Flat** Live Hardware Preview, CSS Container Queries for smooth resizing, **NPU** & **Network (`↓`/`↑`)** 5s telemetry, tray `--modern-ui` launch + 350ms debounce, hidden `rgb4allPowerWatcher`, and WebView2 media-key hardening.
+
+## [v0.8.5-beta.4] - 2026-12-30
+
+### Container-Responsive Fluid Layout, Equal-Height Live Preview & Pro Equalizer APO Voice Chain
+- **Equal-Height Live Hardware Preview & Container-Responsive Fluid Layout (`theme.css`, `RgbPage.tsx`, `RigPreviewStage.tsx`, all 6 pages):** Replaced fixed `max-w-7xl` / `lg:` viewport-only grids with CSS Container Queries (`.page-fluid`, `.rgb-bento`, `.fluid-card-grid`) so every page and card grid dynamically adapts to window resizing and sidebar expand/collapse; locked **Live Hardware Preview** and **Master Control + Quick Profiles** to matching top/bottom edges (`flex-1`).
+- **Pro Equalizer APO Microphone Voice Chain & APO-Compatible Mic Test (`types.rs`, `win_os.rs`, `server.rs`, `DeviceDetailPage.tsx`):** Added community-verified 8 broadcast/voice EQ presets with **High-Pass Filter (`75–100 Hz` rumble cut)**, **Preamp / Headroom (`-12..+6 dB`)** to prevent clipping, **AM Radio (`HP 450 Hz + LP 2600 Hz`)** bandpass filtering, one-click **Device Selector** launcher (`/api/audio/eq-apo/configurator`), error surfacing (`last_error`), and `echoCancellation/noiseSuppression/autoGainControl: false` in `Mic Test` so WebView2 routes audio through Windows Capture APOs.
+
+## [v0.8.5-beta.3] - 2026-12-30
+
+### WebView2 Hardening, Equalizer APO Real-Time DSP, G915 Multi-Device Color Sync & Full-Height Preview
+- **WebView2 Media-Key & Browser Hardening (`rgb-ui-tauri`, `rgb-ui`, `App.tsx`):** Added `--disable-features=HardwareMediaKeyHandling` so keyboard Play/Pause/Next/Prev media keys keep working while `rgb4all` is focused; set `WEBVIEW2_USER_DATA_FOLDER` to `%LOCALAPPDATA%\rgb4all\WebView2`; disabled accidental browser context menus, `F5`/`Ctrl+R`/`Ctrl+P`/`Ctrl+F`/`Ctrl+Wheel` zoom; and added automatic fallback to Classic UI if WebView2 Runtime is absent.
+- **G915 ↔ PC Case Multi-Device Color Sync (`engine.rs`, `driver-logitech`):** Disabled per-device hardware animation offload when multiple RGB devices are active so all brands follow the same software animation clock in lockstep, and forced `host_initialized = false` + immediate static write when leaving offload mode so static Quick Profiles never leave G915 out of sync.
+- **Equalizer APO Real-Time DSP Bridge (`types.rs`, `win_os.rs`, `server.rs`, `DeviceDetailPage.tsx`):** Added `/api/audio/eq-apo` writing `rgb4all_eq.txt` (and auto-including in `config.txt`) for live Microphone Voice EQ (`140 / 400 / 3550 Hz` + 8 Voice Presets) and Stereo Width / Surround Mix alongside Windows Core Audio and Logitech HID++ `0x8310` Sidetone + `0x8300` Hardware EQ (`Low / Mid / High` + `Cinematic`/`MOBA` presets).
+- **Full-Height Live Hardware Preview & Hover Glow (`RgbPage.tsx`, `RigPreviewStage.tsx`):** Stretched the preview card to align with Quick Profiles (`items-stretch`), enlarged the Tower Case and internal component hit targets (AIO, RAM, GPU, Fans), and added HeroUI colored hover glow + live `Inspect: <Part>` label in both **Detailed Isometric** and **Minimal Flat** modes.
+
+## [v0.8.5-beta.2] - 2026-12-29
+
+### Hidden PowerWatcher, Real Windows Core Audio + HID++ 0x8300 EQ & Isometric Case Geometry Fix
+- **Hide `rgb4allPowerWatcher` (`plugins.rs`, `win_os.rs`):** Created the background `WM_POWERBROADCAST` watcher window with `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` and a null title, and tightened `focus_existing_rgb4all_window()` to match only `"rgb4all"` / `"rgb4all v*"` titles so the watcher never appears in the taskbar or Alt+Tab.
+- **Real Windows Core Audio + Logitech HID++ `0x8300` Equalizer (`win_os.rs`, `driver-logitech`, `server.rs`, `DeviceDetailPage.tsx`):** Added `/api/audio/system` (`ole32.dll` COM `IAudioEndpointVolume` FFI) for live System Volume, Mic Input Gain, and Mute toggles, plus Logitech HID++ `0x8300` onboard Equalizer reading/writing alongside `0x8310` Sidetone and live browser `Mic Test`. Removed unbacked simulated DSP sliders.
+- **Isometric Tower Case Geometry Fix (`RigPreviewStage.tsx`):** Corrected the isometric cuboid projection on the Tower Case top/side/front panels so all faces and fans align cleanly without crossed edges.
+
+## [v0.8.5-beta.1] - 2026-12-29
+
+### Tray Launch Fix, Non-Blocking Fan Install, Fan Test/Custom Curve, NPU/Network Telemetry, Isometric Preview, Headset Mic & HeroUI Website
+- **Tray Click / Double-Click Launch & Minimize Restore (`main.rs`, `tray.rs`, `win_os.rs`):** Added `"--modern-ui"` and `"--classic-ui"` to `wants_ui` dispatch in `main.rs` (fixing tray left-click/double-click failing to open Modern UI), added `350ms` click debounce in `tray.rs`, and added `WM_SYSCOMMAND (SC_RESTORE)` + `SW_RESTORE` for minimized frameless Tauri windows.
+- **Non-Blocking Fan Plugin Install (`plugins.rs`, `FanPage.tsx`):** Moved `ensure_pawnio_modules` download out of the synchronous `POST /api/plugins/fan/install` HTTP handler into the background `spawn_fan_worker` task and added an `Installing...` loading state in `FanPage.tsx`.
+- **Fan Test, `Test All` & `+ Add Custom Curve` Fixes (`api.ts`, `FanPage.tsx`):** Fixed `runFanTest` payload (`mode: "single"`), restored **`Test All`** (`mode: "global"` / `Stop Test`) next to `Show Hidden`, fixed `+ Add Custom Curve` (auto-default curve name, channel upsert, immediate curve selection), and added a curve selector dropdown in the Curve Editor header.
+- **5-Second Auto-Dismiss Notices (`FanPage.tsx`, `RgbPage.tsx`, `SettingsPage.tsx`):** Automatically dismisses notification banners after 5 seconds.
+- **Hardware Telemetry NPU & Network + LHM `:8085` Status (`lhm.rs`, `types.rs`, `plugins.rs`, `DevicesPage.tsx`):** Added **NPU** (`%` / `°C`, shown when present) and **Network** (`↓` / `↑` throughput) to the 5-second Hardware telemetry strip, and fixed `lhm_active` so installed-but-unexposed LHM instances show `LHM Installed (Enable Web Server :8085)` instead of silently failing.
+- **Selectable Live Hardware Preview Style (`RigPreviewStage.tsx`, `SettingsPage.tsx`):** Added a new brandless **Detailed Isometric** preview (Tower Case, Headset, unbranded Mouse, Mechanical Keyboard + connector lines) as default with a **Minimal Flat** option under `Settings → Appearance & Theme → Hardware Preview Style`.
+- **Headset Acoustics, Surround & Microphone Voice EQ (`DeviceDetailPage.tsx`):** Added 3-tab **Audio & Mic** controls for headsets (`Acoustics`: System/Mic/Sidetone/Bass/Treble + 5-band EQ + presets; `Surround`: Multi-channel & Super Stereo modes; `Microphone`: Gain/Master Output + 3-band Voice EQ `140 Hz / 400 Hz / 3550 Hz` + presets + live browser `Mic Test` recorder).
+- **HeroUI Website Redesign & Universal Driver Docs (`site/style.css`, `site/index.html`, `README.md`, `docs/README.tr.md`):** Redesigned `rgb4all.com` with HeroUI Obsidian (`#09090B`), `#27272A` hairline borders, Porsche Miami Blue / Irish Green accents, and `Plus Jakarta Sans` + `JetBrains Mono` (zero `Inter` or blur blobs); updated README tables to reflect universal protocol-level driver support with `User Hardware Report` verification disclaimer.
+
 ## [0.8.4] - 2026-12-29
 
 ### Modern UI (HeroUI) Default, Tray/Minimize Restore, Fan RPM Curve Editor & Classic Parity

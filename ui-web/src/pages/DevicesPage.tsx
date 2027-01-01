@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   Bluetooth,
   Cpu,
@@ -8,6 +9,7 @@ import {
   LayoutGrid,
   List,
   MemoryStick,
+  Network,
   RefreshCw,
   Usb,
   Wifi,
@@ -133,7 +135,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
           {title} ({items.length})
         </h2>
         {viewMode === "grid" ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="fluid-card-grid">
             {items.map((dev) => {
               const hasRgb = dev.info.zones.length > 0;
               return (
@@ -141,7 +143,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
                   key={dev.info.id}
                   type="button"
                   onClick={() => onSelectDevice(dev.info.id)}
-                  className="hero-card group p-4 text-left flex flex-col justify-between h-60 cursor-pointer transition-colors hover:border-[var(--accent)]"
+                  className="hero-card group p-4 text-left flex flex-col justify-between min-h-[172px] cursor-pointer transition-colors hover:border-[var(--accent)]"
                 >
                   <div className="flex items-center justify-between text-xs" style={{ color: "var(--text-secondary)" }}>
                     <span className="inline-flex items-center gap-1.5">
@@ -233,7 +235,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   }
 
   return (
-    <div className="max-w-7xl mx-auto p-5 space-y-5">
+    <div className="page-fluid space-y-5">
       {/* 5-second System Telemetry Bar (CPU / GPU / RAM / DISK + PawnIO / LHM alerts) */}
       <div className="hero-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-5 font-mono text-xs sm:text-sm">
@@ -269,6 +271,36 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
               {telemetry?.disk?.usedPct != null ? `${Math.round(telemetry.disk.usedPct)}%` : "--%"}
             </span>
           </span>
+
+          {(telemetry?.npu?.loadPct != null || telemetry?.npu?.tempC != null) && (
+            <span className="inline-flex items-center gap-1.5">
+              <Activity size={15} strokeWidth={1.75} style={{ color: "var(--accent)" }} />
+              <span style={{ color: "var(--text-secondary)" }}>NPU</span>
+              <strong>{telemetry?.npu?.loadPct != null ? `${Math.round(telemetry.npu.loadPct)}%` : "--%"}</strong>
+              {telemetry?.npu?.tempC != null && (
+                <span style={{ color: "var(--text-muted)" }}>{Math.round(telemetry.npu.tempC)}°C</span>
+              )}
+            </span>
+          )}
+
+          <span className="inline-flex items-center gap-1.5">
+            <Network size={15} strokeWidth={1.75} style={{ color: "var(--accent)" }} />
+            <span style={{ color: "var(--text-secondary)" }}>NET</span>
+            <strong>
+              {telemetry?.network?.downloadKbps != null
+                ? telemetry.network.downloadKbps >= 1024
+                  ? `↓${(telemetry.network.downloadKbps / 1024).toFixed(1)}M`
+                  : `↓${Math.round(telemetry.network.downloadKbps)}K`
+                : "↓--"}
+            </strong>
+            <span style={{ color: "var(--text-muted)" }}>
+              {telemetry?.network?.uploadKbps != null
+                ? telemetry.network.uploadKbps >= 1024
+                  ? `↑${(telemetry.network.uploadKbps / 1024).toFixed(1)}M`
+                  : `↑${Math.round(telemetry.network.uploadKbps)}K`
+                : "↑--"}
+            </span>
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -295,7 +327,11 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
               }}
             >
               <AlertTriangle size={13} strokeWidth={2} />
-              {t.lhmNotInstalled}
+              {lhmFound
+                ? lang === "tr"
+                  ? "LHM Kurulu (:8085 Web Sunucusu Kapalı)"
+                  : "LHM Installed (Enable Web Server :8085)"
+                : t.lhmNotInstalled}
             </span>
           )}
         </div>
@@ -417,7 +453,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
           {t.noDevices}
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {renderSection(t.rgbDevices, rgbList)}
           {renderSection(t.nonRgbDevices, nonRgbList)}
         </div>

@@ -625,7 +625,13 @@ impl PluginManager {
                 let low = format!("{} {}", t.id, t.name).to_ascii_lowercase();
                 low.contains("nvme") || low.contains("ssd") || low.contains("disk") || low.contains("drive")
             })
-            .and_then(|t| t.temp_c);
+            .and_then(|t| t.temp_c)
+            .or_else(rgb_core::win_os::read_system_disk_temp_c);
+        let win_net = if lhm.net_download_kbps.is_none() && lhm.net_upload_kbps.is_none() {
+            rgb_core::win_os::read_system_network_kbps()
+        } else {
+            None
+        };
         let pawnio_active = self
             .fan_pawnio
             .lock()
@@ -634,7 +640,7 @@ impl PluginManager {
             || is_pawnio_driver_installed();
         let lhm_active = lhm.cpu_temp_c.is_some()
             || lhm.gpu_temp_c.is_some()
-            || std::path::Path::new(r"C:\Program Files\LibreHardwareMonitor\LibreHardwareMonitorLib.dll").is_file();
+            || lhm.cpu_load_pct.is_some();
 
         rgb_core::PcTelemetrySnapshot {
             cpu: rgb_core::CpuTelemetry {
@@ -669,6 +675,16 @@ impl PluginManager {
                 used_pct: disk_details.map(|(_, _, p)| p),
                 temp_c: disk_temp,
             },
+            npu: rgb_core::NpuTelemetry {
+                name: None,
+                load_pct: lhm.npu_load_pct,
+                temp_c: lhm.npu_temp_c,
+            },
+            network: rgb_core::NetworkTelemetry {
+                name: None,
+                download_kbps: lhm.net_download_kbps.or_else(|| win_net.map(|(d, _)| d)),
+                upload_kbps: lhm.net_upload_kbps.or_else(|| win_net.map(|(_, u)| u)),
+            },
             liquid_temp_c: liquid_temp,
             pc_power_w: pc_power,
             uptime_sec,
@@ -679,11 +695,6 @@ impl PluginManager {
     }
 
     pub async fn install_fan(self: &Arc<Self>) -> FanDashboardSnapshot {
-        if is_pawnio_driver_installed() {
-            if let Err(e) = ensure_pawnio_modules(&self.plugins_dir).await {
-                tracing::warn!("PawnIO module download note: {}", e);
-            }
-        }
         {
             let mut cfg = self.fan_cfg.write().unwrap_or_else(|e| e.into_inner());
             cfg.installed = true;
@@ -691,7 +702,6 @@ impl PluginManager {
             let _ = cfg.save(&self.plugins_dir.join("fan.json"));
         }
         self.spawn_fan_worker();
-        tokio::time::sleep(Duration::from_millis(350)).await;
         let has_curves = !self.fan_cfg.read().unwrap_or_else(|e| e.into_inner()).curves.is_empty();
         if !has_curves {
             return self.apply_fan_preset(FanPreset::ExtraSilent);
@@ -951,8 +961,13 @@ impl PluginManager {
             let plugins_dir = mgr.plugins_dir.clone();
             let mut evaluator = FanEvaluator::default();
 
-            // Initialize hardware backends once on blocking thread
+            // Initialize hardware backends once asynchronously (PawnIO download never blocks UI)
             let init_cfg = mgr.fan_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+            if init_cfg.enable_pawnio && is_pawnio_driver_installed() {
+                if let Err(e) = ensure_pawnio_modules(&plugins_dir).await {
+                    tracing::warn!("PawnIO module download note: {}", e);
+                }
+            }
             let (nv_opt, nz_opt, pio_opt) = tokio::task::spawn_blocking(move || {
                 let nv = if init_cfg.enable_nvapi {
                     NvApiFanBackend::open().ok()
@@ -1621,7 +1636,7 @@ fn start_power_and_ctrl_hooks(mgr: Arc<PluginManager>) {
             use std::os::windows::ffi::OsStrExt;
             use windows_sys::Win32::UI::WindowsAndMessaging::{
                 CreateWindowExW, DispatchMessageW, GetMessageW, RegisterClassW, TranslateMessage,
-                MSG, WNDCLASSW,
+                MSG, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
             };
             let class_name: Vec<u16> = OsStr::new("rgb4allPowerWatcher")
                 .encode_wide()
@@ -1634,9 +1649,9 @@ fn start_power_and_ctrl_hooks(mgr: Arc<PluginManager>) {
             };
             RegisterClassW(&wc);
             let _hwnd = CreateWindowExW(
-                0,
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class_name.as_ptr(),
-                class_name.as_ptr(),
+                std::ptr::null(),
                 0,
                 0,
                 0,

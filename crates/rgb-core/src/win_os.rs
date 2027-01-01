@@ -189,8 +189,8 @@ pub fn focus_existing_rgb4all_window() -> bool {
         };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetWindowTextW,
-            GetWindowThreadProcessId, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
-            SW_SHOW,
+            GetWindowThreadProcessId, IsIconic, PostMessageW, SetForegroundWindow, ShowWindow,
+            SC_RESTORE, SW_RESTORE, SW_SHOW, WM_SYSCOMMAND,
         };
 
         unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: isize) -> i32 {
@@ -200,7 +200,7 @@ pub fn focus_existing_rgb4all_window() -> bool {
                 return 1;
             }
             let title = String::from_utf16_lossy(&title_buf[..tlen as usize]).to_ascii_lowercase();
-            if !title.starts_with("rgb4all") {
+            if title != "rgb4all" && !title.starts_with("rgb4all v") {
                 return 1;
             }
             let mut pid: u32 = 0;
@@ -227,6 +227,7 @@ pub fn focus_existing_rgb4all_window() -> bool {
                 if file == "rgb4all.exe" || file == "rgb4all-ui.exe" {
                     AllowSetForegroundWindow(pid);
                     if IsIconic(hwnd) != 0 {
+                        PostMessageW(hwnd, WM_SYSCOMMAND, SC_RESTORE as usize, 0);
                         ShowWindow(hwnd, SW_RESTORE);
                     } else {
                         ShowWindow(hwnd, SW_SHOW);
@@ -1110,6 +1111,371 @@ pub fn read_system_disk_usage() -> Option<(f32, f32, f32)> {
     #[cfg(not(windows))]
     {
         None
+    }
+}
+
+/// Read live system network throughput `(download_kbps, upload_kbps)` via `GetIfTable2` (zero drivers).
+pub fn read_system_network_kbps() -> Option<(f32, f32)> {
+    #[cfg(windows)]
+    {
+        use std::sync::{Mutex, OnceLock};
+        use std::time::Instant;
+        use windows_sys::Win32::NetworkManagement::IpHelper::{
+            FreeMibTable, GetIfTable2, MIB_IF_TABLE2,
+        };
+
+        static PREV: OnceLock<Mutex<Option<(Instant, u64, u64)>>> = OnceLock::new();
+
+        let mut table_ptr: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        let rc = unsafe { GetIfTable2(&mut table_ptr) };
+        if rc != 0 || table_ptr.is_null() {
+            return None;
+        }
+        let mut rx_total = 0u64;
+        let mut tx_total = 0u64;
+        unsafe {
+            let count = (*table_ptr).NumEntries as usize;
+            let rows = std::slice::from_raw_parts((*table_ptr).Table.as_ptr(), count);
+            for row in rows {
+                // Skip software loopback (24) and tunnel (131); keep operational interfaces (IfOperStatusUp = 1)
+                if row.Type == 24 || row.Type == 131 || row.OperStatus != 1 {
+                    continue;
+                }
+                rx_total = rx_total.saturating_add(row.InOctets);
+                tx_total = tx_total.saturating_add(row.OutOctets);
+            }
+            FreeMibTable(table_ptr as *const std::ffi::c_void);
+        }
+
+        let now = Instant::now();
+        let mutex = PREV.get_or_init(|| Mutex::new(None));
+        let mut guard = mutex.lock().ok()?;
+        let out = if let Some((prev_t, prev_rx, prev_tx)) = *guard {
+            let dt = now.duration_since(prev_t).as_secs_f64();
+            if dt > 0.05 && rx_total >= prev_rx && tx_total >= prev_tx {
+                let dl_kbps = ((rx_total - prev_rx) as f64 / 1024.0) / dt;
+                let ul_kbps = ((tx_total - prev_tx) as f64 / 1024.0) / dt;
+                Some((dl_kbps as f32, ul_kbps as f32))
+            } else {
+                Some((0.0, 0.0))
+            }
+        } else {
+            Some((0.0, 0.0))
+        };
+        *guard = Some((now, rx_total, tx_total));
+        out
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Read NVMe/SSD temperature (°C) from `\\.\PhysicalDrive0` via `IOCTL_STORAGE_QUERY_PROPERTY` (zero LHM).
+pub fn read_system_disk_temp_c() -> Option<f32> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+        use windows_sys::Win32::Storage::FileSystem::{
+            CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+        };
+        use windows_sys::Win32::System::Ioctl::{
+            PropertyStandardQuery, StorageDeviceTemperatureProperty, IOCTL_STORAGE_QUERY_PROPERTY,
+            STORAGE_PROPERTY_QUERY, STORAGE_TEMPERATURE_DATA_DESCRIPTOR,
+        };
+        use windows_sys::Win32::System::IO::DeviceIoControl;
+
+        for idx in 0..4 {
+            let path = format!(r"\\.\PhysicalDrive{idx}");
+            let wide: Vec<u16> = std::ffi::OsStr::new(&path)
+                .encode_wide()
+                .chain(std::iter::once(0))
+                .collect();
+            let handle = unsafe {
+                CreateFileW(
+                    wide.as_ptr(),
+                    0,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    std::ptr::null(),
+                    OPEN_EXISTING,
+                    0,
+                    std::ptr::null_mut(),
+                )
+            };
+            if handle == INVALID_HANDLE_VALUE || handle.is_null() {
+                continue;
+            }
+            let query = STORAGE_PROPERTY_QUERY {
+                PropertyId: StorageDeviceTemperatureProperty,
+                QueryType: PropertyStandardQuery,
+                AdditionalParameters: [0],
+            };
+            let mut desc: STORAGE_TEMPERATURE_DATA_DESCRIPTOR = unsafe { std::mem::zeroed() };
+            let mut bytes = 0u32;
+            let ok = unsafe {
+                DeviceIoControl(
+                    handle,
+                    IOCTL_STORAGE_QUERY_PROPERTY,
+                    &query as *const _ as *const std::ffi::c_void,
+                    std::mem::size_of::<STORAGE_PROPERTY_QUERY>() as u32,
+                    &mut desc as *mut _ as *mut std::ffi::c_void,
+                    std::mem::size_of::<STORAGE_TEMPERATURE_DATA_DESCRIPTOR>() as u32,
+                    &mut bytes,
+                    std::ptr::null_mut(),
+                )
+            };
+            unsafe {
+                CloseHandle(handle);
+            }
+            if ok != 0 && desc.InfoCount > 0 {
+                let temp = desc.TemperatureInfo[0].Temperature as f32;
+                if temp > 0.0 && temp < 120.0 {
+                    return Some(temp);
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Detect x86/x86_64 CPU instruction set extensions safely via Rust runtime feature detection.
+fn collect_cpu_isa_features() -> serde_json::Value {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        serde_json::json!({
+            "sse2": std::arch::is_x86_feature_detected!("sse2"),
+            "sse3": std::arch::is_x86_feature_detected!("sse3"),
+            "ssse3": std::arch::is_x86_feature_detected!("ssse3"),
+            "sse4_1": std::arch::is_x86_feature_detected!("sse4.1"),
+            "sse4_2": std::arch::is_x86_feature_detected!("sse4.2"),
+            "aes": std::arch::is_x86_feature_detected!("aes"),
+            "avx": std::arch::is_x86_feature_detected!("avx"),
+            "avx2": std::arch::is_x86_feature_detected!("avx2"),
+            "avx512f": std::arch::is_x86_feature_detected!("avx512f"),
+            "avx512vnni": std::arch::is_x86_feature_detected!("avx512vnni"),
+            "sha": std::arch::is_x86_feature_detected!("sha"),
+            "bmi1": std::arch::is_x86_feature_detected!("bmi1"),
+            "bmi2": std::arch::is_x86_feature_detected!("bmi2"),
+            "f16c": std::arch::is_x86_feature_detected!("f16c"),
+            "fma": std::arch::is_x86_feature_detected!("fma"),
+            "cmpxchg16b": std::arch::is_x86_feature_detected!("cmpxchg16b"),
+        })
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        serde_json::json!({})
+    }
+}
+
+/// Collect anonymized OS, Steam Survey-style hardware inventory, security, display, audio,
+/// storage summary, installed drivers, and installed apps for `User Hardware Report.json` (Zero-PII).
+pub fn collect_extended_system_report() -> serde_json::Value {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let tmp_json = std::env::temp_dir().join(format!("rgb4all-ext-diag-{}.json", std::process::id()));
+        let tmp_str = tmp_json.display().to_string().replace('\'', "''");
+        let ps_script = format!(
+            r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$osObj = $null
+try {{
+  $o = Get-CimInstance Win32_OperatingSystem | Select-Object -First 1
+  if ($o) {{ $osObj = @{{ caption = [string]$o.Caption; version = [string]$o.Version; build = [string]$o.BuildNumber; arch = [string]$o.OSArchitecture }} }}
+}} catch {{}}
+
+$hwObj = @{{}}
+$secObj = @{{ form_factor = 'Unknown'; touch_input = $false; ntfs = $false; secure_boot = 'Unsupported'; tpm_version = 'Unavailable' }}
+$cpuFeat = @{{}}
+$dispObj = @{{ gpus = @(); monitor_count = 0; primary_resolution = ''; desktop_resolution = ''; primary_display_size_cm = '' }}
+$audioList = @()
+$storageObj = @{{ total_space_mb = 0; largest_free_mb = 0; ssd_count = 0; hdd_count = 0; removable_count = 0 }}
+$uiLocale = @{{ name = ''; display_name = '' }}
+
+try {{
+  $cs = Get-CimInstance Win32_ComputerSystem | Select-Object -First 1
+  if ($cs) {{ $hwObj.system = @{{ manufacturer = [string]$cs.Manufacturer; model = [string]$cs.Model; total_ram_bytes = [uint64]$cs.TotalPhysicalMemory }} }}
+  $b = Get-CimInstance Win32_BIOS | Select-Object -First 1
+  if ($b) {{ $hwObj.bios = @{{ manufacturer = [string]$b.Manufacturer; version = [string]$b.SMBIOSBIOSVersion }} }}
+  $c = Get-CimInstance Win32_Processor | Select-Object -First 1
+  if ($c) {{
+    $hwObj.cpu = @{{ name = [string]$c.Name; cores = [int]$c.NumberOfCores; threads = [int]$c.NumberOfLogicalProcessors; max_mhz = [int]$c.MaxClockSpeed }}
+    $cpuFeat = @{{
+      vendor = [string]$c.Manufacturer
+      brand = ([string]$c.Name).Trim()
+      family = [int]$c.Family
+      model_level = [int]$c.Level
+      stepping = [int]$c.Revision
+      base_mhz = [int]$c.MaxClockSpeed
+      physical_cores = [int]$c.NumberOfCores
+      logical_cores = [int]$c.NumberOfLogicalProcessors
+      hyper_threading = ([int]$c.NumberOfLogicalProcessors -gt [int]$c.NumberOfCores)
+    }}
+  }}
+  $hwObj.gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {{ @{{ name = [string]$_.Name; driver_version = [string]$_.DriverVersion; vram_bytes = [uint64]$_.AdapterRAM }} }})
+  $hwObj.memory_modules = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {{ @{{ manufacturer = [string]$_.Manufacturer; part_number = ([string]$_.PartNumber).Trim(); capacity_bytes = [uint64]$_.Capacity; speed_mhz = [int]$_.Speed }} }})
+  $hwObj.disks = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {{ @{{ model = [string]$_.Model; media_type = [string]$_.MediaType; size_bytes = [uint64]$_.Size; firmware = [string]$_.FirmwareRevision }} }})
+  $hwObj.network_adapters = @(Get-CimInstance Win32_NetworkAdapter | Where-Object {{ $_.PhysicalAdapter -eq $true }} | ForEach-Object {{ @{{ name = [string]$_.Name; adapter_type = [string]$_.AdapterType }} }})
+}} catch {{}}
+
+try {{
+  $enc = Get-CimInstance Win32_SystemEnclosure | Select-Object -First 1
+  if ($enc -and $enc.ChassisTypes) {{
+    $ct = [int]($enc.ChassisTypes | Select-Object -First 1)
+    if ($ct -in 8,9,10,14,31,32) {{ $secObj.form_factor = 'Laptop' }}
+    elseif ($ct -in 30) {{ $secObj.form_factor = 'Tablet' }}
+    elseif ($ct -in 3,4,5,6,7,15,16,35,36) {{ $secObj.form_factor = 'Desktop' }}
+  }}
+  $vol = Get-Volume -DriveLetter C -ErrorAction SilentlyContinue
+  if ($vol) {{ $secObj.ntfs = ([string]$vol.FileSystem -eq 'NTFS') }}
+  $sb = $null
+  try {{ $sb = Confirm-SecureBootUEFI -ErrorAction Stop; $secObj.secure_boot = if ($sb) {{ 'Enabled' }} else {{ 'Disabled' }} }} catch {{ $secObj.secure_boot = 'Unsupported' }}
+  $tpm = Get-CimInstance -Namespace root\cimv2\Security\MicrosoftTpm -ClassName Win32_Tpm -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($tpm -and $tpm.SpecVersion) {{ $secObj.tpm_version = ([string]$tpm.SpecVersion).Split(',')[0].Trim() }}
+  $touch = @(Get-PnpDevice -Class HIDClass -Status OK -ErrorAction SilentlyContinue | Where-Object {{ $_.FriendlyName -match 'touch screen|touchscreen|digitizer' }})
+  $secObj.touch_input = ($touch.Count -gt 0)
+}} catch {{}}
+
+try {{
+  Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+  $vs = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $screens = [System.Windows.Forms.Screen]::AllScreens
+  if ($screens) {{ $dispObj.monitor_count = [int]$screens.Length }}
+  if ($vs) {{ $dispObj.desktop_resolution = ('{{0}} x {{1}}' -f $vs.Width, $vs.Height) }}
+  $ps = [System.Windows.Forms.Screen]::PrimaryScreen
+  if ($ps) {{ $dispObj.primary_resolution = ('{{0}} x {{1}}' -f $ps.Bounds.Width, $ps.Bounds.Height) }}
+}} catch {{}}
+
+try {{
+  $mon = Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBasicDisplayParams -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($mon -and $mon.MaxHorizontalImageSize -gt 0 -and $mon.MaxVerticalImageSize -gt 0) {{
+    $dispObj.primary_display_size_cm = ('{{0}} x {{1}} cm' -f $mon.MaxHorizontalImageSize, $mon.MaxVerticalImageSize)
+  }}
+}} catch {{}}
+
+try {{
+  $gpuList = @()
+  foreach ($g in (Get-CimInstance Win32_VideoController)) {{
+    $pnp = [string]$g.PNPDeviceID
+    $vid = ''; $did = ''; $rev = ''
+    if ($pnp -match 'VEN_([0-9A-Fa-f]{{4}})') {{ $vid = '0x' + $Matches[1].ToLower() }}
+    if ($pnp -match 'DEV_([0-9A-Fa-f]{{4}})') {{ $did = '0x' + $Matches[1].ToLower() }}
+    if ($pnp -match 'REV_([0-9A-Fa-f]{{2}})') {{ $rev = '0x' + $Matches[1].ToLower() }}
+    $dd = ''
+    if ($g.DriverDate) {{ try {{ $dd = ([datetime]$g.DriverDate).ToString('yyyy-MM-dd') }} catch {{}} }}
+    $vramMb = [int]([math]::Round(([double]$g.AdapterRAM) / 1MB))
+    if ($g.CurrentHorizontalResolution -and $g.CurrentVerticalResolution -and -not $dispObj.primary_resolution) {{
+      $dispObj.primary_resolution = ('{{0}} x {{1}}' -f $g.CurrentHorizontalResolution, $g.CurrentVerticalResolution)
+    }}
+    $gpuList += @{{
+      name = [string]$g.Name
+      vendor_id = $vid
+      device_id = $did
+      revision = $rev
+      driver_version = [string]$g.DriverVersion
+      driver_date = $dd
+      vram_mb = $vramMb
+      refresh_rate_hz = [int]$g.CurrentRefreshRate
+      color_depth_bpp = [int]$g.CurrentBitsPerPixel
+    }}
+  }}
+  $dispObj.gpus = $gpuList
+}} catch {{}}
+
+try {{
+  $eps = @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | ForEach-Object {{ [string]$_.FriendlyName }} | Sort-Object -Unique)
+  $snds = @(Get-CimInstance Win32_SoundDevice | Where-Object {{ $_.Status -eq 'OK' }} | ForEach-Object {{ [string]$_.Name }} | Sort-Object -Unique)
+  $audioList = @{{ endpoints = $eps; sound_devices = $snds }}
+}} catch {{}}
+
+try {{
+  $fixed = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue)
+  $totalMb = 0; $maxFreeMb = 0
+  foreach ($d in $fixed) {{
+    $totalMb += [int64]([math]::Round(([double]$d.Size) / 1MB))
+    $fr = [int64]([math]::Round(([double]$d.FreeSpace) / 1MB))
+    if ($fr -gt $maxFreeMb) {{ $maxFreeMb = $fr }}
+  }}
+  $rem = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' -ErrorAction SilentlyContinue)
+  $ssd = 0; $hdd = 0
+  $pds = @(Get-PhysicalDisk -ErrorAction SilentlyContinue)
+  foreach ($pd in $pds) {{
+    if ([string]$pd.MediaType -eq 'SSD') {{ $ssd++ }}
+    elseif ([string]$pd.MediaType -eq 'HDD') {{ $hdd++ }}
+  }}
+  $storageObj = @{{
+    total_space_mb = $totalMb
+    largest_free_mb = $maxFreeMb
+    ssd_count = $ssd
+    hdd_count = $hdd
+    removable_count = $rem.Count
+  }}
+}} catch {{}}
+
+try {{
+  $ci = [System.Globalization.CultureInfo]::CurrentUICulture
+  $uiLocale = @{{ name = [string]$ci.Name; display_name = [string]$ci.DisplayName }}
+}} catch {{}}
+
+$drvList = @()
+try {{
+  $drvList = @(Get-CimInstance Win32_PnPSignedDriver | Where-Object {{ $_.DeviceName }} | Sort-Object DeviceName -Unique | Select-Object -First 250 | ForEach-Object {{ @{{ device = [string]$_.DeviceName; version = [string]$_.DriverVersion; provider = [string]$_.DriverProviderName }} }})
+}} catch {{}}
+$appList = @()
+try {{
+  $appList = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') | ForEach-Object {{ Get-ItemProperty $_ }} | Where-Object {{ $_.DisplayName }} | Sort-Object DisplayName -Unique | ForEach-Object {{ @{{ name = [string]$_.DisplayName; version = [string]$_.DisplayVersion; publisher = [string]$_.Publisher }} }}
+}} catch {{}}
+$root = @{{
+  os_details = $osObj
+  hardware_inventory = $hwObj
+  computer_security = $secObj
+  cpu_features = $cpuFeat
+  display_and_gpu = $dispObj
+  audio_devices = $audioList
+  storage_summary = $storageObj
+  ui_locale = $uiLocale
+  installed_drivers = $drvList
+  installed_applications = $appList
+}}
+$json = $root | ConvertTo-Json -Depth 6 -Compress
+[System.IO.File]::WriteAllText('{tmp_str}', $json, (New-Object System.Text.UTF8Encoding($false)))
+"#
+        );
+        let _ = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &ps_script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        let isa = collect_cpu_isa_features();
+        if let Ok(raw) = std::fs::read_to_string(&tmp_json) {
+            let _ = std::fs::remove_file(&tmp_json);
+            let cleaned = raw
+                .trim_start_matches('\u{feff}')
+                .replace("C:\\Users", "[REDACTED_USER_DIR]")
+                .replace("C:\\\\Users", "[REDACTED_USER_DIR]");
+            if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&cleaned) {
+                if let Some(obj) = val.as_object_mut() {
+                    let cpu_entry = obj
+                        .entry("cpu_features")
+                        .or_insert_with(|| serde_json::json!({}));
+                    if let Some(cpu_obj) = cpu_entry.as_object_mut() {
+                        cpu_obj.insert("isa".to_string(), isa);
+                    }
+                }
+                return val;
+            }
+        }
+        let _ = std::fs::remove_file(&tmp_json);
+        serde_json::json!({ "cpu_features": { "isa": isa } })
+    }
+    #[cfg(not(windows))]
+    {
+        serde_json::json!({ "cpu_features": { "isa": collect_cpu_isa_features() } })
     }
 }
 
@@ -2144,6 +2510,658 @@ pub fn is_foreground_fullscreen() -> bool {
     }
 }
 
+/// Read default Windows render (speakers/headset) and capture (microphone) volume/mute via Core Audio COM.
+pub fn read_system_audio_state() -> crate::SystemAudioState {
+    apply_system_audio_patch(&crate::SystemAudioPatch::default())
+}
+
+/// Apply optional volume/mute changes to Windows default render/capture endpoints and return updated state.
+pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::SystemAudioState {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::ptr::null_mut;
+
+        #[repr(C)]
+        struct Guid {
+            data1: u32,
+            data2: u16,
+            data3: u16,
+            data4: [u8; 8],
+        }
+
+        const CLSID_MMDEVICE_ENUMERATOR: Guid = Guid {
+            data1: 0xBCDE_0395,
+            data2: 0xE52F,
+            data3: 0x467C,
+            data4: [0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E],
+        };
+        const IID_IMMDEVICE_ENUMERATOR: Guid = Guid {
+            data1: 0xA956_64D2,
+            data2: 0x9614,
+            data3: 0x4F35,
+            data4: [0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6],
+        };
+        const IID_IAUDIO_ENDPOINT_VOLUME: Guid = Guid {
+            data1: 0x5CDF_2C82,
+            data2: 0x841E,
+            data3: 0x4546,
+            data4: [0x97, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A],
+        };
+
+        type CoInitExFn = unsafe extern "system" fn(*mut c_void, u32) -> i32;
+        type CoCreateInstFn =
+            unsafe extern "system" fn(*const Guid, *mut c_void, u32, *const Guid, *mut *mut c_void) -> i32;
+        type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+        type GetDefaultEndpointFn =
+            unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
+        type ActivateFn =
+            unsafe extern "system" fn(*mut c_void, *const Guid, u32, *mut c_void, *mut *mut c_void) -> i32;
+        type SetMasterScalarFn =
+            unsafe extern "system" fn(*mut c_void, f32, *const Guid) -> i32;
+        type GetMasterScalarFn = unsafe extern "system" fn(*mut c_void, *mut f32) -> i32;
+        type SetMuteFn = unsafe extern "system" fn(*mut c_void, i32, *const Guid) -> i32;
+        type GetMuteFn = unsafe extern "system" fn(*mut c_void, *mut i32) -> i32;
+
+        extern "system" {
+            fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
+            fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
+        }
+
+        let mut state = crate::SystemAudioState {
+            backend: "Windows Core Audio".to_string(),
+            ..Default::default()
+        };
+
+        unsafe {
+            let ole32 = LoadLibraryA(c"ole32.dll".as_ptr().cast());
+            if ole32.is_null() {
+                state.backend = "Unavailable".to_string();
+                return state;
+            }
+            let p_init = GetProcAddress(ole32, c"CoInitializeEx".as_ptr().cast());
+            let p_create = GetProcAddress(ole32, c"CoCreateInstance".as_ptr().cast());
+            if p_init.is_null() || p_create.is_null() {
+                state.backend = "Unavailable".to_string();
+                return state;
+            }
+            let co_init = std::mem::transmute::<*mut c_void, CoInitExFn>(p_init);
+            let co_create = std::mem::transmute::<*mut c_void, CoCreateInstFn>(p_create);
+            let _ = co_init(null_mut(), 0x2); // COINIT_APARTMENTTHREADED
+
+            let mut enum_ptr: *mut c_void = null_mut();
+            let hr = co_create(
+                &CLSID_MMDEVICE_ENUMERATOR,
+                null_mut(),
+                1 | 4 | 16, // CLSCTX_ALL
+                &IID_IMMDEVICE_ENUMERATOR,
+                &mut enum_ptr,
+            );
+            if hr < 0 || enum_ptr.is_null() {
+                return state;
+            }
+
+            let enum_vtbl = *(enum_ptr as *const *const *mut c_void);
+            let enum_release = std::mem::transmute::<*mut c_void, ReleaseFn>(*enum_vtbl.add(2));
+            let get_default =
+                std::mem::transmute::<*mut c_void, GetDefaultEndpointFn>(*enum_vtbl.add(4));
+
+            let handle_flow = |data_flow: u32,
+                               set_vol: Option<u8>,
+                               set_mute: Option<bool>|
+             -> (Option<u8>, Option<bool>) {
+                let mut dev_ptr: *mut c_void = null_mut();
+                if get_default(enum_ptr, data_flow, 0, &mut dev_ptr) < 0 || dev_ptr.is_null() {
+                    return (None, None);
+                }
+                let dev_vtbl = *(dev_ptr as *const *const *mut c_void);
+                let dev_release = std::mem::transmute::<*mut c_void, ReleaseFn>(*dev_vtbl.add(2));
+                let activate = std::mem::transmute::<*mut c_void, ActivateFn>(*dev_vtbl.add(3));
+
+                let mut ep_ptr: *mut c_void = null_mut();
+                let act_hr = activate(
+                    dev_ptr,
+                    &IID_IAUDIO_ENDPOINT_VOLUME,
+                    1 | 4 | 16,
+                    null_mut(),
+                    &mut ep_ptr,
+                );
+                dev_release(dev_ptr);
+                if act_hr < 0 || ep_ptr.is_null() {
+                    return (None, None);
+                }
+
+                let ep_vtbl = *(ep_ptr as *const *const *mut c_void);
+                let ep_release = std::mem::transmute::<*mut c_void, ReleaseFn>(*ep_vtbl.add(2));
+                let set_scalar =
+                    std::mem::transmute::<*mut c_void, SetMasterScalarFn>(*ep_vtbl.add(7));
+                let get_scalar =
+                    std::mem::transmute::<*mut c_void, GetMasterScalarFn>(*ep_vtbl.add(9));
+                let set_mute_fn = std::mem::transmute::<*mut c_void, SetMuteFn>(*ep_vtbl.add(14));
+                let get_mute_fn = std::mem::transmute::<*mut c_void, GetMuteFn>(*ep_vtbl.add(15));
+
+                if let Some(v) = set_vol {
+                    let _ = set_scalar(ep_ptr, (v.min(100) as f32) / 100.0, std::ptr::null());
+                }
+                if let Some(m) = set_mute {
+                    let _ = set_mute_fn(ep_ptr, if m { 1 } else { 0 }, std::ptr::null());
+                }
+
+                let mut scalar: f32 = 0.0;
+                let vol_out = if get_scalar(ep_ptr, &mut scalar) >= 0 {
+                    Some((scalar * 100.0).round().clamp(0.0, 100.0) as u8)
+                } else {
+                    None
+                };
+                let mut muted_raw: i32 = 0;
+                let mute_out = if get_mute_fn(ep_ptr, &mut muted_raw) >= 0 {
+                    Some(muted_raw != 0)
+                } else {
+                    None
+                };
+
+                ep_release(ep_ptr);
+                (vol_out, mute_out)
+            };
+
+            let (sys_vol, sys_mute) = handle_flow(0, patch.system_volume, patch.system_muted);
+            let (mic_vol, mic_mute) = handle_flow(1, patch.mic_level, patch.mic_muted);
+            state.system_volume = sys_vol;
+            state.system_muted = sys_mute;
+            state.mic_level = mic_vol;
+            state.mic_muted = mic_mute;
+
+            enum_release(enum_ptr);
+        }
+        state
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = patch;
+        crate::SystemAudioState::default()
+    }
+}
+
+pub fn detect_equalizer_apo_dir() -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        candidates.push(std::path::PathBuf::from(pf).join("EqualizerAPO").join("config"));
+    }
+    candidates.push(std::path::PathBuf::from(r"C:\Program Files\EqualizerAPO\config"));
+    candidates.into_iter().find(|p| p.is_dir())
+}
+
+pub fn read_equalizer_apo_status(state_dir: &Path) -> crate::EqualizerApoStatus {
+    let prof_path = state_dir.join("eq_apo_profile.json");
+    let profile: crate::EqualizerApoProfile = std::fs::read_to_string(&prof_path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    let dir = detect_equalizer_apo_dir();
+    crate::EqualizerApoStatus {
+        installed: dir.is_some(),
+        config_path: dir.map(|d| d.join("rgb4all_eq.txt").display().to_string()),
+        profile,
+        last_error: None,
+    }
+}
+
+pub fn apply_equalizer_apo_profile(
+    state_dir: &Path,
+    profile: &crate::EqualizerApoProfile,
+) -> crate::EqualizerApoStatus {
+    let prof_path = state_dir.join("eq_apo_profile.json");
+    if let Ok(raw) = serde_json::to_string_pretty(profile) {
+        let _ = std::fs::write(&prof_path, raw);
+    }
+
+    let Some(apo_dir) = detect_equalizer_apo_dir() else {
+        return crate::EqualizerApoStatus {
+            installed: false,
+            config_path: None,
+            profile: profile.clone(),
+            last_error: None,
+        };
+    };
+
+    let eq_file = apo_dir.join("rgb4all_eq.txt");
+    let mut lines = vec![
+        "# Managed by rgb4all".to_string(),
+        "Device: all".to_string(),
+        "Channel: all".to_string(),
+    ];
+    if profile.enabled {
+        if profile.voice_eq_enabled {
+            lines.push("Stage: capture".to_string());
+            lines.push(format!("Preamp: {:.1} dB", profile.voice_preamp_db.clamp(-20.0, 20.0)));
+            if profile.voice_hpf_hz >= 20.0 {
+                lines.push(format!(
+                    "Filter: ON HP Fc {:.0} Hz Q 0.707",
+                    profile.voice_hpf_hz.clamp(20.0, 2000.0)
+                ));
+            }
+            if profile.voice_lpf_hz >= 500.0 {
+                lines.push(format!(
+                    "Filter: ON LP Fc {:.0} Hz Q 0.707",
+                    profile.voice_lpf_hz.clamp(500.0, 20000.0)
+                ));
+            }
+            let low_hz = profile.voice_low_hz.clamp(60.0, 500.0);
+            let mid_hz = profile.voice_mid_hz.clamp(200.0, 2500.0);
+            let high_hz = profile.voice_high_hz.clamp(1500.0, 10000.0);
+            // Use Low-Shelf (LSC) and High-Shelf (HSC) so Blue VO!CE tonal shifts are unmistakably audible.
+            lines.push(format!(
+                "Filter: ON LSC Fc {low_hz:.0} Hz Gain {:.1} dB",
+                profile.voice_low_db.clamp(-15.0, 15.0)
+            ));
+            lines.push(format!(
+                "Filter: ON PK Fc {mid_hz:.0} Hz Gain {:.1} dB Q 1.0",
+                profile.voice_mid_db.clamp(-15.0, 15.0)
+            ));
+            lines.push(format!(
+                "Filter: ON HSC Fc {high_hz:.0} Hz Gain {:.1} dB",
+                profile.voice_high_db.clamp(-15.0, 15.0)
+            ));
+        }
+        if profile.headphone_eq_enabled || profile.surround_enabled {
+            lines.push("Stage: post-mix".to_string());
+            if profile.headphone_eq_enabled {
+                let mut max_boost = profile.bass_db.max(profile.treble_db).max(0.0);
+                for &b in &profile.bands_5 {
+                    if b > max_boost {
+                        max_boost = b;
+                    }
+                }
+                if max_boost > 0.5 {
+                    lines.push(format!("Preamp: -{:.1} dB", (max_boost * 0.75).min(9.0)));
+                }
+                lines.push(format!(
+                    "Filter: ON LSC Fc 105 Hz Gain {:.1} dB",
+                    profile.bass_db.clamp(-12.0, 12.0)
+                ));
+                lines.push(format!(
+                    "Filter: ON HSC Fc 7500 Hz Gain {:.1} dB",
+                    profile.treble_db.clamp(-12.0, 12.0)
+                ));
+                lines.push(format!(
+                    "GraphicEQ: 64 {:.1}; 250 {:.1}; 1000 {:.1}; 4000 {:.1}; 16000 {:.1}",
+                    profile.bands_5[0].clamp(-12.0, 12.0),
+                    profile.bands_5[1].clamp(-12.0, 12.0),
+                    profile.bands_5[2].clamp(-12.0, 12.0),
+                    profile.bands_5[3].clamp(-12.0, 12.0),
+                    profile.bands_5[4].clamp(-12.0, 12.0),
+                ));
+            }
+            if profile.surround_enabled {
+                let cross = profile
+                    .surround_crossfeed
+                    .unwrap_or_else(|| match profile.super_stereo.as_str() {
+                        "wide" => -0.28,
+                        "front" => 0.14,
+                        "traditional" => 0.08,
+                        _ => match profile.surround_mode.as_str() {
+                            "entertainment" => -0.18,
+                            "sports" => -0.10,
+                            _ => -0.22,
+                        },
+                    })
+                    .clamp(-0.35, 0.25);
+                // Equalizer APO Copy syntax only accepts '+' (negative coefficients use '+-').
+                if cross >= 0.0 {
+                    lines.push(format!("Copy: L=L+{cross:.2}*R R=R+{cross:.2}*L"));
+                } else {
+                    let neg = -cross;
+                    lines.push(format!("Copy: L=L+-{neg:.2}*R R=R+-{neg:.2}*L"));
+                }
+            }
+        }
+    } else {
+        lines.push("# Bypassed".to_string());
+    }
+
+    let mut last_error = None;
+    if let Err(e) = std::fs::write(&eq_file, lines.join("\r\n") + "\r\n") {
+        last_error = Some(e.to_string());
+    } else {
+        let main_cfg = apo_dir.join("config.txt");
+        let existing = std::fs::read_to_string(&main_cfg).unwrap_or_default();
+        let sync_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let mut kept: Vec<&str> = existing
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("# rgb4all-sync:"))
+            .collect();
+        if !kept.iter().any(|l| l.trim() == "Include: rgb4all_eq.txt") {
+            kept.push("Include: rgb4all_eq.txt");
+        }
+        let sync_tag = format!("# rgb4all-sync: {sync_ms}");
+        kept.push(&sync_tag);
+        let _ = std::fs::write(&main_cfg, kept.join("\r\n") + "\r\n");
+    }
+
+    crate::EqualizerApoStatus {
+        installed: true,
+        config_path: Some(eq_file.display().to_string()),
+        profile: profile.clone(),
+        last_error,
+    }
+}
+
+pub fn launch_equalizer_apo_device_selector() -> anyhow::Result<String> {
+    #[cfg(windows)]
+    {
+        let mut bases = Vec::new();
+        if let Ok(pf) = std::env::var("ProgramFiles") {
+            bases.push(std::path::PathBuf::from(pf).join("EqualizerAPO"));
+        }
+        bases.push(std::path::PathBuf::from(r"C:\Program Files\EqualizerAPO"));
+        for base in bases {
+            for exe in ["DeviceSelector.exe", "Configurator.exe"] {
+                let p = base.join(exe);
+                if p.is_file() {
+                    let mut cmd = std::process::Command::new(&p);
+                    cmd.current_dir(&base);
+                    let plat = base.join("platforms");
+                    if plat.is_dir() {
+                        cmd.env("QT_QPA_PLATFORM_PLUGIN_PATH", &plat);
+                    }
+                    cmd.spawn()?;
+                    return Ok(p.display().to_string());
+                }
+            }
+        }
+        anyhow::bail!("Equalizer APO DeviceSelector.exe not found");
+    }
+    #[cfg(not(windows))]
+    {
+        anyhow::bail!("Windows only")
+    }
+}
+
+mod mic_recorder {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex, OnceLock,
+    };
+
+    type MicWavResult = anyhow::Result<(Vec<u8>, String)>;
+
+    struct ActiveMicSession {
+        stop_flag: Arc<AtomicBool>,
+        done_rx: mpsc::Receiver<MicWavResult>,
+    }
+
+    static SESSION: OnceLock<Mutex<Option<ActiveMicSession>>> = OnceLock::new();
+
+    #[cfg(windows)]
+    fn build_wav_bytes(pcm: &[u8], sample_rate: u32, channels: u16, bits: u16) -> Vec<u8> {
+        let byte_rate = sample_rate * (channels as u32) * ((bits / 8) as u32);
+        let block_align = channels * (bits / 8);
+        let data_len = pcm.len() as u32;
+        let riff_len = 36u32.saturating_add(data_len);
+        let mut out = Vec::with_capacity(44 + pcm.len());
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&riff_len.to_le_bytes());
+        out.extend_from_slice(b"WAVEfmt ");
+        out.extend_from_slice(&16u32.to_le_bytes());
+        out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        out.extend_from_slice(&channels.to_le_bytes());
+        out.extend_from_slice(&sample_rate.to_le_bytes());
+        out.extend_from_slice(&byte_rate.to_le_bytes());
+        out.extend_from_slice(&block_align.to_le_bytes());
+        out.extend_from_slice(&bits.to_le_bytes());
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_len.to_le_bytes());
+        out.extend_from_slice(pcm);
+        out
+    }
+
+    pub fn start(device_hint: Option<String>) -> anyhow::Result<String> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::Media::Audio::{
+                waveInAddBuffer, waveInClose, waveInGetDevCapsW, waveInGetNumDevs, waveInOpen,
+                waveInPrepareHeader, waveInReset, waveInStart, waveInStop, waveInUnprepareHeader,
+                HWAVEIN, WAVEFORMATEX, WAVEHDR, WAVEINCAPSW, WAVE_FORMAT_PCM, WAVE_MAPPER,
+            };
+
+            let mtx = SESSION.get_or_init(|| Mutex::new(None));
+            let mut guard = mtx.lock().map_err(|_| anyhow::anyhow!("Mic lock poisoned"))?;
+            if let Some(prev) = guard.take() {
+                prev.stop_flag.store(true, Ordering::SeqCst);
+                let _ = prev.done_rx.recv_timeout(std::time::Duration::from_secs(2));
+            }
+
+            // Locate best matching capture endpoint (e.g. Logitech PRO X / G733) or fall back to WAVE_MAPPER
+            let mut chosen_id: u32 = WAVE_MAPPER;
+            let mut chosen_name = "Windows Default Microphone".to_string();
+            unsafe {
+                let count = waveInGetNumDevs();
+                let hint_low = device_hint
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                for idx in 0..count {
+                    let mut caps: WAVEINCAPSW = std::mem::zeroed();
+                    let rc = waveInGetDevCapsW(
+                        idx as usize,
+                        &mut caps,
+                        std::mem::size_of::<WAVEINCAPSW>() as u32,
+                    );
+                    if rc == 0 {
+                        let pname = caps.szPname;
+                        let nul = pname.iter().position(|&c| c == 0).unwrap_or(pname.len());
+                        let name = String::from_utf16_lossy(&pname[..nul]);
+                        let low = name.to_ascii_lowercase();
+                        let matches_hint = (!hint_low.is_empty()
+                            && (low.contains("pro x")
+                                || low.contains("g733")
+                                || low.contains("logitech")
+                                || hint_low.split_whitespace().any(|w| w.len() >= 4 && low.contains(w))))
+                            || low.contains("pro x")
+                            || low.contains("logitech");
+                        if matches_hint {
+                            chosen_id = idx;
+                            chosen_name = name;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            let stop_flag = Arc::new(AtomicBool::new(false));
+            let stop_clone = Arc::clone(&stop_flag);
+            let (ready_tx, ready_rx) = mpsc::channel::<anyhow::Result<String>>();
+            let (done_tx, done_rx) = mpsc::channel::<MicWavResult>();
+            let dev_label = chosen_name.clone();
+
+            std::thread::spawn(move || unsafe {
+                let sample_rate = 48_000u32;
+                let channels = 1u16;
+                let bits = 16u16;
+                let block_align = channels * (bits / 8);
+                let wfx = WAVEFORMATEX {
+                    wFormatTag: WAVE_FORMAT_PCM as u16,
+                    nChannels: channels,
+                    nSamplesPerSec: sample_rate,
+                    nAvgBytesPerSec: sample_rate * (block_align as u32),
+                    nBlockAlign: block_align,
+                    wBitsPerSample: bits,
+                    cbSize: 0,
+                };
+                let mut hwi: HWAVEIN = std::ptr::null_mut();
+                let mut rc = waveInOpen(&mut hwi, chosen_id, &wfx, 0, 0, 0);
+                if rc != 0 && chosen_id != WAVE_MAPPER {
+                    rc = waveInOpen(&mut hwi, WAVE_MAPPER, &wfx, 0, 0, 0);
+                }
+                if rc != 0 {
+                    let _ = ready_tx.send(Err(anyhow::anyhow!("waveInOpen failed (MMRESULT={rc})")));
+                    return;
+                }
+
+                // Allocate 45 seconds of 48kHz 16-bit mono PCM (~4.32 MB)
+                let max_bytes = (sample_rate as usize) * 2 * 45;
+                let mut pcm_buf = vec![0u8; max_bytes];
+                let mut hdr: WAVEHDR = std::mem::zeroed();
+                hdr.lpData = pcm_buf.as_mut_ptr();
+                hdr.dwBufferLength = max_bytes as u32;
+
+                let hdr_size = std::mem::size_of::<WAVEHDR>() as u32;
+                if waveInPrepareHeader(hwi, &mut hdr, hdr_size) != 0
+                    || waveInAddBuffer(hwi, &mut hdr, hdr_size) != 0
+                    || waveInStart(hwi) != 0
+                {
+                    let _ = waveInClose(hwi);
+                    let _ = ready_tx.send(Err(anyhow::anyhow!("waveInStart failed")));
+                    return;
+                }
+
+                let _ = ready_tx.send(Ok(dev_label.clone()));
+
+                let started = std::time::Instant::now();
+                while !stop_clone.load(Ordering::SeqCst) && started.elapsed().as_secs() < 44 {
+                    std::thread::sleep(std::time::Duration::from_millis(40));
+                }
+
+                let _ = waveInStop(hwi);
+                let _ = waveInReset(hwi);
+                let recorded = (hdr.dwBytesRecorded as usize).min(pcm_buf.len());
+                let _ = waveInUnprepareHeader(hwi, &mut hdr, hdr_size);
+                let _ = waveInClose(hwi);
+
+                let wav = build_wav_bytes(&pcm_buf[..recorded], sample_rate, channels, bits);
+                let _ = done_tx.send(Ok((wav, dev_label)));
+            });
+
+            let opened_label = ready_rx
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .map_err(|_| anyhow::anyhow!("Timed out opening Windows audio capture device"))??;
+            *guard = Some(ActiveMicSession { stop_flag, done_rx });
+            Ok(opened_label)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = device_hint;
+            anyhow::bail!("Native WAV recording is Windows-only")
+        }
+    }
+
+    pub fn stop() -> anyhow::Result<(Vec<u8>, String)> {
+        let mtx = SESSION.get_or_init(|| Mutex::new(None));
+        let mut guard = mtx.lock().map_err(|_| anyhow::anyhow!("Mic lock poisoned"))?;
+        let Some(sess) = guard.take() else {
+            anyhow::bail!("No active microphone recording session");
+        };
+        sess.stop_flag.store(true, Ordering::SeqCst);
+        sess.done_rx
+            .recv_timeout(std::time::Duration::from_secs(4))
+            .map_err(|_| anyhow::anyhow!("Timed out finalizing WAV recording"))?
+    }
+}
+
+pub fn start_native_mic_recording(device_hint: Option<String>) -> anyhow::Result<String> {
+    mic_recorder::start(device_hint)
+}
+
+pub fn stop_native_mic_recording() -> anyhow::Result<(Vec<u8>, String)> {
+    mic_recorder::stop()
+}
+
+pub fn local_computer_slug() -> String {
+    let raw = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "PC".to_string());
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    let trimmed = cleaned.trim_matches('-');
+    if trimmed.is_empty() {
+        "PC".to_string()
+    } else {
+        trimmed.chars().take(24).collect()
+    }
+}
+
+pub fn local_datetime_stamp() -> String {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct SystemTimeWin {
+            w_year: u16,
+            w_month: u16,
+            w_day_of_week: u16,
+            w_day: u16,
+            w_hour: u16,
+            w_minute: u16,
+            w_second: u16,
+            w_milliseconds: u16,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
+        }
+        let mut st = SystemTimeWin {
+            w_year: 2026,
+            w_month: 1,
+            w_day_of_week: 0,
+            w_day: 1,
+            w_hour: 0,
+            w_minute: 0,
+            w_second: 0,
+            w_milliseconds: 0,
+        };
+        unsafe {
+            GetLocalTime(&mut st);
+        }
+        format!(
+            "{:04}-{:02}-{:02}_{:02}-{:02}",
+            st.w_year, st.w_month, st.w_day, st.w_hour, st.w_minute
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let days = (secs / 86_400) as i64;
+        let sod = secs % 86_400;
+        let hour = sod / 3_600;
+        let min = (sod % 3_600) / 60;
+        let z = days + 719_468;
+        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+        let doe = (z - era * 146_097) as u64;
+        let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+        let y = yoe as i64 + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = if m <= 2 { y + 1 } else { y };
+        format!("{year:04}-{m:02}-{d:02}_{hour:02}-{min:02}")
+    }
+}
+
+/// Append `_<COMPUTERNAME>_YYYY-MM-DD_HH-MM` before the file extension for exported files.
+pub fn stamp_export_filename(base_name: &str) -> String {
+    let file_only = std::path::Path::new(base_name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("rgb4all-export.json");
+    let pc = local_computer_slug();
+    let ts = local_datetime_stamp();
+    match file_only.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
+            format!("{stem}_{pc}_{ts}.{ext}")
+        }
+        _ => format!("{file_only}_{pc}_{ts}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2165,5 +3183,15 @@ mod tests {
         ];
         assert!(run_cleanup_if_requested(&args));
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn export_filename_stamps_computer_and_datetime() {
+        let out = stamp_export_filename("User Hardware Report.json");
+        assert!(out.starts_with("User Hardware Report_"));
+        assert!(out.ends_with(".json"));
+        let wav = stamp_export_filename("rgb4all-mic-Broadcaster_1.wav");
+        assert!(wav.starts_with("rgb4all-mic-Broadcaster_1_"));
+        assert!(wav.ends_with(".wav"));
     }
 }

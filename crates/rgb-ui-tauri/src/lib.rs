@@ -1,6 +1,38 @@
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
-use tauri::State;
+use tauri::{Manager, State};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct WindowBounds {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    maximized: bool,
+}
+
+fn window_bounds_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|base| std::path::PathBuf::from(base).join("rgb4all").join("window_bounds.json"))
+}
+
+fn load_window_bounds() -> Option<WindowBounds> {
+    let p = window_bounds_path()?;
+    let raw = std::fs::read_to_string(p).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn save_window_bounds(b: &WindowBounds) {
+    if let Some(p) = window_bounds_path() {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(raw) = serde_json::to_string_pretty(b) {
+            let _ = std::fs::write(p, raw);
+        }
+    }
+}
 
 pub type AutostartHook = Arc<dyn Fn(bool) -> Result<bool, String> + Send + Sync>;
 pub type UiModeHook = Arc<dyn Fn(&str) + Send + Sync>;
@@ -137,6 +169,12 @@ async fn daemon_request(
     };
 
     let mut req = state.client.request(req_method, &url);
+    if path.starts_with("/api/hardware/report")
+        || path.starts_with("/api/update/apply")
+        || path.starts_with("/api/plugins/fan/test")
+    {
+        req = req.timeout(std::time::Duration::from_secs(90));
+    }
     if let Some(ref tok) = api_token {
         if !tok.is_empty() {
             req = req.bearer_auth(tok);
@@ -379,13 +417,79 @@ async fn set_ui_mode(state: State<'_, TauriState>, mode: String) -> Result<Strin
     Ok(norm.to_string())
 }
 
-#[tauri::command]
-fn save_download_file(filename: String, content: String) -> Result<String, String> {
-    let safe_name = std::path::Path::new(&filename)
+fn stamp_export_filename_local(filename: &str) -> String {
+    let safe_name = std::path::Path::new(filename)
         .file_name()
         .and_then(|n| n.to_str())
         .filter(|n| !n.is_empty())
         .unwrap_or("rgb4all-export.json");
+    let raw_pc = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "PC".to_string());
+    let cleaned: String = raw_pc
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect();
+    let pc = {
+        let t = cleaned.trim_matches('-');
+        if t.is_empty() { "PC".to_string() } else { t.chars().take(24).collect() }
+    };
+    let ts = {
+        #[cfg(windows)]
+        {
+            #[repr(C)]
+            struct SystemTimeWin {
+                w_year: u16,
+                w_month: u16,
+                w_day_of_week: u16,
+                w_day: u16,
+                w_hour: u16,
+                w_minute: u16,
+                w_second: u16,
+                w_milliseconds: u16,
+            }
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn GetLocalTime(lp_system_time: *mut SystemTimeWin);
+            }
+            let mut st = SystemTimeWin {
+                w_year: 2026,
+                w_month: 1,
+                w_day_of_week: 0,
+                w_day: 1,
+                w_hour: 0,
+                w_minute: 0,
+                w_second: 0,
+                w_milliseconds: 0,
+            };
+            unsafe {
+                GetLocalTime(&mut st);
+            }
+            format!(
+                "{:04}-{:02}-{:02}_{:02}-{:02}",
+                st.w_year, st.w_month, st.w_day, st.w_hour, st.w_minute
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            format!("{secs}")
+        }
+    };
+    match safe_name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => {
+            format!("{stem}_{pc}_{ts}.{ext}")
+        }
+        _ => format!("{safe_name}_{pc}_{ts}"),
+    }
+}
+
+#[tauri::command]
+fn save_download_file(filename: String, content: String) -> Result<String, String> {
+    let stamped_name = stamp_export_filename_local(&filename);
     let base_dir = std::env::var_os("USERPROFILE")
         .or_else(|| std::env::var_os("HOME"))
         .map(std::path::PathBuf::from)
@@ -399,7 +503,7 @@ fn save_download_file(filename: String, content: String) -> Result<String, Strin
             }
         })
         .unwrap_or_else(std::env::temp_dir);
-    let out = base_dir.join(safe_name);
+    let out = base_dir.join(&stamped_name);
     std::fs::write(&out, content).map_err(|e| format!("Write failed ({}): {e}", out.display()))?;
     Ok(out.display().to_string())
 }
@@ -491,9 +595,32 @@ async fn restart_ui(state: State<'_, TauriState>, mode: String) -> Result<(), St
 }
 
 pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
+    // Prevent Chromium/WebView2 from hijacking keyboard media keys (Play/Pause/Next/Prev)
+    let cur_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    if !cur_args.contains("HardwareMediaKeyHandling") {
+        let next = if cur_args.trim().is_empty() {
+            "--disable-features=HardwareMediaKeyHandling".to_string()
+        } else {
+            format!("{cur_args} --disable-features=HardwareMediaKeyHandling")
+        };
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", next);
+    }
+    #[cfg(windows)]
+    {
+        if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_none() {
+            if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+                let wv_dir = std::path::PathBuf::from(local_app_data)
+                    .join("rgb4all")
+                    .join("WebView2");
+                let _ = std::fs::create_dir_all(&wv_dir);
+                std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", wv_dir);
+            }
+        }
+    }
+
     let state = TauriState {
         client: reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(30))
             .build()
             .map_err(|e| e.to_string())?,
         daemon_url: Mutex::new(cfg.daemon_url.clone()),
@@ -522,6 +649,52 @@ pub fn run_tauri_ui(cfg: TauriLaunchConfig) -> Result<(), String> {
 
     tauri::Builder::default()
         .manage(state)
+        .setup(|app| {
+            if let Some(win) = app.get_webview_window("main") {
+                if let Some(b) = load_window_bounds() {
+                    if b.width >= 640 && b.height >= 480 {
+                        let _ = win.set_size(tauri::Size::Physical(tauri::PhysicalSize {
+                            width: b.width,
+                            height: b.height,
+                        }));
+                    }
+                    let _ = win.set_position(tauri::Position::Physical(tauri::PhysicalPosition {
+                        x: b.x,
+                        y: b.y,
+                    }));
+                    if b.maximized {
+                        let _ = win.maximize();
+                    }
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::Moved(_)
+                    | tauri::WindowEvent::Resized(_)
+                    | tauri::WindowEvent::CloseRequested { .. }
+            ) {
+                let maximized = window.is_maximized().unwrap_or(false);
+                if !maximized {
+                    if let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) {
+                        if size.width >= 640 && size.height >= 480 && pos.x > -10000 && pos.y > -10000 {
+                            save_window_bounds(&WindowBounds {
+                                x: pos.x,
+                                y: pos.y,
+                                width: size.width,
+                                height: size.height,
+                                maximized: false,
+                            });
+                        }
+                    }
+                } else if let Some(mut prev) = load_window_bounds() {
+                    prev.maximized = true;
+                    save_window_bounds(&prev);
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             daemon_request,
             get_ui_bootstrap,

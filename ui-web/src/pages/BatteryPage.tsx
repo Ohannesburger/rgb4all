@@ -115,7 +115,18 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
       <div key={dev.id} className="hero-card p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-sm font-semibold truncate">{dev.name}</div>
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="text-sm font-semibold truncate">{dev.name}</div>
+              {dev.state === "Charging" && (
+                <span
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0"
+                  style={{ backgroundColor: "rgba(34, 197, 94, 0.16)", color: "#22c55e", border: "1px solid rgba(34, 197, 94, 0.45)" }}
+                >
+                  <span className="w-2 h-2 rounded-full charge-pulse" style={{ backgroundColor: "#22c55e" }} />
+                  {t.charging}
+                </span>
+              )}
+            </div>
             <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
               {dev.brand} · {dev.connection}
             </div>
@@ -155,7 +166,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
   }
 
   return (
-    <div className="max-w-7xl mx-auto p-5 space-y-5">
+    <div className="page-fluid space-y-5">
       {/* KPI pills + Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -211,7 +222,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
         <h2 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
           {t.activeDevices24h} ({activeDevices.length})
         </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="fluid-card-grid">
           {activeDevices.map(renderCard)}
         </div>
       </section>
@@ -231,7 +242,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
             {passiveOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           </button>
           {passiveOpen && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 opacity-80">
+            <div className="fluid-card-grid opacity-80">
               {passiveDevices.map(renderCard)}
             </div>
           )}

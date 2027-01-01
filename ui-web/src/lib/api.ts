@@ -118,6 +118,16 @@ export interface PcTelemetrySnapshot {
     usedPct?: number | null;
     tempC?: number | null;
   };
+  npu?: {
+    name?: string | null;
+    loadPct?: number | null;
+    tempC?: number | null;
+  };
+  network?: {
+    name?: string | null;
+    downloadKbps?: number | null;
+    uploadKbps?: number | null;
+  };
   liquidTempC?: number | null;
   pcPowerW?: number | null;
   uptimeSec?: number | null;
@@ -274,6 +284,89 @@ export interface MouseTuningInfo {
   programmable_buttons: ProgrammableButtonInfo[];
   sidetone_supported: boolean;
   sidetone_level?: number | null;
+  eq_supported?: boolean;
+  eq_bands?: number[];
+}
+
+export interface MouseTuningPatch {
+  dpi?: number;
+  polling_hz?: number;
+  smartshift_mode?: number;
+  smartshift_threshold?: number;
+  hires_scroll?: boolean;
+  scroll_inverted?: boolean;
+  switch_host?: number;
+  button_remap?: [number, number | null];
+  sidetone_level?: number;
+  eq_bands?: number[];
+  divert_cid?: [number, boolean];
+}
+
+export interface SystemAudioState {
+  system_volume?: number | null;
+  system_muted?: boolean | null;
+  mic_level?: number | null;
+  mic_muted?: boolean | null;
+  backend: string;
+}
+
+export interface SystemAudioPatch {
+  system_volume?: number;
+  system_muted?: boolean;
+  mic_level?: number;
+  mic_muted?: boolean;
+}
+
+export interface CustomVoicePreset {
+  name: string;
+  preamp_db: number;
+  hpf_hz: number;
+  lpf_hz: number;
+  low_db: number;
+  mid_db: number;
+  high_db: number;
+}
+
+export interface CustomHeadphonePreset {
+  name: string;
+  bass_db: number;
+  treble_db: number;
+  bands_5: [number, number, number, number, number];
+  surround_enabled: boolean;
+  surround_crossfeed: number;
+}
+
+export interface EqualizerApoProfile {
+  enabled: boolean;
+  voice_eq_enabled: boolean;
+  voice_preamp_db: number;
+  voice_low_db: number;
+  voice_mid_db: number;
+  voice_high_db: number;
+  voice_low_hz?: number;
+  voice_mid_hz?: number;
+  voice_high_hz?: number;
+  voice_hpf_hz: number;
+  voice_lpf_hz: number;
+  voice_preset: string;
+  headphone_eq_enabled: boolean;
+  headphone_preset?: string;
+  bass_db: number;
+  treble_db: number;
+  bands_5: [number, number, number, number, number];
+  surround_enabled: boolean;
+  surround_mode: string;
+  super_stereo: string;
+  surround_crossfeed?: number | null;
+  custom_voice_presets?: CustomVoicePreset[];
+  custom_headphone_presets?: CustomHeadphonePreset[];
+}
+
+export interface EqualizerApoStatus {
+  installed: boolean;
+  config_path?: string | null;
+  profile: EqualizerApoProfile;
+  last_error?: string | null;
 }
 
 export type ButtonAction =
@@ -425,6 +518,13 @@ export interface FanDashboardSnapshot {
   temp_sensors: TempSensorSnap[];
   control_cards: ControlCardSnap[];
   suspended: boolean;
+  test_status?: {
+    mode: string;
+    target_control_id?: string | null;
+    target_pct: number;
+    remaining_sec: number;
+    include_pumps: boolean;
+  } | null;
 }
 
 export interface HaEntityCard {
@@ -584,7 +684,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.4",
+    version: "0.8.5",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -742,19 +842,31 @@ export async function startLocalDaemon(): Promise<void> {
   await tauriInvoke("start_local_daemon");
 }
 
+export const stopLocalDaemon = () =>
+  daemonRequest<{ ok: boolean }>("POST", "/api/service/stop", {});
+
+export const getUpdateStatus = () =>
+  daemonRequest<{ pct: number; status: string }>("GET", "/api/update/status");
+
 export async function saveDownloadFile(filename: string, content: string): Promise<string> {
   const t = getTauri();
   if (t) {
     return t.invoke<string>("save_download_file", { filename, content });
   }
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}-${pad(now.getMinutes())}`;
+  const dot = filename.lastIndexOf(".");
+  const stamped =
+    dot > 0 ? `${filename.slice(0, dot)}_${stamp}${filename.slice(dot)}` : `${filename}_${stamp}`;
   const blob = new Blob([content], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = filename;
+  a.download = stamped;
   a.click();
   URL.revokeObjectURL(url);
-  return filename;
+  return stamped;
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
@@ -787,8 +899,73 @@ export const importAllSettingsJson = (payload: Record<string, unknown>) =>
 export const updateAutomation = (patch: AutomationPatch) =>
   daemonRequest<StatusResponse>("POST", "/api/automation", patch);
 
-export const runFanTest = (controlId: string, pct: number) =>
-  daemonRequest("POST", "/api/plugins/fan/test", { control_id: controlId, pct });
+export const getSystemAudio = () => daemonRequest<SystemAudioState>("GET", "/api/audio/system");
+
+export const patchSystemAudio = (patch: SystemAudioPatch) =>
+  daemonRequest<SystemAudioState>("POST", "/api/audio/system", patch);
+
+export const getEqApoStatus = () =>
+  daemonRequest<EqualizerApoStatus>("GET", "/api/audio/eq-apo");
+
+export const getButtonActions = (deviceId: string, layer = 0) =>
+  daemonRequest<Record<string, ButtonAction>>(
+    "GET",
+    `/api/devices/${encodeURIComponent(deviceId)}/button-actions?layer=${layer}`,
+  );
+export const setButtonActionApi = (
+  deviceId: string,
+  cid: number,
+  action: ButtonAction,
+  layer = 0,
+) =>
+  daemonRequest<Record<string, ButtonAction>>(
+    "POST",
+    `/api/devices/${encodeURIComponent(deviceId)}/button-actions`,
+    { cid, layer, action },
+  );
+export const applyEqApoProfile = (profile: EqualizerApoProfile) =>
+  daemonRequest<EqualizerApoStatus>("POST", "/api/audio/eq-apo", profile);
+
+export const openEqApoDeviceSelector = () =>
+  daemonRequest<{ ok: boolean; path?: string }>("POST", "/api/audio/eq-apo/configurator");
+
+export const startNativeMicTest = (deviceHint?: string) =>
+  daemonRequest<{ ok: boolean; device: string }>("POST", "/api/audio/mic-test/start", {
+    device_hint: deviceHint ?? null,
+  });
+
+export const stopNativeMicTest = () =>
+  daemonRequest<{ ok: boolean; device: string; bytes: number; wav_data_url: string }>(
+    "POST",
+    "/api/audio/mic-test/stop",
+    {},
+  );
+
+export const downloadNativeMicSample = (filename?: string) =>
+  daemonRequest<{ ok: boolean; path: string }>("POST", "/api/audio/mic-test/download", {
+    filename: filename ?? null,
+  });
+
+export const runFanTest = (controlId: string, pct = 70, durationSec = 20) =>
+  daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {
+    mode: "single",
+    control_id: controlId,
+    pct,
+    duration_sec: durationSec,
+  });
+
+export const runFanTestAll = (pct = 65, durationSec = 20, includePumps = false) =>
+  daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {
+    mode: "global",
+    pct,
+    duration_sec: durationSec,
+    include_pumps: includePumps,
+  });
+
+export const stopFanTest = () =>
+  daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {
+    mode: "stop",
+  });
 
 export function rgbToCss(c: RgbColor): string {
   return `rgb(${c.r}, ${c.g}, ${c.b})`;

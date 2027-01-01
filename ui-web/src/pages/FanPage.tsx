@@ -8,7 +8,9 @@ import {
   daemonRequest,
   probeSetupStatus,
   runFanTest,
+  runFanTestAll,
   saveDownloadFile,
+  stopFanTest,
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 
@@ -28,6 +30,8 @@ const PRESETS = [
 export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) => {
   const t = strings[lang];
   const [selectedControlId, setSelectedControlId] = useState<string | null>(null);
+  const [selectedCurveName, setSelectedCurveName] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [draftPoints, setDraftPoints] = useState<[number, number][] | null>(null);
   const [dropActive, setDropActive] = useState(false);
@@ -46,6 +50,12 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
       .then(setTelemetry)
       .catch(() => {});
   }, [snapshot?.config.installed]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const id = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(id);
+  }, [notice]);
 
   const visibleCards = useMemo(() => {
     if (!snapshot) return [];
@@ -80,8 +90,17 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
   }, [snapshot, setupStatus, telemetry]);
 
   async function install() {
-    await daemonRequest("POST", "/api/plugins/fan/install");
-    onRefresh();
+    if (installing) return;
+    setInstalling(true);
+    try {
+      await daemonRequest("POST", "/api/plugins/fan/install");
+      setNotice(lang === "tr" ? "Fan eklentisi kuruldu." : "Fan plugin installed.");
+      onRefresh();
+    } catch (e) {
+      setNotice(String(e));
+    } finally {
+      setInstalling(false);
+    }
   }
 
   async function uninstall() {
@@ -137,8 +156,13 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
 
   async function handleAddCustomCurve() {
     if (!snapshot) return;
-    const name = customCurveName.trim();
-    if (!name) return;
+    const rawName = customCurveName.trim() || `Custom Curve ${snapshot.config.curves.length + 1}`;
+    const existingNames = new Set(snapshot.config.curves.map((c) => c.name.toLowerCase()));
+    let name = rawName;
+    let suffix = 2;
+    while (existingNames.has(name.toLowerCase())) {
+      name = `${rawName} (${suffix++})`;
+    }
     const sensorId = customCurveSensor || snapshot.temp_sensors[0]?.id || "cpu";
     const newCurve: FanCurveConfig = {
       kind: "Graph",
@@ -158,14 +182,36 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
       },
     };
     const curves = [...snapshot.config.curves, newCurve];
-    const controls = selCard
-      ? snapshot.config.controls.map((c) =>
-          c.id === selCard.id ? { ...c, selected_curve: name, manual_control: false } : c,
-        )
-      : snapshot.config.controls;
-    await updateFanConfig({ curves, controls });
-    setCustomCurveName("");
-    setCustomCurveOpen(false);
+    let controls = snapshot.config.controls;
+    if (selCard) {
+      const existsInControls = controls.some((c) => c.id === selCard.id);
+      controls = existsInControls
+        ? controls.map((c) =>
+            c.id === selCard.id ? { ...c, selected_curve: name, manual_control: false } : c,
+          )
+        : [
+            ...controls,
+            {
+              id: selCard.id,
+              nickname: selCard.nickname,
+              enabled: selCard.enabled,
+              hidden: selCard.hidden,
+              selected_curve: name,
+              manual_control: false,
+              manual_pct: selCard.target_pct,
+            },
+          ];
+    }
+    try {
+      await updateFanConfig({ curves, controls });
+      setSelectedCurveName(name);
+      setCustomCurveName("");
+      setCustomCurveOpen(false);
+      setNotice(lang === "tr" ? `Özel eğri eklendi: ${name}` : `Added custom curve: ${name}`);
+      onRefresh();
+    } catch (e) {
+      setNotice(String(e));
+    }
   }
 
   function handleFile(file: File | undefined) {
@@ -196,12 +242,13 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
           </p>
           <button
             type="button"
+            disabled={installing}
             onClick={() => void install()}
-            className="min-h-[44px] px-5 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+            className="min-h-[44px] px-5 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
           >
             <Download size={15} strokeWidth={1.75} />
-            <span>{t.installPlugin}</span>
+            <span>{installing ? (lang === "tr" ? "Kuruluyor..." : "Installing...") : t.installPlugin}</span>
           </button>
         </div>
       </div>
@@ -213,9 +260,12 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
   const selCard =
     visibleCards.find((c) => c.id === selectedControlId) ?? visibleCards[0] ?? null;
   const activeCurve =
+    (selectedCurveName ? curves.find((c) => c.name === selectedCurveName) : undefined) ??
     (selCard?.selected_curve
       ? curves.find((c) => c.name === selCard.selected_curve)
-      : undefined) ?? curves[0] ?? null;
+      : undefined) ??
+    curves[0] ??
+    null;
 
   const isRpmUnit = snapshot.config.control_unit === "Rpm";
   const maxChannelRpm = useMemo(() => {
@@ -253,7 +303,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-5 space-y-5">
+    <div className="page-fluid space-y-5">
       {/* Inline Header: Title + Status Pills together on the same row */}
       <div className="hero-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -405,6 +455,46 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
           >
             {t.showHidden}
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (snapshot.test_status) {
+                void stopFanTest()
+                  .then(() => {
+                    setNotice(lang === "tr" ? "Fan testi durduruldu." : "Fan test stopped.");
+                    onRefresh();
+                  })
+                  .catch((e) => setNotice(String(e)));
+              } else {
+                void runFanTestAll(65, 20, false)
+                  .then(() => {
+                    setNotice(
+                      lang === "tr"
+                        ? "Tüm fanlar %65 hızda 20 sn test ediliyor..."
+                        : "Testing all fans at 65% for 20s...",
+                    );
+                    onRefresh();
+                  })
+                  .catch((e) => setNotice(String(e)));
+              }
+            }}
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            style={{
+              borderColor: snapshot.test_status ? "var(--warning)" : "var(--border-hairline)",
+              backgroundColor: snapshot.test_status ? "var(--warning-soft)" : undefined,
+              color: snapshot.test_status ? "var(--warning)" : "var(--text-primary)",
+            }}
+          >
+            <Play size={13} strokeWidth={2} />
+            <span>
+              {snapshot.test_status
+                ? `${lang === "tr" ? "Testi Durdur" : "Stop Test"} (${snapshot.test_status.remaining_sec}s)`
+                : lang === "tr"
+                  ? "Tümünü Test Et"
+                  : "Test All"}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -421,7 +511,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
       )}
 
       {/* Channel Control Cards ABOVE the Curve Editor */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="fluid-card-grid">
         {visibleCards.map((card) => {
           const isSelected = selCard?.id === card.id;
           const primary =
@@ -481,6 +571,7 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                   type="button"
                   onClick={() => {
                     setSelectedControlId(card.id);
+                    setSelectedCurveName(card.selected_curve ?? null);
                     setDraftPoints(null);
                     setDraggingIdx(null);
                   }}
@@ -507,7 +598,18 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                 </span>
                 <button
                   type="button"
-                  onClick={() => void runFanTest(card.id, 65).then(onRefresh).catch(() => {})}
+                  onClick={() =>
+                    void runFanTest(card.id, 70, 20)
+                      .then(() => {
+                        setNotice(
+                          lang === "tr"
+                            ? `${card.nickname} %70 hızda 20 sn test ediliyor...`
+                            : `Testing ${card.nickname} at 70% for 20s...`,
+                        );
+                        onRefresh();
+                      })
+                      .catch((e) => setNotice(String(e)))
+                  }
                   className="inline-flex items-center gap-1 font-semibold cursor-pointer"
                   style={{ color: "var(--accent-hover)" }}
                 >
@@ -528,12 +630,17 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
               <h2 className="text-sm font-bold">
                 {t.selectedChannelCurve}: {selCard?.nickname ?? activeCurve.name}
               </h2>
-              <span
-                className="px-2.5 py-0.5 rounded-full text-[11px] font-mono border"
-                style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
+              <select
+                value={activeCurve.name}
+                onChange={(e) => setSelectedCurveName(e.target.value)}
+                className="hero-ctrl px-2.5 text-[11px] font-mono outline-none"
               >
-                {activeCurve.name} ({activeCurve.kind})
-              </span>
+                {curves.map((c) => (
+                  <option key={c.name} value={c.name}>
+                    {c.name} ({c.kind})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="flex flex-wrap gap-1.5">

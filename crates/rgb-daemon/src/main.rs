@@ -132,6 +132,8 @@ fn main() -> Result<()> {
             matches!(
                 a.as_str(),
                 "--ui"
+                    | "--modern-ui"
+                    | "--classic-ui"
                     | "--settings"
                     | "--setup"
                     | "--setup-done"
@@ -306,14 +308,25 @@ pub(crate) fn build_diag_report(cfg: &AppConfig) -> serde_json::Value {
     let pawnio = setup::check_pawnio_status();
     let nvapi_available = setup::check_nvapi_available();
     let conflicts = automation::detect_vendor_conflicts();
+    let sys_ext = rgb_core::win_os::collect_extended_system_report();
 
-    // Strictly anonymized hardware report: no IP, MAC, hostname, username, serial, or paths.
+    // Strictly anonymized Steam Survey-style hardware report (v3): no IP, MAC/hash, hostname, username, serial/hash, or paths.
     serde_json::json!({
-        "schema_version": "2",
+        "schema_version": "3",
         "app": APP_NAME,
         "version": APP_VERSION,
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
+        "os_details": sys_ext.get("os_details").cloned().unwrap_or(serde_json::Value::Null),
+        "computer_security": sys_ext.get("computer_security").cloned().unwrap_or(serde_json::Value::Null),
+        "cpu_features": sys_ext.get("cpu_features").cloned().unwrap_or(serde_json::Value::Null),
+        "display_and_gpu": sys_ext.get("display_and_gpu").cloned().unwrap_or(serde_json::Value::Null),
+        "audio_devices": sys_ext.get("audio_devices").cloned().unwrap_or(serde_json::Value::Null),
+        "storage_summary": sys_ext.get("storage_summary").cloned().unwrap_or(serde_json::Value::Null),
+        "ui_locale": sys_ext.get("ui_locale").cloned().unwrap_or(serde_json::Value::Null),
+        "hardware_inventory": sys_ext.get("hardware_inventory").cloned().unwrap_or(serde_json::Value::Null),
+        "installed_drivers": sys_ext.get("installed_drivers").cloned().unwrap_or(serde_json::Value::Null),
+        "installed_applications": sys_ext.get("installed_applications").cloned().unwrap_or(serde_json::Value::Null),
         "pawnio": pawnio,
         "nvapi_available": nvapi_available,
         "vendor_conflicts": conflicts,
@@ -342,7 +355,8 @@ pub(crate) fn write_user_hardware_report(cfg: &AppConfig) -> Result<PathBuf> {
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_else(|| PathBuf::from("."));
-    let primary = exe_dir.join("User Hardware Report.json");
+    let report_name = rgb_core::win_os::stamp_export_filename("User Hardware Report.json");
+    let primary = exe_dir.join(&report_name);
     if std::fs::write(&primary, &pretty).is_ok() {
         return Ok(primary);
     }
@@ -351,7 +365,7 @@ pub(crate) fn write_user_hardware_report(cfg: &AppConfig) -> Result<PathBuf> {
         .unwrap_or_else(|| PathBuf::from("."))
         .join("rgb4all");
     let _ = std::fs::create_dir_all(&fallback_dir);
-    let fallback = fallback_dir.join("User Hardware Report.json");
+    let fallback = fallback_dir.join(&report_name);
     std::fs::write(&fallback, &pretty)?;
     Ok(fallback)
 }
@@ -378,15 +392,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn diag_report_is_v2_and_zero_pii() {
+    fn diag_report_is_v3_and_zero_pii() {
         let cfg = AppConfig::default();
         let report = build_diag_report(&cfg);
-        assert_eq!(report["schema_version"], "2");
+        assert_eq!(report["schema_version"], "3");
         assert!(report["pawnio"].is_object());
+        assert!(report["cpu_features"].is_object());
         assert!(report["driver_config_summary"]["hardware_offload"].as_bool().unwrap());
         let raw = serde_json::to_string(&report).unwrap();
         assert!(!raw.contains("C:\\Users"));
         assert!(!raw.contains("/home/"));
+        assert!(!raw.contains("mac_hash"));
+        assert!(!raw.contains("disk_serial"));
     }
 }
 

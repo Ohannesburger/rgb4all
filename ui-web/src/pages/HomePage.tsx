@@ -190,7 +190,7 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
   });
 
   return (
-    <div className="max-w-7xl mx-auto p-5 space-y-5">
+    <div className="page-fluid space-y-5">
       {/* Header + Status Badges */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -445,7 +445,7 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
       </div>
 
       {/* Entity Cards with inline ON/OFF Pill toggle */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="fluid-card-grid">
         {filtered.map((ent) => {
           const effectiveState = optimistic[ent.entity_id] ?? ent.state;
           const isOn = effectiveState === "on";

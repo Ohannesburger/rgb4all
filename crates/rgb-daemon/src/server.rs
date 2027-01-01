@@ -136,7 +136,7 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 }
 
 fn query_token_allowed_path(path: &str) -> bool {
-    path == "/ws" || path == "/api/profiles/export"
+    path == "/ws" || path == "/api/profiles/export" || path == "/api/audio/mic-test/sample.wav"
 }
 
 async fn security_headers_middleware(req: Request, next: Next) -> Response {
@@ -224,6 +224,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/devices/:id/state", post(post_device_state))
         .route("/api/devices/:id/mouse-tuning", get(get_mouse_tuning).post(post_mouse_tuning))
         .route("/api/devices/:id/button-actions", get(get_button_actions).post(post_button_action))
+        .route("/api/audio/system", get(get_system_audio).post(post_system_audio))
+        .route("/api/audio/eq-apo", get(get_eq_apo).post(post_eq_apo))
+        .route("/api/audio/eq-apo/configurator", post(post_eq_apo_configurator))
         .route("/api/automation", post(post_automation))
         .route("/api/profiles", get(get_profiles))
         .route("/api/profiles/export", get(get_export_profiles))
@@ -231,6 +234,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/profiles/:name/apply", post(post_apply_profile))
         .route("/api/update/check", get(get_update_check))
         .route("/api/update/apply", post(post_update_apply))
+        .route("/api/update/status", get(get_update_status))
+        .route("/api/service/stop", post(post_service_stop))
         .route("/api/plugins/battery", get(get_battery_plugin))
         .route("/api/plugins/battery/install", post(post_battery_install))
         .route("/api/plugins/battery/uninstall", post(post_battery_uninstall))
@@ -252,6 +257,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/plugins/ha/refresh", post(post_ha_refresh))
         .route("/api/plugins/ha/entity/control", post(post_ha_entity_control))
         .route("/api/hardware/report", post(post_hardware_report))
+        .route("/api/audio/mic-test/start", post(post_mic_test_start))
+        .route("/api/audio/mic-test/stop", post(post_mic_test_stop))
+        .route("/api/audio/mic-test/sample.wav", get(get_mic_test_sample_wav))
+        .route("/api/audio/mic-test/download", post(post_mic_test_download))
         .route("/api/telemetry", get(get_telemetry))
         .route("/api/catalog", get(get_catalog))
         .route("/api/import/external", post(post_import_external))
@@ -473,6 +482,61 @@ async fn post_mouse_tuning(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     res.map(Json).ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn get_system_audio() -> Json<rgb_core::SystemAudioState> {
+    let state = tokio::task::spawn_blocking(rgb_core::win_os::read_system_audio_state)
+        .await
+        .unwrap_or_default();
+    Json(state)
+}
+
+async fn post_system_audio(
+    Json(patch): Json<rgb_core::SystemAudioPatch>,
+) -> Json<rgb_core::SystemAudioState> {
+    let state = tokio::task::spawn_blocking(move || {
+        rgb_core::win_os::apply_system_audio_patch(&patch)
+    })
+    .await
+    .unwrap_or_default();
+    Json(state)
+}
+
+async fn get_eq_apo(State(st): State<AppState>) -> Json<rgb_core::EqualizerApoStatus> {
+    let dir = st
+        .config_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .to_path_buf();
+    let res = tokio::task::spawn_blocking(move || rgb_core::win_os::read_equalizer_apo_status(&dir))
+        .await
+        .unwrap_or_default();
+    Json(res)
+}
+
+async fn post_eq_apo(
+    State(st): State<AppState>,
+    Json(profile): Json<rgb_core::EqualizerApoProfile>,
+) -> Json<rgb_core::EqualizerApoStatus> {
+    let dir = st
+        .config_path
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .to_path_buf();
+    let res = tokio::task::spawn_blocking(move || {
+        rgb_core::win_os::apply_equalizer_apo_profile(&dir, &profile)
+    })
+    .await
+    .unwrap_or_default();
+    Json(res)
+}
+
+async fn post_eq_apo_configurator() -> Result<Json<serde_json::Value>, StatusCode> {
+    tokio::task::spawn_blocking(rgb_core::win_os::launch_equalizer_apo_device_selector)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map(|p| Json(serde_json::json!({ "ok": true, "path": p })))
+        .map_err(|_| StatusCode::NOT_FOUND)
 }
 
 #[derive(Deserialize, Default)]
@@ -706,13 +770,14 @@ async fn get_profiles(State(st): State<AppState>) -> Json<Vec<Profile>> {
 
 async fn get_export_profiles(State(st): State<AppState>) -> impl IntoResponse {
     let payload = serde_json::to_string_pretty(&st.engine.profiles()).unwrap_or_else(|_| "[]".into());
+    let disp = format!(
+        "attachment; filename=\"{}\"",
+        rgb_core::win_os::stamp_export_filename("rgb4all-profiles.json")
+    );
     (
         [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"rgb4all-profiles.json\"",
-            ),
+            (header::CONTENT_TYPE, "application/json; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, disp),
         ],
         payload,
     )
@@ -796,6 +861,19 @@ async fn get_update_check(
             Json(serde_json::json!({ "error": e.to_string() })),
         )),
     }
+}
+
+async fn get_update_status() -> Json<serde_json::Value> {
+    let (pct, status) = crate::updater::current_update_progress();
+    Json(serde_json::json!({ "pct": pct, "status": status }))
+}
+
+async fn post_service_stop() -> Json<serde_json::Value> {
+    tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        std::process::exit(0);
+    });
+    Json(serde_json::json!({ "ok": true }))
 }
 
 async fn post_update_apply(
@@ -959,13 +1037,14 @@ async fn post_fan_import(
 async fn get_fan_export(State(st): State<AppState>) -> impl IntoResponse {
     let snap = st.plugins.fan_snapshot();
     let payload = serde_json::to_string_pretty(&snap.config).unwrap_or_else(|_| "{}".into());
+    let disp = format!(
+        "attachment; filename=\"{}\"",
+        rgb_core::win_os::stamp_export_filename("rgb4all-fan-config.json")
+    );
     (
         [
-            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"rgb4all-fan-config.json\"",
-            ),
+            (header::CONTENT_TYPE, "application/json; charset=utf-8".to_string()),
+            (header::CONTENT_DISPOSITION, disp),
         ],
         payload,
     )
@@ -1066,6 +1145,121 @@ async fn post_ha_entity_control(
     res.map(Json).map_err(|_| StatusCode::BAD_GATEWAY)
 }
 
+static LAST_MIC_WAV: std::sync::OnceLock<std::sync::Mutex<Option<Vec<u8>>>> =
+    std::sync::OnceLock::new();
+
+#[derive(Deserialize, Default)]
+struct MicTestStartReq {
+    device_hint: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct MicTestDownloadReq {
+    filename: Option<String>,
+}
+
+async fn post_mic_test_start(
+    body: Option<Json<MicTestStartReq>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let hint = body.and_then(|b| b.0.device_hint);
+    match tokio::task::spawn_blocking(move || rgb_core::win_os::start_native_mic_recording(hint)).await {
+        Ok(Ok(device)) => Ok(Json(serde_json::json!({ "ok": true, "device": device }))),
+        Ok(Err(e)) => Err((StatusCode::BAD_REQUEST, e.to_string())),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 0x3F) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 0x3F) as usize] as char } else { '=' });
+    }
+    out
+}
+
+async fn post_mic_test_stop() -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    match tokio::task::spawn_blocking(rgb_core::win_os::stop_native_mic_recording).await {
+        Ok(Ok((wav, device))) => {
+            let bytes = wav.len();
+            let data_url = format!("data:audio/wav;base64,{}", encode_base64(&wav));
+            if let Ok(mut g) = LAST_MIC_WAV.get_or_init(|| std::sync::Mutex::new(None)).lock() {
+                *g = Some(wav);
+            }
+            Ok(Json(serde_json::json!({
+                "ok": true,
+                "device": device,
+                "bytes": bytes,
+                "wav_data_url": data_url
+            })))
+        }
+        Ok(Err(e)) => Err((StatusCode::BAD_REQUEST, e.to_string())),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
+async fn get_mic_test_sample_wav() -> Result<Response, StatusCode> {
+    let bytes = LAST_MIC_WAV
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or(StatusCode::NOT_FOUND)?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "audio/wav")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(axum::body::Body::from(bytes))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn post_mic_test_download(
+    body: Option<Json<MicTestDownloadReq>>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let bytes = LAST_MIC_WAV
+        .get_or_init(|| std::sync::Mutex::new(None))
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .ok_or_else(|| (StatusCode::NOT_FOUND, "No recorded sample available".to_string()))?;
+    let raw_name = body
+        .and_then(|b| b.0.filename)
+        .unwrap_or_else(|| "rgb4all-mic-sample.wav".to_string());
+    let safe_name = std::path::Path::new(&raw_name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("rgb4all-mic-sample.wav");
+    let final_name = if safe_name.to_ascii_lowercase().ends_with(".wav") {
+        rgb_core::win_os::stamp_export_filename(safe_name)
+    } else {
+        rgb_core::win_os::stamp_export_filename(&format!("{safe_name}.wav"))
+    };
+    let base_dir = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+        .map(|home| {
+            let dl = home.join("Downloads");
+            if dl.is_dir() {
+                dl
+            } else {
+                let desk = home.join("Desktop");
+                if desk.is_dir() { desk } else { home }
+            }
+        })
+        .unwrap_or_else(std::env::temp_dir);
+    let out = base_dir.join(final_name);
+    std::fs::write(&out, &bytes).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!({ "ok": true, "path": out.display().to_string() })))
+}
+
 async fn post_hardware_report(
     State(st): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
@@ -1126,7 +1320,7 @@ async fn post_settings_export_file(
         .ok()
         .and_then(|p| p.parent().map(std::path::PathBuf::from))
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    let out_path = base_dir.join("rgb4all-settings-backup.json");
+    let out_path = base_dir.join(rgb_core::win_os::stamp_export_filename("rgb4all-settings-backup.json"));
     let raw = serde_json::to_string_pretty(&bundle)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     std::fs::write(&out_path, raw)

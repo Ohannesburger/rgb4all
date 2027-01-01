@@ -1129,6 +1129,12 @@ impl RgbEngine {
         let hw_offload = *lock_unpoisoned(&self.hardware_offload_enabled);
         let lhm = lock_unpoisoned(&self.lhm_snapshot).clone();
         let mut guard = lock_unpoisoned(&self.devices);
+        let active_rgb_count = guard
+            .iter()
+            .filter(|m| m.state.enabled && !m.device.info().zones.is_empty())
+            .count();
+        // Only offload animated effects when 1 RGB device is active; on multi-brand rigs, keep all devices on the same SW clock
+        let allow_offload = hw_offload && active_rgb_count <= 1;
         for m in guard.iter_mut() {
             if !power || !m.state.enabled || matches!(m.state.effect, Effect::Off) {
                 m.offloaded = false;
@@ -1141,20 +1147,31 @@ impl RgbEngine {
                 continue;
             }
             if !m.state.effect.is_animated() {
+                let was_offloaded = m.offloaded;
                 m.offloaded = false;
                 let color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
-                if force || color != m.last_color {
-                    let res = if force {
+                if force || was_offloaded || color != m.last_color {
+                    let res = if force || was_offloaded {
                         m.device.set_color_immediate(color)
                     } else {
                         m.device.set_color(color)
                     };
                     if let Err(e) = res {
                         tracing::warn!("set_color({}) failed: {}", m.device.id(), e);
+                    } else if force && !m.device.info().zones.is_empty() {
+                        tracing::info!(
+                            "RGB apply [{}]: #{:02X}{:02X}{:02X} (brightness={}%, effect={:?})",
+                            m.device.id(),
+                            color.r,
+                            color.g,
+                            color.b,
+                            m.state.brightness,
+                            m.state.effect
+                        );
                     }
                     m.last_color = color;
                 }
-            } else if hw_offload {
+            } else if allow_offload {
                 match m.device.offload_effect(&m.state.effect, m.state.brightness) {
                     Ok(true) => {
                         m.offloaded = true;

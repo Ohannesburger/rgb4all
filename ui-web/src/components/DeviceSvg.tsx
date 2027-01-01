@@ -11,6 +11,8 @@ interface DeviceSvgProps {
   buttons?: ProgrammableButtonInfo[];
   selectedCid?: number | null;
   onSelectCid?: (cid: number) => void;
+  activeAudioZone?: string;
+  onSelectAudioZone?: (zone: "headphone_eq" | "blue_voice") => void;
   className?: string;
 }
 
@@ -47,6 +49,8 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
   buttons = [],
   selectedCid = null,
   onSelectCid,
+  activeAudioZone,
+  onSelectAudioZone,
   className = "w-full h-full",
 }) => {
   const glowColor = enabled ? rgbToCss(color) : "transparent";
@@ -205,6 +209,60 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
           stroke={enabled ? glowStroke : "var(--svg-stroke)"}
           strokeWidth="1.2"
         />
+        {interactive &&
+          buttons.slice(0, 6).map((b, idx) => {
+            const isSel = selectedCid === b.cid;
+            const label =
+              b.cid >= 0xd1 && b.cid <= 0xd6
+                ? `G${b.cid - 0xd0}`
+                : `CID 0x${b.cid.toString(16).toUpperCase()}`;
+            const kx = 42 + idx * 42;
+            const ky = 56;
+            const lx = 34 + idx * 46;
+            const ly = 18;
+            return (
+              <g
+                key={b.cid}
+                onClick={() => onSelectCid?.(b.cid)}
+                style={{ cursor: "pointer" }}
+              >
+                <line
+                  x1={kx}
+                  y1={ky}
+                  x2={lx + 20}
+                  y2={ly + 16}
+                  stroke={isSel ? "var(--accent)" : "var(--svg-stroke)"}
+                  strokeWidth={isSel ? 2 : 1.2}
+                />
+                <circle
+                  cx={kx}
+                  cy={ky}
+                  r="3.5"
+                  fill={isSel ? "var(--accent)" : "var(--text-secondary)"}
+                />
+                <rect
+                  x={lx}
+                  y={ly - 4}
+                  width="40"
+                  height="20"
+                  rx="5"
+                  fill="var(--bg-surface)"
+                  stroke={isSel ? "var(--accent)" : "var(--border-strong)"}
+                  strokeWidth={isSel ? 1.8 : 1}
+                />
+                <text
+                  x={lx + 20}
+                  y={ly + 9}
+                  textAnchor="middle"
+                  fontSize="9"
+                  fontWeight={isSel ? "700" : "500"}
+                  fill="var(--text-primary)"
+                >
+                  {label}
+                </text>
+              </g>
+            );
+          })}
       </svg>
     );
   }
@@ -251,6 +309,141 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
           filter={enabled ? `url(#glow-${uid})` : undefined}
         />
         <path d="M84 180 Q96 206 136 206" fill="none" stroke="var(--svg-stroke)" strokeWidth="4" strokeLinecap="round" />
+        {onSelectAudioZone && (
+          <>
+            <g
+              onClick={() => onSelectAudioZone("headphone_eq")}
+              style={{ cursor: "pointer" }}
+            >
+              <line
+                x1={256}
+                y1={148}
+                x2={278}
+                y2={122}
+                stroke={activeAudioZone === "headphone_eq" ? "var(--accent)" : "var(--svg-stroke)"}
+                strokeWidth={activeAudioZone === "headphone_eq" ? 2 : 1.2}
+              />
+              <circle
+                cx={256}
+                cy={148}
+                r={4.5}
+                fill={activeAudioZone === "headphone_eq" ? "var(--accent)" : "var(--svg-shell)"}
+                stroke="var(--accent)"
+                strokeWidth="1.5"
+              />
+              <rect
+                x={208}
+                y={88}
+                width={106}
+                height={24}
+                rx={12}
+                fill={activeAudioZone === "headphone_eq" ? "var(--accent)" : "var(--bg-elevated)"}
+                stroke="var(--accent)"
+                strokeWidth="1.2"
+              />
+              <text
+                x={261}
+                y={104}
+                textAnchor="middle"
+                fontSize="10"
+                fontWeight="700"
+                fill={activeAudioZone === "headphone_eq" ? "#05111d" : "var(--text-primary)"}
+              >
+                Output EQ
+              </text>
+            </g>
+            <g
+              onClick={() => onSelectAudioZone("blue_voice")}
+              style={{ cursor: "pointer" }}
+            >
+              <line
+                x1={136}
+                y1={206}
+                x2={176}
+                y2={212}
+                stroke={activeAudioZone === "blue_voice" ? "var(--accent)" : "var(--svg-stroke)"}
+                strokeWidth={activeAudioZone === "blue_voice" ? 2 : 1.2}
+              />
+              <circle
+                cx={136}
+                cy={206}
+                r={4.5}
+                fill={activeAudioZone === "blue_voice" ? "var(--accent)" : "var(--svg-shell)"}
+                stroke="var(--accent)"
+                strokeWidth="1.5"
+              />
+              <rect
+                x={178}
+                y={199}
+                width={110}
+                height={24}
+                rx={12}
+                fill={activeAudioZone === "blue_voice" ? "var(--accent)" : "var(--bg-elevated)"}
+                stroke="var(--accent)"
+                strokeWidth="1.2"
+              />
+              <text
+                x={233}
+                y={215}
+                textAnchor="middle"
+                fontSize="10"
+                fontWeight="700"
+                fill={activeAudioZone === "blue_voice" ? "#05111d" : "var(--text-primary)"}
+              >
+                Blue VO!CE
+              </text>
+            </g>
+          </>
+        )}
+        {interactive &&
+          buttons.slice(0, 4).map((b, idx) => {
+            const isSel = selectedCid === b.cid;
+            const label = `CID 0x${b.cid.toString(16).toUpperCase()}`;
+            const ay = 132 + idx * 14;
+            const ly = 112 + idx * 28;
+            return (
+              <g
+                key={b.cid}
+                onClick={() => onSelectCid?.(b.cid)}
+                style={{ cursor: "pointer" }}
+              >
+                <line
+                  x1={64}
+                  y1={ay}
+                  x2={48}
+                  y2={ly}
+                  stroke={isSel ? "var(--accent)" : "var(--svg-stroke)"}
+                  strokeWidth={isSel ? 2 : 1.2}
+                />
+                <circle
+                  cx={64}
+                  cy={ay}
+                  r="3.5"
+                  fill={isSel ? "var(--accent)" : "var(--text-secondary)"}
+                />
+                <rect
+                  x={4}
+                  y={ly - 11}
+                  width="46"
+                  height="22"
+                  rx="5"
+                  fill="var(--bg-surface)"
+                  stroke={isSel ? "var(--accent)" : "var(--border-strong)"}
+                  strokeWidth={isSel ? 1.8 : 1}
+                />
+                <text
+                  x={27}
+                  y={ly + 3}
+                  textAnchor="middle"
+                  fontSize="8.5"
+                  fontWeight={isSel ? "700" : "500"}
+                  fill="var(--text-primary)"
+                >
+                  {label.slice(0, 8)}
+                </text>
+              </g>
+            );
+          })}
       </svg>
     );
   }

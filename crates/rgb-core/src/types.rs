@@ -300,6 +300,11 @@ pub struct MouseTuningInfo {
     pub sidetone_supported: bool,
     #[serde(default)]
     pub sidetone_level: Option<u8>,
+    /// Logitech HID++ `0x8300` onboard headset equalizer support & band gains (-12..=12 dB).
+    #[serde(default)]
+    pub eq_supported: bool,
+    #[serde(default)]
+    pub eq_bands: Vec<i8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -323,7 +328,163 @@ pub struct MouseTuningPatch {
     #[serde(default)]
     pub sidetone_level: Option<u8>,
     #[serde(default)]
+    pub eq_bands: Option<Vec<i8>>,
+    #[serde(default)]
     pub divert_cid: Option<(u16, bool)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SystemAudioState {
+    pub system_volume: Option<u8>,
+    pub system_muted: Option<bool>,
+    pub mic_level: Option<u8>,
+    pub mic_muted: Option<bool>,
+    #[serde(default)]
+    pub backend: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SystemAudioPatch {
+    pub system_volume: Option<u8>,
+    pub system_muted: Option<bool>,
+    pub mic_level: Option<u8>,
+    pub mic_muted: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomVoicePreset {
+    pub name: String,
+    #[serde(default)]
+    pub preamp_db: f32,
+    #[serde(default = "default_hpf_hz")]
+    pub hpf_hz: f32,
+    #[serde(default)]
+    pub lpf_hz: f32,
+    #[serde(default)]
+    pub low_db: f32,
+    #[serde(default)]
+    pub mid_db: f32,
+    #[serde(default)]
+    pub high_db: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CustomHeadphonePreset {
+    pub name: String,
+    #[serde(default)]
+    pub bass_db: f32,
+    #[serde(default)]
+    pub treble_db: f32,
+    #[serde(default)]
+    pub bands_5: [f32; 5],
+    #[serde(default)]
+    pub surround_enabled: bool,
+    #[serde(default)]
+    pub surround_crossfeed: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EqualizerApoProfile {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub voice_eq_enabled: bool,
+    #[serde(default)]
+    pub voice_preamp_db: f32,
+    #[serde(default)]
+    pub voice_low_db: f32,
+    #[serde(default)]
+    pub voice_mid_db: f32,
+    #[serde(default)]
+    pub voice_high_db: f32,
+    #[serde(default = "default_voice_low_hz")]
+    pub voice_low_hz: f32,
+    #[serde(default = "default_voice_mid_hz")]
+    pub voice_mid_hz: f32,
+    #[serde(default = "default_voice_high_hz")]
+    pub voice_high_hz: f32,
+    #[serde(default = "default_hpf_hz")]
+    pub voice_hpf_hz: f32,
+    #[serde(default)]
+    pub voice_lpf_hz: f32,
+    #[serde(default)]
+    pub voice_preset: String,
+    #[serde(default)]
+    pub headphone_eq_enabled: bool,
+    #[serde(default)]
+    pub headphone_preset: String,
+    #[serde(default)]
+    pub bass_db: f32,
+    #[serde(default)]
+    pub treble_db: f32,
+    #[serde(default)]
+    pub bands_5: [f32; 5],
+    #[serde(default)]
+    pub surround_enabled: bool,
+    #[serde(default)]
+    pub surround_mode: String,
+    #[serde(default)]
+    pub super_stereo: String,
+    #[serde(default)]
+    pub surround_crossfeed: Option<f32>,
+    #[serde(default)]
+    pub custom_voice_presets: Vec<CustomVoicePreset>,
+    #[serde(default)]
+    pub custom_headphone_presets: Vec<CustomHeadphonePreset>,
+}
+
+fn default_hpf_hz() -> f32 {
+    80.0
+}
+
+fn default_voice_low_hz() -> f32 {
+    200.0
+}
+
+fn default_voice_mid_hz() -> f32 {
+    500.0
+}
+
+fn default_voice_high_hz() -> f32 {
+    3000.0
+}
+
+impl Default for EqualizerApoProfile {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            voice_eq_enabled: true,
+            voice_preamp_db: -3.0,
+            voice_low_db: 1.5,
+            voice_mid_db: -2.0,
+            voice_high_db: 4.0,
+            voice_low_hz: default_voice_low_hz(),
+            voice_mid_hz: default_voice_mid_hz(),
+            voice_high_hz: default_voice_high_hz(),
+            voice_hpf_hz: 90.0,
+            voice_lpf_hz: 0.0,
+            voice_preset: "Low Voice - Loud".to_string(),
+            headphone_eq_enabled: false,
+            headphone_preset: "Flat".to_string(),
+            bass_db: 0.0,
+            treble_db: 0.0,
+            bands_5: [0.0; 5],
+            surround_enabled: false,
+            surround_mode: "gaming".to_string(),
+            super_stereo: "off".to_string(),
+            surround_crossfeed: None,
+            custom_voice_presets: Vec::new(),
+            custom_headphone_presets: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EqualizerApoStatus {
+    pub installed: bool,
+    pub config_path: Option<String>,
+    pub profile: EqualizerApoProfile,
+    pub last_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -578,12 +739,32 @@ pub struct DiskTelemetry {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct NpuTelemetry {
+    pub name: Option<String>,
+    pub load_pct: Option<f32>,
+    pub temp_c: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkTelemetry {
+    pub name: Option<String>,
+    pub download_kbps: Option<f32>,
+    pub upload_kbps: Option<f32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PcTelemetrySnapshot {
     pub cpu: CpuTelemetry,
     pub ram: RamTelemetry,
     pub gpu: GpuTelemetry,
     #[serde(default)]
     pub disk: DiskTelemetry,
+    #[serde(default)]
+    pub npu: NpuTelemetry,
+    #[serde(default)]
+    pub network: NetworkTelemetry,
     pub liquid_temp_c: Option<f32>,
     pub pc_power_w: Option<f32>,
     pub uptime_sec: Option<u64>,
@@ -879,7 +1060,7 @@ fn default_profiles() -> Vec<Profile> {
             name: "Red".into(),
             brightness: 100,
             effect: Effect::Static {
-                color: RgbColor::new(213, 0, 28),
+                color: RgbColor::new(255, 0, 0),
             },
             overrides: HashMap::new(),
         },
