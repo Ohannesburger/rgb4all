@@ -139,6 +139,135 @@ fn query_token_allowed_path(path: &str) -> bool {
     path == "/ws" || path == "/api/profiles/export" || path == "/api/audio/mic-test/sample.wav"
 }
 
+fn parse_authority(raw: &str) -> Option<(String, Option<u16>)> {
+    let s = raw.trim();
+    if s.is_empty()
+        || s.contains('@')
+        || s.contains('/')
+        || s.contains('\\')
+        || s.contains(char::is_whitespace)
+    {
+        return None;
+    }
+    if let Some(after_open) = s.strip_prefix('[') {
+        let (ipv6, rest) = after_open.split_once(']')?;
+        if ipv6.is_empty() {
+            return None;
+        }
+        let port = if rest.is_empty() {
+            None
+        } else {
+            let p = rest.strip_prefix(':')?;
+            Some(p.parse::<u16>().ok()?)
+        };
+        return Some((format!("[{}]", ipv6.to_ascii_lowercase()), port));
+    }
+    if let Some((host, port_str)) = s.split_once(':') {
+        if host.is_empty() || port_str.contains(':') {
+            return None;
+        }
+        let port = port_str.parse::<u16>().ok()?;
+        Some((host.to_ascii_lowercase(), Some(port)))
+    } else {
+        Some((s.to_ascii_lowercase(), None))
+    }
+}
+
+fn is_loopback_authority(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+}
+
+pub(crate) fn is_allowed_host_and_origin(
+    lan_enabled: bool,
+    host_hdr: Option<&str>,
+    origin_hdr: Option<&str>,
+) -> bool {
+    let parsed_host = match host_hdr {
+        Some(h) => {
+            let Some(auth) = parse_authority(h) else {
+                return false;
+            };
+            if !lan_enabled && !is_loopback_authority(&auth.0) {
+                return false;
+            }
+            Some(auth)
+        }
+        None => None,
+    };
+
+    if let Some(origin) = origin_hdr {
+        let origin = origin.trim();
+        if origin.eq_ignore_ascii_case("tauri://localhost") {
+            return true;
+        }
+        let rest = if origin.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://")) {
+            &origin[7..]
+        } else if origin.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://")) {
+            &origin[8..]
+        } else {
+            return false;
+        };
+        let Some(origin_auth) = parse_authority(rest) else {
+            return false;
+        };
+        if is_loopback_authority(&origin_auth.0)
+            || (origin_auth.0 == "tauri.localhost" && origin_auth.1.is_none())
+        {
+            return true;
+        }
+        if lan_enabled {
+            if let Some(host_auth) = parsed_host {
+                return origin_auth == host_auth;
+            }
+        }
+        return false;
+    }
+
+    true
+}
+
+async fn origin_and_host_guard_middleware(
+    State(st): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let host_hdr = match req.headers().get(header::HOST) {
+        Some(v) => match v.to_str() {
+            Ok(s) => Some(s),
+            Err(_) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({ "error": "forbidden host" })),
+                )
+                    .into_response();
+            }
+        },
+        None => None,
+    };
+    let origin_hdr = match req.headers().get(header::ORIGIN) {
+        Some(v) => match v.to_str() {
+            Ok(s) => Some(s),
+            Err(_) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(serde_json::json!({ "error": "forbidden origin" })),
+                )
+                    .into_response();
+            }
+        },
+        None => None,
+    };
+
+    if !is_allowed_host_and_origin(st.lan_enabled, host_hdr, origin_hdr) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "error": "forbidden origin or host" })),
+        )
+            .into_response();
+    }
+    next.run(req).await
+}
+
 async fn security_headers_middleware(req: Request, next: Next) -> Response {
     let mut resp = next.run(req).await;
     let headers = resp.headers_mut();
@@ -223,6 +352,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/all/effect", post(post_all_effect))
         .route("/api/devices/:id/state", post(post_device_state))
         .route("/api/devices/:id/mouse-tuning", get(get_mouse_tuning).post(post_mouse_tuning))
+        .route("/api/devices/:id/thumbwheel", get(get_thumbwheel).post(post_thumbwheel))
         .route("/api/devices/:id/button-actions", get(get_button_actions).post(post_button_action))
         .route("/api/audio/system", get(get_system_audio).post(post_system_audio))
         .route("/api/audio/eq-apo", get(get_eq_apo).post(post_eq_apo))
@@ -269,7 +399,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/settings/import", post(post_settings_import))
         .route("/ws", get(ws_handler))
         .merge(profile_mut)
-        .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
+        .route_layer(middleware::from_fn_with_state(state.clone(), auth_middleware))
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            origin_and_host_guard_middleware,
+        ));
 
     Router::new()
         .route("/", get(get_index))
@@ -459,12 +593,20 @@ async fn post_device_state(
     }
 }
 
+#[derive(Deserialize, Default)]
+struct MouseTuningQuery {
+    #[serde(default)]
+    force: bool,
+}
+
 async fn get_mouse_tuning(
     State(st): State<AppState>,
     Path(id): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<MouseTuningQuery>,
 ) -> Result<Json<rgb_core::MouseTuningInfo>, StatusCode> {
     let eng = Arc::clone(&st.engine);
-    let res = tokio::task::spawn_blocking(move || eng.get_mouse_tuning(&id))
+    let force = q.force;
+    let res = tokio::task::spawn_blocking(move || eng.get_mouse_tuning_with_force(&id, force))
         .await
         .ok()
         .flatten();
@@ -476,12 +618,38 @@ async fn post_mouse_tuning(
     Path(id): Path<String>,
     Json(req): Json<rgb_core::MouseTuningPatch>,
 ) -> Result<Json<rgb_core::MouseTuningInfo>, StatusCode> {
+    let inv_sync = req.thumbwheel_inverted;
+    let dev_id = id.clone();
     let eng = Arc::clone(&st.engine);
     let res = tokio::task::spawn_blocking(move || eng.set_mouse_tuning_patch(&id, &req))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(|_| StatusCode::BAD_REQUEST)?;
+    if let Some(inv) = inv_sync {
+        st.actions.sync_thumbwheel_inverted(&dev_id, inv);
+    }
     res.map(Json).ok_or(StatusCode::NOT_FOUND)
+}
+
+async fn get_thumbwheel(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Json<rgb_core::ThumbWheelConfig> {
+    Json(st.actions.get_thumbwheel(&id))
+}
+
+async fn post_thumbwheel(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    Json(cfg): Json<rgb_core::ThumbWheelConfig>,
+) -> Result<Json<rgb_core::ThumbWheelConfig>, StatusCode> {
+    let mgr = Arc::clone(&st.actions);
+    let eng = Arc::clone(&st.engine);
+    let res = tokio::task::spawn_blocking(move || mgr.set_thumbwheel(&eng, &id, cfg))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(Json(res))
 }
 
 async fn get_system_audio() -> Json<rgb_core::SystemAudioState> {
@@ -1169,27 +1337,11 @@ async fn post_mic_test_start(
     }
 }
 
-fn encode_base64(input: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
-        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 0x3F) as usize] as char);
-        out.push(TABLE[((n >> 12) & 0x3F) as usize] as char);
-        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 0x3F) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TABLE[(n & 0x3F) as usize] as char } else { '=' });
-    }
-    out
-}
-
 async fn post_mic_test_stop() -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     match tokio::task::spawn_blocking(rgb_core::win_os::stop_native_mic_recording).await {
         Ok(Ok((wav, device))) => {
             let bytes = wav.len();
-            let data_url = format!("data:audio/wav;base64,{}", encode_base64(&wav));
+            let data_url = format!("data:audio/wav;base64,{}", rgb_core::win_os::b64_encode(&wav));
             if let Ok(mut g) = LAST_MIC_WAV.get_or_init(|| std::sync::Mutex::new(None)).lock() {
                 *g = Some(wav);
             }
@@ -1331,10 +1483,126 @@ async fn post_settings_export_file(
     })))
 }
 
+fn write_file_atomic(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let tmp = match path.file_name().and_then(|n| n.to_str()) {
+        Some(name) => path.with_file_name(format!("{name}.tmp")),
+        None => path.with_extension("tmp"),
+    };
+    std::fs::write(&tmp, contents)?;
+    if let Err(rename_err) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(rename_err);
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct ValidatedSettingsBundle {
+    config_toml: Option<String>,
+    state_json: Option<String>,
+    fan_json: Option<String>,
+    battery_json: Option<String>,
+    ha_patch: Option<plugin_ha::HaPluginConfigPatch>,
+}
+
+fn validate_settings_import_bundle(
+    bundle: &serde_json::Value,
+) -> Result<ValidatedSettingsBundle, (StatusCode, String)> {
+    if !bundle.is_object() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Settings import payload must be a JSON object".to_string(),
+        ));
+    }
+    let mut out = ValidatedSettingsBundle::default();
+
+    if let Some(cfg_val) = bundle.get("config_toml").filter(|v| !v.is_null()) {
+        let cfg_str = cfg_val.as_str().ok_or_else(|| {
+            (
+                StatusCode::BAD_REQUEST,
+                "config_toml must be a TOML string".to_string(),
+            )
+        })?;
+        if !cfg_str.trim().is_empty() {
+            rgb_core::AppConfig::from_toml_str(cfg_str).map_err(|e| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    format!("Invalid config.toml: {e}"),
+                )
+            })?;
+            out.config_toml = Some(cfg_str.to_string());
+        }
+    }
+
+    if let Some(state_val) = bundle.get("state_json").filter(|v| !v.is_null()) {
+        let parsed: rgb_core::PersistedState = serde_json::from_value(state_val.clone())
+            .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid state.json: {e}")))?;
+        let s = serde_json::to_string_pretty(&parsed)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        out.state_json = Some(s);
+    }
+
+    if let Some(plugins) = bundle.get("plugins").filter(|v| !v.is_null()) {
+        if !plugins.is_object() {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "plugins section must be a JSON object".to_string(),
+            ));
+        }
+        if let Some(fan_val) = plugins.get("fan").filter(|v| !v.is_null()) {
+            let parsed: plugin_fan::FanPluginConfig = serde_json::from_value(fan_val.clone())
+                .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid fan.json: {e}")))?;
+            let s = serde_json::to_string_pretty(&parsed)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            out.fan_json = Some(s);
+        }
+        if let Some(bat_val) = plugins.get("battery").filter(|v| !v.is_null()) {
+            let bat_state = if bat_val.as_object().is_some_and(|o| {
+                o.contains_key("config")
+                    || o.contains_key("devices")
+                    || o.contains_key("last_poll_epoch_sec")
+            }) {
+                serde_json::from_value::<plugin_battery::BatteryPluginState>(bat_val.clone())
+                    .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid battery.json: {e}")))?
+            } else {
+                let cfg = serde_json::from_value::<plugin_battery::BatteryPluginConfig>(
+                    bat_val.clone(),
+                )
+                .map_err(|e| {
+                    (
+                        StatusCode::BAD_REQUEST,
+                        format!("Invalid battery.json config: {e}"),
+                    )
+                })?;
+                plugin_battery::BatteryPluginState {
+                    config: cfg,
+                    ..Default::default()
+                }
+            };
+            let s = serde_json::to_string_pretty(&bat_state)
+                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+            out.battery_json = Some(s);
+        }
+        if let Some(ha_val) = plugins.get("ha").filter(|v| !v.is_null()) {
+            let patch = serde_json::from_value::<plugin_ha::HaPluginConfigPatch>(ha_val.clone())
+                .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid ha.json: {e}")))?;
+            out.ha_patch = Some(patch);
+        }
+    }
+
+    Ok(out)
+}
+
 async fn post_settings_import(
     State(st): State<AppState>,
     Json(bundle): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let validated = validate_settings_import_bundle(&bundle)?;
     let base_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(std::path::PathBuf::from))
@@ -1343,44 +1611,30 @@ async fn post_settings_import(
     let _ = std::fs::create_dir_all(&plugins_dir);
     let mut restored = Vec::<&str>::new();
 
-    if let Some(cfg_str) = bundle.get("config_toml").and_then(|v| v.as_str()) {
-        if !cfg_str.trim().is_empty() {
-            std::fs::write(base_dir.join("config.toml"), cfg_str)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            restored.push("config.toml");
-        }
+    if let Some(cfg_str) = validated.config_toml {
+        write_file_atomic(&base_dir.join("config.toml"), &cfg_str)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        restored.push("config.toml");
     }
-    if let Some(state_val) = bundle.get("state_json") {
-        if !state_val.is_null() {
-            let s = serde_json::to_string_pretty(state_val)
-                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-            std::fs::write(base_dir.join("state.json"), s)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            restored.push("state.json");
-        }
+    if let Some(state_str) = validated.state_json {
+        write_file_atomic(&base_dir.join("state.json"), &state_str)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        restored.push("state.json");
     }
-    if let Some(plugins) = bundle.get("plugins") {
-        if let Some(fan_val) = plugins.get("fan").filter(|v| !v.is_null()) {
-            let s = serde_json::to_string_pretty(fan_val)
-                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-            std::fs::write(plugins_dir.join("fan.json"), s)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            restored.push("plugins/fan.json");
-        }
-        if let Some(bat_val) = plugins.get("battery").filter(|v| !v.is_null()) {
-            let s = serde_json::to_string_pretty(bat_val)
-                .map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-            std::fs::write(plugins_dir.join("battery.json"), s)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-            restored.push("plugins/battery.json");
-        }
-        if let Some(ha_val) = plugins.get("ha").filter(|v| !v.is_null()) {
-            if let Ok(patch) = serde_json::from_value::<plugin_ha::HaPluginConfigPatch>(ha_val.clone()) {
-                // HaPluginConfigPatch ignores empty ha_token / mqtt_pass, preserving local secrets.
-                let _ = st.plugins.update_ha_config(patch).await;
-                restored.push("plugins/ha.json");
-            }
-        }
+    if let Some(fan_str) = validated.fan_json {
+        write_file_atomic(&plugins_dir.join("fan.json"), &fan_str)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        restored.push("plugins/fan.json");
+    }
+    if let Some(bat_str) = validated.battery_json {
+        write_file_atomic(&plugins_dir.join("battery.json"), &bat_str)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+        restored.push("plugins/battery.json");
+    }
+    if let Some(patch) = validated.ha_patch {
+        // HaPluginConfigPatch ignores empty ha_token / mqtt_pass, preserving local secrets.
+        let _ = st.plugins.update_ha_config(patch).await;
+        restored.push("plugins/ha.json");
     }
     st.engine.record_history(
         "system",
@@ -1462,5 +1716,83 @@ mod tests {
         assert!(!query_token_allowed_path("/api/update/apply"));
         assert!(!query_token_allowed_path("/api/all/effect"));
         assert!(!query_token_allowed_path("/api/status"));
+    }
+
+    #[test]
+    fn origin_and_host_guard_blocks_dns_rebinding_and_csrf() {
+        // Loopback Host & Origin allowed
+        assert!(is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), None));
+        assert!(is_allowed_host_and_origin(false, Some("localhost:7878"), Some("http://localhost:7878")));
+        assert!(is_allowed_host_and_origin(false, Some("[::1]:7878"), Some("http://[::1]:7878")));
+        assert!(is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), Some("tauri://localhost")));
+        assert!(is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), Some("http://tauri.localhost")));
+        assert!(is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), Some("https://tauri.localhost")));
+
+        // DNS rebinding Host rejected when LAN disabled
+        assert!(!is_allowed_host_and_origin(false, Some("evil.example:7878"), None));
+        assert!(!is_allowed_host_and_origin(false, Some("localhost.evil.com:7878"), None));
+        assert!(!is_allowed_host_and_origin(false, Some("127.0.0.1@evil.com"), None));
+
+        // Cross-origin CSRF / CSWSH rejected
+        assert!(!is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), Some("https://evil.example")));
+        assert!(!is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), Some("null")));
+        assert!(!is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), Some("http://127.0.0.1.evil.com")));
+        assert!(!is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), Some("éééé")));
+
+        // LAN mode allows matching Host/Origin, still blocks mismatched Origin
+        assert!(is_allowed_host_and_origin(true, Some("192.168.1.50:7878"), Some("http://192.168.1.50:7878")));
+        assert!(is_allowed_host_and_origin(true, Some("192.168.1.50:7878"), Some("http://tauri.localhost")));
+        assert!(is_allowed_host_and_origin(true, Some("192.168.1.50:7878"), Some("tauri://localhost")));
+        assert!(is_allowed_host_and_origin(true, Some("192.168.1.50:7878"), None));
+        assert!(!is_allowed_host_and_origin(false, Some("192.168.1.50:7878"), None));
+        assert!(!is_allowed_host_and_origin(false, Some("127.0.0.1:7878"), Some("http://tauri.localhost:8080")));
+        assert!(!is_allowed_host_and_origin(true, None, Some("https://evil.example")));
+        assert!(!is_allowed_host_and_origin(true, Some("192.168.1.50:7878"), Some("https://evil.example")));
+        assert!(!is_allowed_host_and_origin(true, Some("192.168.1.50:7878"), Some("http://192.168.1.50:3000")));
+    }
+
+    #[test]
+    fn settings_import_validation_rejects_bad_payloads_and_writes_atomically() {
+        let valid = serde_json::json!({
+            "config_toml": "[server]\nlan_enabled = false\nfps = 60\n",
+            "state_json": { "master_power": true, "devices": {} },
+            "plugins": {
+                "fan": { "installed": true, "active_control": false },
+                "battery": { "installed": true, "poll_interval_sec": 60 }
+            }
+        });
+        assert!(validate_settings_import_bundle(&valid).is_ok());
+
+        let bad_toml = serde_json::json!({ "config_toml": "broken = [toml" });
+        assert_eq!(
+            validate_settings_import_bundle(&bad_toml).err().map(|e| e.0),
+            Some(StatusCode::BAD_REQUEST)
+        );
+
+        let bad_state = serde_json::json!({ "state_json": { "master_power": "not_bool" } });
+        assert_eq!(
+            validate_settings_import_bundle(&bad_state).err().map(|e| e.0),
+            Some(StatusCode::BAD_REQUEST)
+        );
+
+        let bad_fan = serde_json::json!({ "plugins": { "fan": { "poll_interval_ms": "fast" } } });
+        assert_eq!(
+            validate_settings_import_bundle(&bad_fan).err().map(|e| e.0),
+            Some(StatusCode::BAD_REQUEST)
+        );
+
+        let bad_bat = serde_json::json!({ "plugins": { "battery": { "poll_interval_sec": "never" } } });
+        assert_eq!(
+            validate_settings_import_bundle(&bad_bat).err().map(|e| e.0),
+            Some(StatusCode::BAD_REQUEST)
+        );
+
+        let dir = std::env::temp_dir().join(format!("rgb4all-atomic-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let target = dir.join("config.toml");
+        write_file_atomic(&target, "fps = 60\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "fps = 60\n");
+        assert!(!dir.join("config.toml.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

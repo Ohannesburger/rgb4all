@@ -11,6 +11,7 @@ import {
   connectDaemonWs,
   daemonRequest,
   getBootstrap,
+  getCachedToken,
   getDeviceGroups,
   saveDeviceGroups,
   stopVendorConflicts,
@@ -67,6 +68,7 @@ export const App: React.FC = () => {
   const [ha, setHa] = useState<HaDashboardSnapshot | null>(null);
   const [deviceGroups, setDeviceGroups] = useState<RgbDeviceGroup[]>([]);
   const [serviceLive, setServiceLive] = useState(false);
+  const [initialReady, setInitialReady] = useState(false);
 
   // Sync theme mode + Porsche accent palette on <html>
   useEffect(() => {
@@ -166,39 +168,54 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshAll = useCallback(async () => {
+    let st: StatusResponse;
     try {
-      const st = await daemonRequest<StatusResponse>("GET", "/api/status");
+      st = await daemonRequest<StatusResponse>("GET", "/api/status");
       setStatus(st);
       setServiceLive(true);
     } catch {
       setServiceLive(false);
+      return;
     }
 
-    const [b, f, h] = await Promise.allSettled([
-      daemonRequest<BatteryDashboardSnapshot>("GET", "/api/plugins/battery"),
-      daemonRequest<FanDashboardSnapshot>("GET", "/api/plugins/fan"),
-      daemonRequest<HaDashboardSnapshot>("GET", "/api/plugins/ha"),
-    ]);
+    const batteryReq = st.plugins?.battery_installed
+      ? daemonRequest<BatteryDashboardSnapshot>("GET", "/api/plugins/battery")
+      : Promise.resolve(null);
+    const fanReq = st.plugins?.fan_installed
+      ? daemonRequest<FanDashboardSnapshot>("GET", "/api/plugins/fan")
+      : Promise.resolve(null);
+    const haReq = st.plugins?.ha_installed
+      ? daemonRequest<HaDashboardSnapshot>("GET", "/api/plugins/ha")
+      : Promise.resolve(null);
+
+    const [b, f, h] = await Promise.allSettled([batteryReq, fanReq, haReq]);
     if (b.status === "fulfilled") setBattery(b.value);
     if (f.status === "fulfilled") setFan(f.value);
     if (h.status === "fulfilled") setHa(h.value);
   }, []);
 
   useEffect(() => {
-    void loadBootstrap();
-    void refreshAll();
-    const timer = setInterval(() => void refreshAll(), 3000);
-    return () => clearInterval(timer);
+    let cancelled = false;
+    void Promise.allSettled([loadBootstrap(), refreshAll()]).then(() => {
+      if (!cancelled) setInitialReady(true);
+    });
+    const timer = setInterval(() => void refreshAll(), 6000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [loadBootstrap, refreshAll]);
 
   // WebSocket real-time updates with automatic polling fallback
+  const wsToken = getCachedToken();
   useEffect(() => {
+    if (!initialReady) return;
     const daemonUrl = bootstrap?.daemon_url || "http://127.0.0.1:7878";
-    const disconnect = connectDaemonWs(daemonUrl, null, () => {
+    const disconnect = connectDaemonWs(daemonUrl, wsToken, () => {
       void refreshAll();
     });
     return disconnect;
-  }, [bootstrap?.daemon_url, refreshAll]);
+  }, [initialReady, bootstrap?.daemon_url, wsToken, refreshAll]);
 
   async function togglePower() {
     const next = !(status?.master_power ?? true);
@@ -232,7 +249,7 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.5";
+  const version = status?.version || bootstrap?.version || "0.8.6-beta.1";
 
   return (
     <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>

@@ -1,12 +1,14 @@
 use anyhow::Result;
 use rgb_core::{DeviceBrand, DeviceKind, RawBatteryInfo, RgbEngine};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const MAX_BATTERY_HISTORY_SAMPLES: usize = 96;
 const HISTORY_MIN_SPACING_SEC: u64 = 900; // 15 minutes
+const STANDALONE_PROBE_COOLDOWN_SECS: u64 = 900; // 15 minutes
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BatteryChargeState {
@@ -210,6 +212,15 @@ fn logitech_slot_key(id: &str) -> Option<String> {
     if low == "logitech-g733" || low.starts_with("logitech-bat-0ab5-") {
         return Some("0ab5".into());
     }
+    if low == "logitech-g915-tkl" || low.starts_with("logitech-bat-c545-") {
+        return Some("c545".into());
+    }
+    if low == "logitech-g915" || low.starts_with("logitech-bat-c541-") {
+        return Some("c541".into());
+    }
+    if low == "logitech-g903" || low.starts_with("logitech-bat-c539-") {
+        return Some("c539".into());
+    }
     let rest = low
         .strip_prefix("logitech-bat-")
         .or_else(|| low.strip_prefix("logitech-"))?;
@@ -222,7 +233,10 @@ fn logitech_slot_key(id: &str) -> Option<String> {
         && pid.chars().all(|c| c.is_ascii_hexdigit())
         && slot.chars().all(|c| c.is_ascii_hexdigit())
     {
-        let is_receiver_pid = matches!(pid, "c548" | "c52b" | "c532" | "c534" | "c52f" | "c52e");
+        let is_receiver_pid = matches!(
+            pid,
+            "c548" | "c52b" | "c532" | "c534" | "c52f" | "c52e" | "c547" | "c54d" | "c53f" | "c53a"
+        );
         if is_receiver_pid {
             Some(format!("{pid}-{slot}"))
         } else {
@@ -233,6 +247,135 @@ fn logitech_slot_key(id: &str) -> Option<String> {
     }
 }
 
+#[derive(Default)]
+struct StandaloneProbeGate {
+    slot_cooldowns: HashMap<(u16, u8), Instant>,
+    pid_cooldowns: HashMap<u16, Instant>,
+    sleeping_pids: HashSet<u16>,
+}
+
+impl StandaloneProbeGate {
+    fn sync_sleeping_cards(&mut self, devices: &[BatteryDeviceCard]) {
+        self.sleeping_pids.clear();
+        for card in devices {
+            if card.brand != DeviceBrand::Logitech || card.state != BatteryChargeState::Sleeping {
+                continue;
+            }
+            for pid in logitech_pids_from_device_id(&card.id) {
+                if matches!(pid, 0xC545 | 0xC541 | 0xC539) {
+                    self.sleeping_pids.insert(pid);
+                }
+            }
+        }
+    }
+
+    fn should_skip_pid_at(&self, pid: u16, now: Instant) -> bool {
+        if matches!(pid, 0xC545 | 0xC541 | 0xC539) && self.sleeping_pids.contains(&pid) {
+            return true;
+        }
+        self.pid_cooldowns
+            .get(&pid)
+            .is_some_and(|t| now.saturating_duration_since(*t) < Duration::from_secs(STANDALONE_PROBE_COOLDOWN_SECS))
+    }
+
+    fn should_skip_slot_at(&self, pid: u16, dev_idx: u8, now: Instant) -> bool {
+        self.should_skip_pid_at(pid, now)
+            || self
+                .slot_cooldowns
+                .get(&(pid, dev_idx))
+                .is_some_and(|t| now.saturating_duration_since(*t) < Duration::from_secs(STANDALONE_PROBE_COOLDOWN_SECS))
+    }
+
+    fn record_slot_result(&mut self, pid: u16, dev_idx: u8, active: bool, now: Instant) {
+        if active {
+            self.slot_cooldowns.remove(&(pid, dev_idx));
+            self.pid_cooldowns.remove(&pid);
+        } else {
+            self.slot_cooldowns.insert((pid, dev_idx), now);
+        }
+    }
+
+    fn record_pid_inactive(&mut self, pid: u16, any_active: bool, now: Instant) {
+        if any_active {
+            self.pid_cooldowns.remove(&pid);
+        } else {
+            self.pid_cooldowns.insert(pid, now);
+        }
+    }
+}
+
+fn standalone_probe_gate() -> &'static Mutex<StandaloneProbeGate> {
+    static GATE: OnceLock<Mutex<StandaloneProbeGate>> = OnceLock::new();
+    GATE.get_or_init(|| Mutex::new(StandaloneProbeGate::default()))
+}
+
+fn logitech_pids_from_device_id(id: &str) -> Vec<u16> {
+    let low = id.to_ascii_lowercase();
+    let mut pids = Vec::new();
+    if low.contains("g915-tkl") {
+        pids.extend([0xC545u16, 0xC343u16]);
+    } else if low.contains("g915") {
+        pids.extend([0xC545u16, 0xC343u16, 0xC541u16, 0xC33Eu16]);
+    }
+    if low.contains("g903") {
+        pids.extend([0xC539u16, 0xC086u16]);
+    }
+    if low.contains("prox") {
+        pids.extend([0x0ABAu16, 0x0B0Du16]);
+    }
+    if low.contains("g733") {
+        pids.push(0x0AB5u16);
+    }
+    if let Some(rest) = low
+        .strip_prefix("logitech-bat-")
+        .or_else(|| low.strip_prefix("logitech-"))
+    {
+        let pid_hex = rest.split_once('-').map_or(rest, |(p, _)| p);
+        if pid_hex.len() == 4 {
+            if let Ok(pid) = u16::from_str_radix(pid_hex, 16) {
+                if !pids.contains(&pid) {
+                    pids.push(pid);
+                }
+            }
+        }
+    }
+    pids
+}
+
+fn compute_skip_logi_targets(engine_ids: &[&str]) -> (HashSet<u16>, HashSet<(u16, u8)>) {
+    let mut skip_pids = HashSet::new();
+    let mut skip_slots = HashSet::new();
+    for id in engine_ids {
+        let low = id.to_ascii_lowercase();
+        if low.contains("g915") {
+            skip_pids.extend([0xC545u16, 0xC343u16, 0xC541u16, 0xC33Eu16]);
+        }
+        if low.contains("g903") {
+            skip_pids.extend([0xC539u16, 0xC086u16]);
+        }
+        if low.contains("prox") {
+            skip_pids.extend([0x0ABAu16, 0x0B0Du16]);
+        }
+        if low.contains("g733") {
+            skip_pids.push(0x0AB5u16);
+        }
+        if let Some(rest) = low.strip_prefix("logitech-") {
+            if rest.len() == 4 {
+                if let Ok(pid) = u16::from_str_radix(rest, 16) {
+                    skip_pids.insert(pid);
+                }
+            } else if let Some((p, s)) = rest.split_once('-') {
+                if p.len() == 4 && s.len() == 2 {
+                    if let (Ok(pid), Ok(slot)) = (u16::from_str_radix(p, 16), u8::from_str_radix(s, 16)) {
+                        skip_slots.insert((pid, slot));
+                    }
+                }
+            }
+        }
+    }
+    (skip_pids, skip_slots)
+}
+
 impl BatteryPluginState {
     pub fn load_or_default(path: &Path) -> Self {
         let mut s: Self = match std::fs::read_to_string(path) {
@@ -240,6 +383,8 @@ impl BatteryPluginState {
             Err(_) => Self::default(),
         };
         s.deduplicate_devices();
+        let mut gate = standalone_probe_gate().lock().unwrap_or_else(|e| e.into_inner());
+        gate.sync_sleeping_cards(&s.devices);
         s
     }
 
@@ -400,6 +545,8 @@ impl BatteryPluginState {
             }
         }
         self.deduplicate_devices();
+        let mut gate = standalone_probe_gate().lock().unwrap_or_else(|e| e.into_inner());
+        gate.sync_sleeping_cards(&self.devices);
     }
 
     pub fn snapshot(&self) -> BatteryDashboardSnapshot {
@@ -507,37 +654,22 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
 
     // Standalone scan for non-RGB wireless Logitech devices (e.g. G Pro X Superlight, PRO X Headset, MX Master, Bolt/Unifying)
     let hid_devices = rgb_hid::enumerate_hid_devices();
-    let mut skip_logi_pids = HashSet::new();
-    // Skip PIDs already owned by RGB Logitech devices to never contend on the same HID handle
+    // Skip PIDs/slots already owned by RGB Logitech devices to never contend on the same HID handle
     let engine_devs = engine.snapshots();
-    for d in &engine_devs {
-        if d.info.brand == DeviceBrand::Logitech {
-            if d.info.id.contains("g915") {
-                skip_logi_pids.insert(0xC545u16);
-                skip_logi_pids.insert(0xC343u16);
-            }
-            if d.info.id.contains("g903") {
-                skip_logi_pids.insert(0xC539u16);
-                skip_logi_pids.insert(0xC086u16);
-            }
-            if d.info.id.contains("prox") {
-                skip_logi_pids.insert(0x0ABAu16);
-            }
-            if d.info.id.contains("g733") {
-                skip_logi_pids.insert(0x0AB5u16);
-            }
-            if let Some(rest) = d.info.id.strip_prefix("logitech-") {
-                if rest.len() == 4 {
-                    if let Ok(pid) = u16::from_str_radix(rest, 16) {
-                        skip_logi_pids.insert(pid);
-                    }
-                }
-            }
-        }
-    }
+    let engine_logi_ids: Vec<&str> = engine_devs
+        .iter()
+        .filter(|d| d.info.brand == DeviceBrand::Logitech)
+        .map(|d| d.info.id.as_str())
+        .collect();
+    let (skip_logi_pids, skip_logi_slots) = compute_skip_logi_targets(&engine_logi_ids);
+    let system_idle = rgb_core::win_os::system_idle_duration()
+        .is_some_and(|d| d >= Duration::from_secs(45));
 
     let mut probed_ok_pids = HashSet::new();
     for info in &hid_devices {
+        if system_idle {
+            break;
+        }
         let usage_ok = info.usage_page == 0xFF00 || info.usage_page == 0xFF43;
         let len_ok = info.output_report_len == 20 || info.output_report_len == 64;
         if info.vid != 0x046D
@@ -548,10 +680,35 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
         {
             continue;
         }
+        let now = Instant::now();
+        {
+            let gate = standalone_probe_gate().lock().unwrap_or_else(|e| e.into_inner());
+            if gate.should_skip_pid_at(info.pid, now) {
+                continue;
+            }
+        }
         // Probe wireless slot 1 (0x01), slot 2 (0x02), and direct/dongle (0xFF)
         let mut found_for_info = false;
+        let mut any_active_for_info = false;
         for dev_idx in [0x01u8, 0x02u8, 0xFFu8] {
+            if skip_logi_slots.contains(&(info.pid, dev_idx)) {
+                continue;
+            }
+            {
+                let gate = standalone_probe_gate().lock().unwrap_or_else(|e| e.into_inner());
+                if gate.should_skip_slot_at(info.pid, dev_idx, now) {
+                    continue;
+                }
+            }
             if let Some((name, kind, raw)) = driver_logitech::probe_hidpp_battery_standalone(info, dev_idx) {
+                let active = !raw.sleeping && raw.percent.is_some();
+                if active {
+                    any_active_for_info = true;
+                }
+                {
+                    let mut gate = standalone_probe_gate().lock().unwrap_or_else(|e| e.into_inner());
+                    gate.record_slot_result(info.pid, dev_idx, active, now);
+                }
                 let id = format!("logitech-bat-{:04x}-{:02x}", info.pid, dev_idx);
                 if claimed_ids.contains(&id) {
                     continue;
@@ -583,7 +740,14 @@ pub fn collect_battery_samples(engine: &RgbEngine) -> Vec<BatterySample> {
                     connection,
                     raw,
                 });
+            } else {
+                let mut gate = standalone_probe_gate().lock().unwrap_or_else(|e| e.into_inner());
+                gate.record_slot_result(info.pid, dev_idx, false, now);
             }
+        }
+        {
+            let mut gate = standalone_probe_gate().lock().unwrap_or_else(|e| e.into_inner());
+            gate.record_pid_inactive(info.pid, any_active_for_info, now);
         }
         if found_for_info {
             probed_ok_pids.insert(info.pid);
@@ -1476,5 +1640,92 @@ mod tests {
         assert_eq!(st.devices.len(), 2);
         assert!(st.devices.iter().any(|d| d.name == "EarFun Air Pro 4+"));
         assert!(st.devices.iter().any(|d| d.id == "logitech-mx-mechanical"));
+    }
+
+    #[test]
+    fn logitech_slot_key_supports_new_receivers_and_g915() {
+        assert_eq!(logitech_slot_key("logitech-c547-01").as_deref(), Some("c547-01"));
+        assert_eq!(logitech_slot_key("logitech-bat-c54d-02").as_deref(), Some("c54d-02"));
+        assert_eq!(logitech_slot_key("logitech-c53f-01").as_deref(), Some("c53f-01"));
+        assert_eq!(logitech_slot_key("logitech-bat-c53a-01").as_deref(), Some("c53a-01"));
+        assert_eq!(logitech_slot_key("logitech-g915").as_deref(), Some("c541"));
+        assert_eq!(logitech_slot_key("logitech-bat-c541-01").as_deref(), Some("c541"));
+        assert_eq!(logitech_slot_key("logitech-g915-tkl").as_deref(), Some("c545"));
+        assert_eq!(logitech_slot_key("logitech-c548-01").as_deref(), Some("c548-01"));
+        assert_eq!(logitech_slot_key("logitech-c094").as_deref(), Some("c094"));
+        assert_eq!(logitech_slot_key("logitech-g733").as_deref(), Some("0ab5"));
+    }
+
+    #[test]
+    fn skip_logi_targets_covers_g915_and_new_pids() {
+        let (pids, slots) = compute_skip_logi_targets(&[
+            "logitech-g915",
+            "logitech-c547-01",
+            "logitech-c094",
+        ]);
+        assert!(pids.contains(&0xC545));
+        assert!(pids.contains(&0xC343));
+        assert!(pids.contains(&0xC541));
+        assert!(pids.contains(&0xC33E));
+        assert!(pids.contains(&0xC094));
+        assert!(slots.contains(&(0xC547, 0x01)));
+    }
+
+    #[test]
+    fn standalone_probe_gate_enforces_900s_cooldown_and_sleeping_skip() {
+        let mut gate = StandaloneProbeGate::default();
+        let t0 = Instant::now();
+        assert!(!gate.should_skip_slot_at(0xC547, 0x01, t0));
+
+        // Sleeping or missing slot enters 900s cooldown
+        gate.record_slot_result(0xC547, 0x01, false, t0);
+        gate.record_pid_inactive(0xC547, false, t0);
+        assert!(gate.should_skip_slot_at(0xC547, 0x01, t0 + Duration::from_secs(60)));
+        assert!(gate.should_skip_pid_at(0xC547, t0 + Duration::from_secs(899)));
+        assert!(!gate.should_skip_pid_at(0xC547, t0 + Duration::from_secs(900)));
+        assert!(!gate.should_skip_slot_at(0xC547, 0x01, t0 + Duration::from_secs(900)));
+
+        // Active result clears both slot and PID cooldowns immediately
+        gate.record_slot_result(0xC547, 0x01, true, t0 + Duration::from_secs(10));
+        gate.record_pid_inactive(0xC547, true, t0 + Duration::from_secs(10));
+        assert!(!gate.should_skip_slot_at(0xC547, 0x01, t0 + Duration::from_secs(11)));
+        assert!(!gate.should_skip_pid_at(0xC547, t0 + Duration::from_secs(11)));
+
+        // Persisted Sleeping state skips 0xC545 / 0xC541 / 0xC539
+        gate.sync_sleeping_cards(&[
+            BatteryDeviceCard {
+                id: "logitech-g915".into(),
+                name: "Logitech G915".into(),
+                brand: DeviceBrand::Logitech,
+                kind: DeviceKind::Keyboard,
+                percent: Some(60),
+                voltage_mv: None,
+                state: BatteryChargeState::Sleeping,
+                connection: "Lightspeed 2.4GHz".into(),
+                last_seen_epoch_sec: 1000,
+                history: Vec::new(),
+                drain_pct_per_hr: None,
+                est_hours_left: None,
+                low_battery_alert: false,
+            },
+            BatteryDeviceCard {
+                id: "logitech-g903".into(),
+                name: "Logitech G903".into(),
+                brand: DeviceBrand::Logitech,
+                kind: DeviceKind::Mouse,
+                percent: Some(50),
+                voltage_mv: None,
+                state: BatteryChargeState::Sleeping,
+                connection: "Lightspeed 2.4GHz".into(),
+                last_seen_epoch_sec: 1000,
+                history: Vec::new(),
+                drain_pct_per_hr: None,
+                est_hours_left: None,
+                low_battery_alert: false,
+            },
+        ]);
+        assert!(gate.should_skip_pid_at(0xC545, t0));
+        assert!(gate.should_skip_pid_at(0xC541, t0));
+        assert!(gate.should_skip_pid_at(0xC539, t0));
     }
 }

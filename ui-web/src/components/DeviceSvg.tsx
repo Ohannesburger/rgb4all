@@ -13,6 +13,7 @@ interface DeviceSvgProps {
   onSelectCid?: (cid: number) => void;
   activeAudioZone?: string;
   onSelectAudioZone?: (zone: "headphone_eq" | "blue_voice") => void;
+  thumbwheelSupported?: boolean;
   className?: string;
 }
 
@@ -51,6 +52,7 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
   onSelectCid,
   activeAudioZone,
   onSelectAudioZone,
+  thumbwheelSupported = false,
   className = "w-full h-full",
 }) => {
   const glowColor = enabled ? rgbToCss(color) : "transparent";
@@ -61,11 +63,12 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
     const callouts = [
       { cid: 0x0052, ax: 160, ay: 86, lx: 245, ly: 72, side: "right" as const },
       { cid: 0x00fd, ax: 160, ay: 122, lx: 245, ly: 122, side: "right" as const },
+      { cid: 0x00c4, ax: 160, ay: 121, lx: 245, ly: 146, side: "right" as const },
       { cid: 0x005b, ax: 152, ay: 86, lx: 75, ly: 72, side: "left" as const },
       { cid: 0x0056, ax: 118, ay: 118, lx: 75, ly: 118, side: "left" as const },
       { cid: 0x0053, ax: 116, ay: 146, lx: 75, ly: 158, side: "left" as const },
       { cid: 0x00c3, ax: 112, ay: 184, lx: 75, ly: 198, side: "left" as const },
-      { cid: 0x005d, ax: 168, ay: 86, lx: 245, ly: 172, side: "right" as const },
+      { cid: 0x005d, ax: 168, ay: 86, lx: 245, ly: 186, side: "right" as const },
     ];
     const activeCallouts = interactive
       ? callouts.filter((c) => buttons.some((b) => b.cid === c.cid))
@@ -105,6 +108,18 @@ export const DeviceSvg: React.FC<DeviceSvgProps> = ({
         <rect x="155" y="114" width="10" height="14" rx="3" fill="var(--bg-elevated)" stroke="var(--svg-stroke)" strokeWidth="1.2" />
         <rect x="108" y="110" width="6" height="22" rx="2" fill="var(--bg-elevated)" stroke="var(--svg-stroke)" strokeWidth="1.2" />
         <rect x="108" y="138" width="6" height="22" rx="2" fill="var(--bg-elevated)" stroke="var(--svg-stroke)" strokeWidth="1.2" />
+        {thumbwheelSupported && (
+          <rect
+            x="99"
+            y="112"
+            width="6"
+            height="34"
+            rx="3"
+            fill="var(--accent-soft)"
+            stroke="var(--accent)"
+            strokeWidth="1.4"
+          />
+        )}
         <circle
           cx="160"
           cy="178"

@@ -14,6 +14,117 @@ pub use uninstaller_ui::run_uninstaller_ui;
 
 use crate::theme::load_app_icon_data;
 use eframe::egui;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClassicWindowBounds {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub maximized: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClassicStartupPlan {
+    pub position: Option<[f32; 2]>,
+    pub inner_size: [f32; 2],
+    pub maximized: bool,
+}
+
+pub fn classic_window_bounds_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(|base| {
+            std::path::PathBuf::from(base)
+                .join("rgb4all")
+                .join("classic_window_bounds.json")
+        })
+}
+
+pub fn load_classic_window_bounds() -> Option<ClassicWindowBounds> {
+    let p = classic_window_bounds_path()?;
+    let raw = std::fs::read_to_string(p).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+pub fn save_classic_window_bounds(b: &ClassicWindowBounds) {
+    if let Some(p) = classic_window_bounds_path() {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(raw) = serde_json::to_string_pretty(b) {
+            let _ = std::fs::write(p, raw);
+        }
+    }
+}
+
+fn monitor_scale(m: &rgb_core::win_os::MonitorWorkRect) -> f32 {
+    let dpi = if m.dpi == 0 { 96 } else { m.dpi };
+    (dpi as f32 / 96.0).max(0.5)
+}
+
+pub fn resolve_classic_startup_bounds(
+    saved: Option<&ClassicWindowBounds>,
+    monitors: &[rgb_core::win_os::MonitorWorkRect],
+    default_w: f32,
+    default_h: f32,
+) -> ClassicStartupPlan {
+    if let Some(b) = saved {
+        let finite = b.x.is_finite()
+            && b.y.is_finite()
+            && b.width.is_finite()
+            && b.height.is_finite();
+        if finite && b.width >= 640.0 && b.height >= 480.0 {
+            let visible = if monitors.is_empty() {
+                b.x > -10000.0 && b.y > -10000.0
+            } else {
+                monitors.iter().any(|m| {
+                    let scale = monitor_scale(m);
+                    let bx1 = b.x * scale;
+                    let by1 = b.y * scale;
+                    let bx2 = bx1 + b.width * scale;
+                    let by2 = by1 + b.height * scale;
+                    let mx1 = m.x as f32;
+                    let my1 = m.y as f32;
+                    let mx2 = mx1 + m.width as f32;
+                    let my2 = my1 + m.height as f32;
+                    let ix = (bx2.min(mx2) - bx1.max(mx1)).max(0.0);
+                    let iy = (by2.min(my2) - by1.max(my1)).max(0.0);
+                    ix >= 120.0 && iy >= 60.0
+                })
+            };
+            if visible {
+                return ClassicStartupPlan {
+                    position: Some([b.x, b.y]),
+                    inner_size: [b.width, b.height],
+                    maximized: b.maximized,
+                };
+            }
+        }
+    }
+
+    if let Some(primary) = monitors.first() {
+        let scale = monitor_scale(primary);
+        let mon_w_log = (primary.width as f32 / scale).max(640.0);
+        let mon_h_log = (primary.height as f32 / scale).max(480.0);
+        let w = default_w.clamp(640.0, mon_w_log);
+        let h = default_h.clamp(480.0, mon_h_log);
+        let x = (primary.x as f32 / scale) + ((mon_w_log - w) * 0.5).max(0.0);
+        let y = (primary.y as f32 / scale) + ((mon_h_log - h) * 0.5).max(0.0);
+        ClassicStartupPlan {
+            position: Some([x, y]),
+            inner_size: [w, h],
+            maximized: false,
+        }
+    } else {
+        ClassicStartupPlan {
+            position: None,
+            inner_size: [default_w.max(640.0), default_h.max(480.0)],
+            maximized: false,
+        }
+    }
+}
 
 pub fn parse_launch_mode(args: &[String]) -> (LaunchMode, bool, bool) {
     let launch_daemon = args.iter().any(|a| a == "--launch-daemon");
@@ -225,11 +336,21 @@ pub fn run_desktop_ui(mode: LaunchMode) -> eframe::Result<()> {
             .with_min_inner_size([420.0, 260.0])
             .with_resizable(false)
     } else {
-        egui::ViewportBuilder::default()
+        let monitors = rgb_core::win_os::enumerate_monitor_work_rects();
+        let saved = load_classic_window_bounds();
+        let plan = resolve_classic_startup_bounds(saved.as_ref(), &monitors, 1240.0, 860.0);
+        let mut vb = egui::ViewportBuilder::default()
             .with_title(window_title)
             .with_decorations(false)
-            .with_inner_size([1240.0, 860.0])
-            .with_min_inner_size([720.0, 560.0])
+            .with_inner_size(plan.inner_size)
+            .with_min_inner_size([720.0, 560.0]);
+        if let Some(pos) = plan.position {
+            vb = vb.with_position(pos);
+        }
+        if plan.maximized {
+            vb = vb.with_maximized(true);
+        }
+        vb
     };
 
     if let Some(icon) = load_app_icon_data() {
@@ -275,4 +396,140 @@ pub fn run_from_args(raw_args: &[String]) -> eframe::Result<()> {
     }
 
     run_desktop_ui(mode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rgb_core::win_os::MonitorWorkRect;
+
+    #[test]
+    fn resolve_classic_startup_bounds_restores_valid_hidpi_bounds() {
+        let monitors = vec![
+            MonitorWorkRect {
+                x: 0,
+                y: 0,
+                width: 3840,
+                height: 2100,
+                dpi: 144, // 1.5x
+                primary: true,
+            },
+            MonitorWorkRect {
+                x: 3840,
+                y: 0,
+                width: 1920,
+                height: 1040,
+                dpi: 96, // 1.0x
+                primary: false,
+            },
+        ];
+        let saved = ClassicWindowBounds {
+            x: 3920.0,
+            y: 80.0,
+            width: 1200.0,
+            height: 800.0,
+            maximized: true,
+        };
+        let plan = resolve_classic_startup_bounds(Some(&saved), &monitors, 1240.0, 860.0);
+        let pos = plan.position.expect("expected restored position");
+        assert!((pos[0] - 3920.0).abs() < 0.01 && (pos[1] - 80.0).abs() < 0.01);
+        assert!((plan.inner_size[0] - 1200.0).abs() < 0.01);
+        assert!((plan.inner_size[1] - 800.0).abs() < 0.01);
+        assert!(plan.maximized);
+    }
+
+    #[test]
+    fn resolve_classic_startup_bounds_centers_on_primary_when_offscreen() {
+        let monitors = vec![MonitorWorkRect {
+            x: 0,
+            y: 0,
+            width: 2880,
+            height: 1620,
+            dpi: 144, // 1.5x -> logical 1920x1080
+            primary: true,
+        }];
+        let saved = ClassicWindowBounds {
+            x: 2400.0,
+            y: 120.0,
+            width: 1240.0,
+            height: 860.0,
+            maximized: true,
+        };
+        let plan = resolve_classic_startup_bounds(Some(&saved), &monitors, 1240.0, 860.0);
+        let pos = plan.position.expect("expected centered position");
+        assert!((pos[0] - 340.0).abs() < 0.01 && (pos[1] - 110.0).abs() < 0.01);
+        assert!((plan.inner_size[0] - 1240.0).abs() < 0.01);
+        assert!((plan.inner_size[1] - 860.0).abs() < 0.01);
+        assert!(!plan.maximized);
+    }
+
+    #[test]
+    fn resolve_classic_startup_bounds_handles_empty_monitors() {
+        let plan = resolve_classic_startup_bounds(None, &[], 1240.0, 860.0);
+        assert!(plan.position.is_none());
+        assert!((plan.inner_size[0] - 1240.0).abs() < 0.01);
+        assert!((plan.inner_size[1] - 860.0).abs() < 0.01);
+        assert!(!plan.maximized);
+
+        let offscreen = ClassicWindowBounds {
+            x: -32000.0,
+            y: -32000.0,
+            width: 1240.0,
+            height: 860.0,
+            maximized: false,
+        };
+        let plan2 = resolve_classic_startup_bounds(Some(&offscreen), &[], 1240.0, 860.0);
+        assert!(plan2.position.is_none());
+        assert!(!plan2.maximized);
+    }
+
+    #[test]
+    fn classic_window_bounds_json_roundtrip_and_dpi_edge_cases() {
+        let orig = ClassicWindowBounds {
+            x: 120.5,
+            y: 64.0,
+            width: 1240.0,
+            height: 860.0,
+            maximized: false,
+        };
+        let raw = serde_json::to_string(&orig).expect("serialize ClassicWindowBounds");
+        let back: ClassicWindowBounds =
+            serde_json::from_str(&raw).expect("deserialize ClassicWindowBounds");
+        assert_eq!(orig, back);
+
+        // dpi == 0 falls back to 96 DPI (1.0x scale)
+        let monitors = vec![MonitorWorkRect {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1040,
+            dpi: 0,
+            primary: true,
+        }];
+        let nan_bounds = ClassicWindowBounds {
+            x: f32::NAN,
+            y: 0.0,
+            width: 1240.0,
+            height: 860.0,
+            maximized: true,
+        };
+        let plan = resolve_classic_startup_bounds(Some(&nan_bounds), &monitors, 1240.0, 860.0);
+        let pos = plan.position.expect("centered fallback");
+        assert!((pos[0] - 340.0).abs() < 0.01);
+        assert!((pos[1] - 90.0).abs() < 0.01);
+        assert!(!plan.maximized);
+
+        // Logical intersection below 120x60 physical pixels is rejected
+        let tiny_overlap = ClassicWindowBounds {
+            x: 1810.0,
+            y: 980.0,
+            width: 800.0,
+            height: 600.0,
+            maximized: false,
+        };
+        let plan_overlap =
+            resolve_classic_startup_bounds(Some(&tiny_overlap), &monitors, 1240.0, 860.0);
+        let pos_overlap = plan_overlap.position.expect("centered fallback");
+        assert!((pos_overlap[0] - 340.0).abs() < 0.01);
+    }
 }

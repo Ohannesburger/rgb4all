@@ -142,6 +142,19 @@ impl RgbDevice for MsiMysticLightDevice {
     }
 }
 
+pub fn guess_msi_kind(name: &str) -> DeviceKind {
+    let low = name.to_ascii_lowercase();
+    if low.contains("vigor") || low.contains("keyboard") {
+        DeviceKind::Keyboard
+    } else if low.contains("clutch") || low.contains("mouse") {
+        DeviceKind::Mouse
+    } else if low.contains("immerse") || low.contains("headset") {
+        DeviceKind::Headset
+    } else {
+        DeviceKind::Motherboard
+    }
+}
+
 pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     let mut out: Vec<rgb_core::BoxedDevice> = Vec::new();
     let mut seen_pids = HashSet::new();
@@ -159,6 +172,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
             .clone()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| format!("MSI Mystic Light ({:04X})", info.pid));
+        let kind = guess_msi_kind(&name);
 
         match HidDevice::open(info.clone()) {
             Ok(hid) => {
@@ -168,7 +182,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                         id,
                         name,
                         brand: DeviceBrand::Msi,
-                        kind: DeviceKind::Motherboard,
+                        kind,
                         zones: vec![ZoneInfo {
                             id: "all".into(),
                             name: "Mystic Light Zones".into(),
@@ -263,5 +277,14 @@ mod tests {
     fn discover_ignores_non_msi_devices() {
         let devs = vec![mock_hid(0x046D, 0xC545, 0xFF00, 185, 64)];
         assert!(discover(&devs).is_empty());
+    }
+
+    #[test]
+    fn guess_msi_kind_classifies_peripherals_and_boards() {
+        assert_eq!(guess_msi_kind("MSI Vigor GK50 Elite"), DeviceKind::Keyboard);
+        assert_eq!(guess_msi_kind("MSI Clutch GM41 Lightweight"), DeviceKind::Mouse);
+        assert_eq!(guess_msi_kind("MSI Immerse GH50"), DeviceKind::Headset);
+        assert_eq!(guess_msi_kind("MSI Mystic Light (7C91)"), DeviceKind::Motherboard);
+        assert_eq!(guess_msi_kind("MAG B650 TOMAHAWK WIFI"), DeviceKind::Motherboard);
     }
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.8.6-beta.1] - 2027-01-02
+
+### Security & Performance Audit, Wireless Battery Fix, Zero-Flash Startup, Universal `0x1B04` Gesture & `0x2150` Thumbwheel, Unified Settings Card
+- **Security & Performance Audit (`server.rs`, `updater.rs`, `pawnio.rs`, `plugins.rs`):** Added strict Origin/Host guard middleware, constant-time API token verification, PawnIO & fan-loop optimizations, and zero idle CPU overhead.
+- **Universal Hardware Compatibility (`devices_catalog.json`, `catalog.rs`, `driver-logitech`, `driver-*`):** Expanded `devices_catalog.json` to 44 entries across 7 categories (`aio`, `case`, `headset`, `keyboard`, `mouse`, `ram`, `rgb_kit`) and added Logitech MX Master / MX Anywhere BLE PIDs (`0xB012`, `0xB019`, `0xB01A`, `0xB037`).
+- **Universal MX Master Gesture (`0x1B04` `rawXY`) & Left Thumbwheel (`0x2150`):** Added model-agnostic `rawXY` capability discovery (`0x0100`), Hold + Move (`Click`/`Up`/`Down`/`Left`/`Right`) gesture state machine, conditional `rawXY` divert + wake-up restore, `0x2150` Thumbwheel (`Native` horizontal scroll default + `TabSwitch`, `Zoom`, `Volume`, `Custom`, `Invert`), Win32 `SendInput` mouse wheel (`win_os.rs`), and active `Detect Controls` (`?force=1`) probing.
+- **Zero-Flash Window Startup Position (`tauri.conf.json`, `rgb-ui-tauri`, `rgb-ui`):** Restored saved monitor window bounds while hidden (`visible: false`) before showing the window, eliminating primary-monitor startup flash.
+- **Wireless Battery Drain Fix (`driver-logitech`, `plugin-battery`, `engine.rs`):** Preserved wireless sleep across background battery/tuning polls (`MIN_WIRELESS_BATTERY_POLL_SECS = 900`, `allow_wake = false`), skipped SW frames for sleeping wireless devices, and restored offload RGB + diverted controls on wake.
+- **Settings UI Consolidation (`SettingsPage.tsx`):** Merged Service, Startup, Updates, and Diagnostics & Report into a single unified card.
+
 ## [0.8.5] - 2027-01-01
 
 ### Steam-Style Hardware Report (v3), Blue VO!CE & Onboard EQ, 24-Command Button Tray, Collapsible Headset UI & Fluid HeroUI Polish

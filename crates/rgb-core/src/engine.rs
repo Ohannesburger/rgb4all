@@ -696,6 +696,12 @@ impl RgbEngine {
         m.device.get_mouse_tuning()
     }
 
+    pub fn get_mouse_tuning_with_force(&self, device_id: &str, force: bool) -> Option<MouseTuningInfo> {
+        let mut guard = lock_unpoisoned(&self.devices);
+        let m = guard.iter_mut().find(|d| d.device.id() == device_id)?;
+        m.device.get_mouse_tuning_force(force)
+    }
+
     pub fn set_mouse_tuning_patch(
         &self,
         device_id: &str,
@@ -733,10 +739,25 @@ impl RgbEngine {
         out
     }
 
+    pub fn poll_diverted_input_events(&self) -> Vec<(String, crate::DivertedInputEvent)> {
+        let mut out = Vec::new();
+        let mut guard = lock_unpoisoned(&self.devices);
+        for m in guard.iter_mut() {
+            let evs = m.device.poll_diverted_input();
+            for ev in evs {
+                out.push((m.device.id().to_string(), ev));
+            }
+        }
+        out
+    }
+
     pub fn apply_polling_rate_to_all(&self, target_hz: u16) -> usize {
         let mut applied = 0usize;
         let mut guard = lock_unpoisoned(&self.devices);
         for m in guard.iter_mut() {
+            if m.device.is_wireless_sleeping() {
+                continue;
+            }
             if let Some(info) = m.device.get_mouse_tuning() {
                 if !info.supported_polling_hz.is_empty() {
                     let chosen = info
@@ -1133,9 +1154,9 @@ impl RgbEngine {
             .iter()
             .filter(|m| m.state.enabled && !m.device.info().zones.is_empty())
             .count();
-        // Only offload animated effects when 1 RGB device is active; on multi-brand rigs, keep all devices on the same SW clock
-        let allow_offload = hw_offload && active_rgb_count <= 1;
         for m in guard.iter_mut() {
+            // Allow hardware offload when 1 RGB device is active, or for wireless devices (`has_idle_poll`) on multi-device rigs
+            let allow_offload = hw_offload && (active_rgb_count <= 1 || m.device.has_idle_poll());
             if !power || !m.state.enabled || matches!(m.state.effect, Effect::Off) {
                 m.offloaded = false;
                 if force || m.last_color != RgbColor::BLACK {
@@ -1191,19 +1212,36 @@ impl RgbEngine {
         }
     }
 
-    fn refresh_keepalive_devices(&self) {
+    fn refresh_keepalive_devices(&self, do_idle_poll: bool) {
         let power = *lock_unpoisoned(&self.master_power);
+        let hw_offload = *lock_unpoisoned(&self.hardware_offload_enabled);
         let lhm = lock_unpoisoned(&self.lhm_snapshot).clone();
         let mut guard = lock_unpoisoned(&self.devices);
+        let active_rgb_count = guard
+            .iter()
+            .filter(|m| m.state.enabled && !m.device.info().zones.is_empty())
+            .count();
         for m in guard.iter_mut() {
             if !m.device.needs_keepalive() {
-                if m.device.has_idle_poll() {
+                if do_idle_poll && m.device.has_idle_poll() {
                     let desired = if !power || !m.state.enabled || matches!(m.state.effect, Effect::Off) {
                         RgbColor::BLACK
                     } else {
                         m.last_color
                     };
-                    m.device.poll_idle(desired);
+                    let allow_offload = hw_offload && (active_rgb_count <= 1 || m.device.has_idle_poll());
+                    if m.device.poll_idle(desired)
+                        && power
+                        && m.state.enabled
+                        && m.state.effect.is_animated()
+                        && !m.offloaded
+                        && allow_offload
+                    {
+                        if let Ok(true) = m.device.offload_effect(&m.state.effect, m.state.brightness) {
+                            m.offloaded = true;
+                            m.last_color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
+                        }
+                    }
                 }
                 continue;
             }
@@ -1211,6 +1249,76 @@ impl RgbEngine {
                 let _ = m.device.set_off();
                 m.last_color = RgbColor::BLACK;
             } else if !m.state.effect.is_animated() {
+                let color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
+                let _ = m.device.set_color(color);
+                m.last_color = color;
+            }
+        }
+    }
+
+    fn tick_animated_frame(
+        &self,
+        t: f32,
+        ambience_raw: Option<RgbColor>,
+        last_ambience: RgbColor,
+        do_keepalive: bool,
+        do_idle_poll: bool,
+    ) {
+        let power = *lock_unpoisoned(&self.master_power);
+        let hw_offload = *lock_unpoisoned(&self.hardware_offload_enabled);
+        let lhm = lock_unpoisoned(&self.lhm_snapshot).clone();
+        let mut guard = lock_unpoisoned(&self.devices);
+        let active_rgb_count = guard
+            .iter()
+            .filter(|m| m.state.enabled && !m.device.info().zones.is_empty())
+            .count();
+        for m in guard.iter_mut() {
+            let allow_offload = hw_offload && (active_rgb_count <= 1 || m.device.has_idle_poll());
+            if do_idle_poll && m.device.has_idle_poll() {
+                let desired = if !power || !m.state.enabled || matches!(m.state.effect, Effect::Off) {
+                    RgbColor::BLACK
+                } else {
+                    m.last_color
+                };
+                if m.device.poll_idle(desired)
+                    && power
+                    && m.state.enabled
+                    && m.state.effect.is_animated()
+                    && !m.offloaded
+                    && allow_offload
+                {
+                    if let Ok(true) = m.device.offload_effect(&m.state.effect, m.state.brightness) {
+                        m.offloaded = true;
+                        m.last_color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
+                    }
+                }
+            }
+            if !m.state.enabled || matches!(m.state.effect, Effect::Off) {
+                if do_keepalive && m.device.needs_keepalive() {
+                    let _ = m.device.set_off();
+                    m.last_color = RgbColor::BLACK;
+                }
+                continue;
+            }
+            if m.state.effect.is_animated() && !m.offloaded {
+                if m.device.is_wireless_sleeping() {
+                    continue;
+                }
+                let color = match &m.state.effect {
+                    Effect::ScreenAmbience { speed } => {
+                        let raw = ambience_raw.unwrap_or(last_ambience);
+                        let target = raw.scale(m.state.brightness);
+                        smooth_ambience_color(m.last_color, target, *speed)
+                    }
+                    other => eval_effect(other, t, &lhm).scale(m.state.brightness),
+                };
+                if color != m.last_color || (do_keepalive && m.device.needs_keepalive()) {
+                    if let Err(e) = m.device.set_color(color) {
+                        tracing::trace!("frame set_color({}) err: {}", m.device.id(), e);
+                    }
+                    m.last_color = color;
+                }
+            } else if do_keepalive && m.device.needs_keepalive() {
                 let color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
                 let _ = m.device.set_color(color);
                 m.last_color = color;
@@ -1227,6 +1335,7 @@ impl RgbEngine {
         let mut ticker = tokio::time::interval(frame_dt);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let keepalive_dt = Duration::from_millis(150);
+        let idle_poll_dt = Duration::from_millis(1500);
         let start = Instant::now();
         let client = reqwest::Client::builder()
             .timeout(Duration::from_millis(800))
@@ -1234,6 +1343,7 @@ impl RgbEngine {
             .unwrap_or_default();
         let mut last_lhm = Instant::now() - Duration::from_secs(10);
         let mut last_keepalive = Instant::now();
+        let mut last_idle_poll = Instant::now();
         let mut ambience_sampler: Option<ScreenSampler> = None;
         let mut last_ambience = RgbColor::BLACK;
 
@@ -1275,12 +1385,19 @@ impl RgbEngine {
                 let wait_dt = if any_keepalive {
                     keepalive_dt
                 } else {
-                    Duration::from_millis(1500)
+                    idle_poll_dt
                 };
                 tokio::select! {
                     _ = tokio::time::sleep(wait_dt) => {
-                        self.refresh_keepalive_devices();
-                        last_keepalive = Instant::now();
+                        let do_idle_poll = any_idle_poll
+                            && (!any_keepalive || last_idle_poll.elapsed() >= idle_poll_dt);
+                        self.refresh_keepalive_devices(do_idle_poll);
+                        if any_keepalive {
+                            last_keepalive = Instant::now();
+                        }
+                        if do_idle_poll {
+                            last_idle_poll = Instant::now();
+                        }
                     }
                     _ = self.notify.notified() => {}
                 }
@@ -1305,41 +1422,13 @@ impl RgbEngine {
 
             let t = start.elapsed().as_secs_f32();
             let do_keepalive = last_keepalive.elapsed() >= keepalive_dt;
-            let lhm = lock_unpoisoned(&self.lhm_snapshot).clone();
-            {
-                let mut guard = lock_unpoisoned(&self.devices);
-                for m in guard.iter_mut() {
-                    if !m.state.enabled || matches!(m.state.effect, Effect::Off) {
-                        if do_keepalive && m.device.needs_keepalive() {
-                            let _ = m.device.set_off();
-                            m.last_color = RgbColor::BLACK;
-                        }
-                        continue;
-                    }
-                    if m.state.effect.is_animated() && !m.offloaded {
-                        let color = match &m.state.effect {
-                            Effect::ScreenAmbience { speed } => {
-                                let raw = ambience_raw.unwrap_or(last_ambience);
-                                let target = raw.scale(m.state.brightness);
-                                smooth_ambience_color(m.last_color, target, *speed)
-                            }
-                            other => eval_effect(other, t, &lhm).scale(m.state.brightness),
-                        };
-                        if color != m.last_color || (do_keepalive && m.device.needs_keepalive()) {
-                            if let Err(e) = m.device.set_color(color) {
-                                tracing::trace!("frame set_color({}) err: {}", m.device.id(), e);
-                            }
-                            m.last_color = color;
-                        }
-                    } else if do_keepalive && m.device.needs_keepalive() {
-                        let color = eval_effect(&m.state.effect, 0.0, &lhm).scale(m.state.brightness);
-                        let _ = m.device.set_color(color);
-                        m.last_color = color;
-                    }
-                }
-            }
+            let do_idle_poll = any_idle_poll && last_idle_poll.elapsed() >= idle_poll_dt;
+            self.tick_animated_frame(t, ambience_raw, last_ambience, do_keepalive, do_idle_poll);
             if do_keepalive {
                 last_keepalive = Instant::now();
+            }
+            if do_idle_poll {
+                last_idle_poll = Instant::now();
             }
 
             tokio::select! {
@@ -1645,5 +1734,264 @@ mod tests {
         assert!(engine.apply_profile("CustomSim"));
         assert!(engine.delete_profile("CustomSim"));
         assert!(!engine.apply_profile("CustomSim"));
+    }
+
+    #[test]
+    fn apply_polling_rate_skips_sleeping_wireless_devices() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct SleepingMouse {
+            id: String,
+            sleeping: bool,
+            tuning_reads: Arc<AtomicUsize>,
+            tuning_writes: Arc<AtomicUsize>,
+        }
+        impl RgbDevice for SleepingMouse {
+            fn id(&self) -> &str { &self.id }
+            fn info(&self) -> DeviceInfo {
+                DeviceInfo {
+                    id: self.id.clone(),
+                    name: self.id.clone(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Mouse,
+                    zones: Vec::new(),
+                    connected: true,
+                    note: None,
+                }
+            }
+            fn set_color(&mut self, _color: RgbColor) -> anyhow::Result<()> { Ok(()) }
+            fn is_wireless_sleeping(&self) -> bool { self.sleeping }
+            fn get_mouse_tuning(&mut self) -> Option<MouseTuningInfo> {
+                self.tuning_reads.fetch_add(1, Ordering::SeqCst);
+                Some(MouseTuningInfo {
+                    polling_hz: Some(125),
+                    supported_polling_hz: vec![125, 500, 1000],
+                    ..Default::default()
+                })
+            }
+            fn set_mouse_tuning_patch(&mut self, _patch: &MouseTuningPatch) -> anyhow::Result<()> {
+                self.tuning_writes.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        let sleep_reads = Arc::new(AtomicUsize::new(0));
+        let sleep_writes = Arc::new(AtomicUsize::new(0));
+        let active_reads = Arc::new(AtomicUsize::new(0));
+        let active_writes = Arc::new(AtomicUsize::new(0));
+        let engine = RgbEngine::new(
+            vec![
+                Box::new(SleepingMouse {
+                    id: "sleep-mouse".into(),
+                    sleeping: true,
+                    tuning_reads: Arc::clone(&sleep_reads),
+                    tuning_writes: Arc::clone(&sleep_writes),
+                }),
+                Box::new(SleepingMouse {
+                    id: "active-mouse".into(),
+                    sleeping: false,
+                    tuning_reads: Arc::clone(&active_reads),
+                    tuning_writes: Arc::clone(&active_writes),
+                }),
+            ],
+            AppConfig::default(),
+            None,
+        );
+        let applied = engine.apply_polling_rate_to_all(1000);
+        assert_eq!(applied, 1);
+        assert_eq!(sleep_reads.load(Ordering::SeqCst), 0);
+        assert_eq!(sleep_writes.load(Ordering::SeqCst), 0);
+        assert_eq!(active_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(active_writes.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn multi_device_rig_offloads_wireless_devices() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct WirelessOffloadDev {
+            id: String,
+            idle_poll: bool,
+            offloads: Arc<AtomicUsize>,
+        }
+        impl RgbDevice for WirelessOffloadDev {
+            fn id(&self) -> &str { &self.id }
+            fn info(&self) -> DeviceInfo {
+                DeviceInfo {
+                    id: self.id.clone(),
+                    name: self.id.clone(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Keyboard,
+                    zones: vec![ZoneInfo { id: "all".into(), name: "All".into(), led_count: 1 }],
+                    connected: true,
+                    note: None,
+                }
+            }
+            fn set_color(&mut self, _color: RgbColor) -> anyhow::Result<()> { Ok(()) }
+            fn has_idle_poll(&self) -> bool { self.idle_poll }
+            fn offload_effect(&mut self, effect: &Effect, _brightness: u8) -> anyhow::Result<bool> {
+                if self.idle_poll && matches!(effect, Effect::Breathing { .. } | Effect::Rainbow { .. }) {
+                    self.offloads.fetch_add(1, Ordering::SeqCst);
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+        }
+
+        let wired_offloads = Arc::new(AtomicUsize::new(0));
+        let wireless_offloads = Arc::new(AtomicUsize::new(0));
+        let engine = RgbEngine::new(
+            vec![
+                Box::new(WirelessOffloadDev {
+                    id: "wired-kb".into(),
+                    idle_poll: false,
+                    offloads: Arc::clone(&wired_offloads),
+                }),
+                Box::new(WirelessOffloadDev {
+                    id: "wireless-kb".into(),
+                    idle_poll: true,
+                    offloads: Arc::clone(&wireless_offloads),
+                }),
+            ],
+            AppConfig::default(),
+            None,
+        );
+        engine.set_all(Effect::Rainbow { speed: 1.0 }, Some(80));
+        let snaps = engine.snapshots();
+        assert!(!snaps[0].offloaded);
+        assert!(snaps[1].offloaded);
+        assert_eq!(wired_offloads.load(Ordering::SeqCst), 0);
+        assert_eq!(wireless_offloads.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn animated_loop_still_polls_idle_devices_and_offloads_on_wake() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        struct SwAnimDevice {
+            id: String,
+            frames: Arc<AtomicUsize>,
+        }
+        impl RgbDevice for SwAnimDevice {
+            fn id(&self) -> &str { &self.id }
+            fn info(&self) -> DeviceInfo {
+                DeviceInfo {
+                    id: self.id.clone(),
+                    name: "Corsair RAM".into(),
+                    brand: DeviceBrand::Corsair,
+                    kind: DeviceKind::Memory,
+                    zones: vec![ZoneInfo { id: "all".into(), name: "All".into(), led_count: 1 }],
+                    connected: true,
+                    note: None,
+                }
+            }
+            fn set_color(&mut self, _color: RgbColor) -> anyhow::Result<()> {
+                self.frames.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        struct SleepingWirelessRgbDevice {
+            id: String,
+            sleeping: Arc<AtomicBool>,
+            wake_queued: Arc<AtomicBool>,
+            idle_polls: Arc<AtomicUsize>,
+            sw_frames: Arc<AtomicUsize>,
+            offloads: Arc<AtomicUsize>,
+        }
+        impl RgbDevice for SleepingWirelessRgbDevice {
+            fn id(&self) -> &str { &self.id }
+            fn info(&self) -> DeviceInfo {
+                DeviceInfo {
+                    id: self.id.clone(),
+                    name: "Logitech G915 TKL".into(),
+                    brand: DeviceBrand::Logitech,
+                    kind: DeviceKind::Keyboard,
+                    zones: vec![ZoneInfo { id: "all".into(), name: "All".into(), led_count: 95 }],
+                    connected: true,
+                    note: None,
+                }
+            }
+            fn set_color(&mut self, _color: RgbColor) -> anyhow::Result<()> {
+                self.sw_frames.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+            fn has_idle_poll(&self) -> bool {
+                true
+            }
+            fn is_wireless_sleeping(&self) -> bool {
+                self.sleeping.load(Ordering::SeqCst)
+            }
+            fn poll_idle(&mut self, _desired_color: RgbColor) -> bool {
+                self.idle_polls.fetch_add(1, Ordering::SeqCst);
+                if self.wake_queued.swap(false, Ordering::SeqCst) {
+                    self.sleeping.store(false, Ordering::SeqCst);
+                    return true;
+                }
+                false
+            }
+            fn offload_effect(&mut self, effect: &Effect, _brightness: u8) -> anyhow::Result<bool> {
+                if self.sleeping.load(Ordering::SeqCst) {
+                    return Ok(false);
+                }
+                if matches!(effect, Effect::Breathing { .. } | Effect::Rainbow { .. }) {
+                    self.offloads.fetch_add(1, Ordering::SeqCst);
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            }
+        }
+
+        let ram_frames = Arc::new(AtomicUsize::new(0));
+        let sleeping = Arc::new(AtomicBool::new(true));
+        let wake_queued = Arc::new(AtomicBool::new(false));
+        let idle_polls = Arc::new(AtomicUsize::new(0));
+        let sw_frames = Arc::new(AtomicUsize::new(0));
+        let offloads = Arc::new(AtomicUsize::new(0));
+
+        let engine = RgbEngine::new(
+            vec![
+                Box::new(SwAnimDevice {
+                    id: "corsair-ram".into(),
+                    frames: Arc::clone(&ram_frames),
+                }),
+                Box::new(SleepingWirelessRgbDevice {
+                    id: "logitech-g915-tkl".into(),
+                    sleeping: Arc::clone(&sleeping),
+                    wake_queued: Arc::clone(&wake_queued),
+                    idle_polls: Arc::clone(&idle_polls),
+                    sw_frames: Arc::clone(&sw_frames),
+                    offloads: Arc::clone(&offloads),
+                }),
+            ],
+            AppConfig::default(),
+            None,
+        );
+
+        // Apply Breathing while wireless keyboard is sleeping -> RAM is SW-animated, KB is not offloaded yet
+        engine.set_all(
+            Effect::Breathing {
+                color: RgbColor::new(0, 180, 255),
+                speed: 1.0,
+            },
+            Some(80),
+        );
+        assert!(!engine.snapshots()[1].offloaded);
+        assert_eq!(offloads.load(Ordering::SeqCst), 0);
+
+        // Tick animated frame while KB still sleeps: poll_idle runs, RAM animates, KB receives 0 SW frames
+        engine.tick_animated_frame(0.5, None, RgbColor::BLACK, false, true);
+        assert_eq!(idle_polls.load(Ordering::SeqCst), 1);
+        assert_eq!(ram_frames.load(Ordering::SeqCst), 1);
+        assert_eq!(sw_frames.load(Ordering::SeqCst), 0);
+        assert!(!engine.snapshots()[1].offloaded);
+
+        // Device wakes up: next idle poll tick detects wake and transitions KB to 0x8071 hardware offload
+        wake_queued.store(true, Ordering::SeqCst);
+        engine.tick_animated_frame(2.0, None, RgbColor::BLACK, false, true);
+        assert_eq!(idle_polls.load(Ordering::SeqCst), 2);
+        assert_eq!(offloads.load(Ordering::SeqCst), 1);
+        assert!(engine.snapshots()[1].offloaded);
+        assert_eq!(sw_frames.load(Ordering::SeqCst), 0);
     }
 }

@@ -281,7 +281,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.5";
+  const versionStr = status?.version || bootstrap?.version || "0.8.6-beta.1";
 
   return (
     <div className="page-fluid space-y-3.5">
@@ -502,24 +502,42 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
       </section>
 
-      {/* 5. Service, Startup & Interface */}
-      <section className="hero-card p-4 space-y-3">
-        <h2 className="text-sm font-bold">{t.serviceTitle}</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div className="flex items-center justify-between min-h-[44px]">
+      {/* 5. Unified Service, Updates & Diagnostics */}
+      <section className="hero-card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-bold">
+            {lang === "tr" ? "Servis, Güncellemeler & Tanılama" : "Service, Updates & Diagnostics"}
+          </h2>
+          {setupStatus && (
+            <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
+              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
+                {setupStatus.installed ? "Installed" : "Portable"}
+              </span>
+              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
+                PawnIO: {setupStatus.pawnio_found ? "OK" : "No"}
+              </span>
+              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
+                LHM: {setupStatus.lhm_found ? "OK" : "No"}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="flex items-center justify-between gap-2 min-h-[44px]">
             <span>{t.startWithWindows}</span>
             <button
               type="button"
-              className="pill-toggle"
+              className="pill-toggle shrink-0"
               data-on={bootstrap?.autostart ? "true" : "false"}
               onClick={() => void setAutostart(!bootstrap?.autostart).then(onReloadBootstrap)}
             />
           </div>
-          <div className="flex items-center justify-between min-h-[44px]">
+          <div className="flex items-center justify-between gap-2 min-h-[44px]">
             <span>{t.alwaysRunAsAdmin}</span>
             <button
               type="button"
-              className="pill-toggle"
+              className="pill-toggle shrink-0"
               data-on={setupStatus?.run_as_admin_compat ? "true" : "false"}
               onClick={() =>
                 void setRunAsAdmin(!setupStatus?.run_as_admin_compat)
@@ -528,9 +546,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               }
             />
           </div>
+          <div className="flex items-center justify-between gap-2 min-h-[44px]">
+            <span>{t.includeBeta}</span>
+            <button
+              type="button"
+              className="pill-toggle shrink-0"
+              data-on={includeBeta ? "true" : "false"}
+              onClick={() => setIncludeBeta((v) => !v)}
+            />
+          </div>
         </div>
 
-        <div className="flex flex-wrap gap-2 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+        <div className="flex flex-wrap gap-2 pt-3 border-t" style={{ borderColor: "var(--border-hairline)" }}>
           {serviceLive ? (
             <button
               type="button"
@@ -603,55 +630,46 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <Upload size={14} strokeWidth={1.75} />
             <span>{t.importAllSettings}</span>
           </button>
+          <button
+            type="button"
+            onClick={() => void checkUpdates()}
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw size={14} strokeWidth={1.75} />
+            <span>{t.checkUpdates}</span>
+          </button>
+          {updateInfo?.update_available && (
+            <button
+              type="button"
+              onClick={() => void applyUpdate(false)}
+              className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
+              style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+            >
+              {t.applyUpdate}
+            </button>
+          )}
+          {updateInfo?.is_beta_ahead_of_stable && (
+            <button
+              type="button"
+              onClick={() => void applyUpdate(true)}
+              className="hero-ctrl px-3.5 text-xs font-semibold cursor-pointer"
+            >
+              {t.rollbackStable}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={generatingReport}
+            onClick={() => void generateReport()}
+            className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <FileDown size={14} strokeWidth={1.75} />
+            <span>{generatingReport ? (lang === "tr" ? "Rapor hazırlanıyor..." : "Generating report...") : t.exportReport}</span>
+          </button>
         </div>
-      </section>
 
-      {/* 6. Setup, Updates & Diagnostics */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
-        <section className="hero-card p-4 h-full flex flex-col justify-between gap-3">
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold">{t.updatesTitle}</h2>
-              <div className="flex items-center gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
-                <span>{t.includeBeta}</span>
-                <button
-                  type="button"
-                  className="pill-toggle"
-                  data-on={includeBeta ? "true" : "false"}
-                  onClick={() => setIncludeBeta((v) => !v)}
-                />
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void checkUpdates()}
-                className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw size={14} strokeWidth={1.75} />
-                <span>{t.checkUpdates}</span>
-              </button>
-              {updateInfo?.update_available && (
-                <button
-                  type="button"
-                  onClick={() => void applyUpdate(false)}
-                  className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
-                  style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
-                >
-                  {t.applyUpdate}
-                </button>
-              )}
-              {updateInfo?.is_beta_ahead_of_stable && (
-                <button
-                  type="button"
-                  onClick={() => void applyUpdate(true)}
-                  className="hero-ctrl px-3.5 text-xs font-semibold cursor-pointer"
-                >
-                  {t.rollbackStable}
-                </button>
-              )}
-            </div>
+        {(updateInfo || updating || reportSavedPath) && (
+          <div className="space-y-2">
             {updateInfo && (
               <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
                 {updateInfo.update_available
@@ -673,53 +691,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 </div>
               </div>
             )}
-          </div>
-
-          {setupStatus && (
-            <div className="pt-3 border-t space-y-2.5 text-xs" style={{ borderColor: "var(--border-hairline)" }}>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={keepConfigOnUninstall}
-                  onChange={(e) => setKeepConfigOnUninstall(e.target.checked)}
-                />
-                <span>{t.keepConfig}</span>
-              </label>
-              <div className="flex flex-wrap gap-2">
-                {!setupStatus.installed && (
-                  <button
-                    type="button"
-                    onClick={() => void handleRunInstall()}
-                    className="hero-ctrl px-3 text-xs font-semibold cursor-pointer"
-                  >
-                    {t.installOrUpdate}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleRunUninstall()}
-                  className="hero-ctrl px-3 text-xs font-semibold cursor-pointer"
-                  style={{ color: "var(--accent-neg, var(--danger))" }}
-                >
-                  {t.uninstallApp}
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section className="hero-card p-4 h-full flex flex-col justify-between gap-3">
-          <div className="space-y-3">
-            <h2 className="text-sm font-bold">{t.diagnosticsTitle}</h2>
-            <button
-              type="button"
-              disabled={generatingReport}
-              onClick={() => void generateReport()}
-              className="hero-ctrl px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-            >
-              <FileDown size={14} strokeWidth={1.75} />
-              <span>{generatingReport ? (lang === "tr" ? "Rapor hazırlanıyor..." : "Generating report...") : t.exportReport}</span>
-            </button>
             {reportSavedPath && (
               <div
                 className="p-2.5 rounded-lg text-[11px] font-mono break-all border"
@@ -729,22 +700,40 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </div>
             )}
           </div>
+        )}
 
-          {setupStatus && (
-            <div className="pt-3 border-t flex flex-wrap gap-1.5 font-mono text-[11px]" style={{ borderColor: "var(--border-hairline)" }}>
-              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
-                {setupStatus.installed ? "Installed" : "Portable"}
-              </span>
-              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
-                PawnIO: {setupStatus.pawnio_found ? "OK" : "No"}
-              </span>
-              <span className="px-2 py-0.5 rounded-full border" style={{ borderColor: "var(--border-hairline)" }}>
-                LHM: {setupStatus.lhm_found ? "OK" : "No"}
-              </span>
+        {setupStatus && (
+          <div className="pt-3 border-t flex flex-wrap items-center justify-between gap-3 text-xs" style={{ borderColor: "var(--border-hairline)" }}>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={keepConfigOnUninstall}
+                onChange={(e) => setKeepConfigOnUninstall(e.target.checked)}
+              />
+              <span>{t.keepConfig}</span>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {!setupStatus.installed && (
+                <button
+                  type="button"
+                  onClick={() => void handleRunInstall()}
+                  className="hero-ctrl px-3 text-xs font-semibold cursor-pointer"
+                >
+                  {t.installOrUpdate}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void handleRunUninstall()}
+                className="hero-ctrl px-3 text-xs font-semibold cursor-pointer"
+                style={{ color: "var(--accent-neg, var(--danger))" }}
+              >
+                {t.uninstallApp}
+              </button>
             </div>
-          )}
-        </section>
-      </div>
+          </div>
+        )}
+      </section>
 
       {/* 2. Consolidated Automation (replaces Automation tab) */}
       <section className="hero-card p-4 space-y-3">

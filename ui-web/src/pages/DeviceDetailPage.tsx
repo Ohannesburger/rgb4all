@@ -30,12 +30,16 @@ import {
   MouseTuningPatch,
   SystemAudioPatch,
   SystemAudioState,
+  ThumbWheelConfig,
+  ThumbWheelMode,
   applyEqApoProfile,
   daemonRequest,
   downloadNativeMicSample,
   getButtonActions,
   getEqApoStatus,
+  getMouseTuning,
   getSystemAudio,
+  getThumbWheelConfig,
   hexToRgb,
   openEqApoDeviceSelector,
   openExternalUrl,
@@ -44,6 +48,7 @@ import {
   rgbToHex,
   saveDownloadFile,
   setButtonActionApi,
+  setThumbWheelConfig,
   startNativeMicTest,
   stopNativeMicTest,
 } from "../lib/api";
@@ -106,11 +111,19 @@ const COMMAND_GROUPS: Array<{
       { id: "refresh_f5", en: "Refresh (F5)", tr: "Yenile (F5)" },
       { id: "new_tab", en: "New Tab", tr: "Yeni Sekme" },
       { id: "close_tab", en: "Close Tab", tr: "Sekmeyi Kapat" },
+      { id: "tab_next", en: "Next Tab", tr: "Sonraki Sekme" },
+      { id: "tab_prev", en: "Prev Tab", tr: "Önceki Sekme" },
       { id: "alt_tab", en: "Alt + Tab", tr: "Alt + Tab" },
       { id: "win_tab", en: "Task View", tr: "Görev Görünümü" },
       { id: "show_desktop", en: "Show Desktop", tr: "Masaüstü" },
       { id: "screenshot", en: "Screenshot", tr: "Ekran Görüntüsü" },
       { id: "lock_screen", en: "Lock PC", tr: "Ekranı Kilitle" },
+      { id: "scroll_up", en: "Scroll Up", tr: "Yukarı Kaydır" },
+      { id: "scroll_down", en: "Scroll Down", tr: "Aşağı Kaydır" },
+      { id: "hscroll_left", en: "Scroll Left", tr: "Sola Kaydır" },
+      { id: "hscroll_right", en: "Scroll Right", tr: "Sağa Kaydır" },
+      { id: "zoom_in", en: "Zoom In", tr: "Yakınlaştır" },
+      { id: "zoom_out", en: "Zoom Out", tr: "Uzaklaştır" },
     ],
   },
   {
@@ -185,7 +198,31 @@ function summarizeAction(act: ButtonAction | undefined, isTr: boolean): string {
     const key = SHORTCUT_KEY_OPTIONS.find((k) => k.vk === act.vk)?.label ?? `0x${act.vk.toString(16)}`;
     return [...mods, key].join("+");
   }
+  if (act.type === "gesture") {
+    return isTr ? "Hareket (Gesture)" : "Gesture";
+  }
   return `${act.name || "Macro"} (${act.steps.length})`;
+}
+
+const DEFAULT_THUMB_WHEEL: ThumbWheelConfig = {
+  mode: "native",
+  inverted: false,
+  up_right: { type: "default" },
+  down_left: { type: "default" },
+  step_threshold: 15,
+};
+
+function presetIdOf(act: ButtonAction | undefined): string {
+  if (!act || act.type === "default") return "default";
+  if (act.type === "preset") return `preset:${act.id}`;
+  return "custom";
+}
+
+function actionFromSelectVal(val: string): ButtonAction {
+  if (val.startsWith("preset:")) {
+    return { type: "preset", id: val.slice("preset:".length) };
+  }
+  return { type: "default" };
 }
 
 const HW_EQ_PRESETS: Record<string, number[]> = {
@@ -239,6 +276,9 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   const [macroSteps, setMacroSteps] = useState<MacroStepDraft[]>([]);
   const macroLastTsRef = useRef<number | null>(null);
   const [selectedCid, setSelectedCid] = useState<number | null>(null);
+  const [thumbwheel, setThumbwheel] = useState<ThumbWheelConfig>(DEFAULT_THUMB_WHEEL);
+  const [detecting, setDetecting] = useState(false);
+  const [detectStatus, setDetectStatus] = useState<string | null>(null);
   const [brightness, setBrightness] = useState<number>(device.state.brightness);
   const [colorHex, setColorHex] = useState<string>(rgbToHex(device.current_color));
   const [sysAudio, setSysAudio] = useState<SystemAudioState | null>(null);
@@ -355,24 +395,60 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
     }
   }
 
-  async function loadTuning() {
+  async function loadTuning(force = false) {
+    if (force) {
+      setDetecting(true);
+      setDetectStatus(null);
+    }
     try {
-      const info = await daemonRequest<MouseTuningInfo>(
-        "GET",
-        `/api/devices/${encodeURIComponent(device.info.id)}/mouse-tuning`,
-      );
+      const info = await getMouseTuning(device.info.id, force);
       setTuning(info);
       if (info.programmable_buttons.length > 0 && selectedCid === null) {
         setSelectedCid(info.programmable_buttons[0].cid);
       }
+      if (force) {
+        const rawCount = info.programmable_buttons.filter((b) => b.rawxy_supported).length;
+        const twTxt = info.thumbwheel_supported ? " · 0x2150 Thumbwheel" : "";
+        const rawTxt = rawCount > 0 ? ` · ${rawCount} rawXY` : "";
+        setDetectStatus(
+          lang === "tr"
+            ? `${info.programmable_buttons.length} tuş${rawTxt}${twTxt}`
+            : `${info.programmable_buttons.length} control(s)${rawTxt}${twTxt}`,
+        );
+      }
     } catch {
       setTuning(null);
+      if (force) {
+        setDetectStatus(
+          lang === "tr"
+            ? "Cihaz uyku modunda veya yanıt vermedi. Fareyi hareket ettirip tekrar deneyin."
+            : "Device sleeping or unreachable. Move mouse to wake and retry.",
+        );
+      }
+    } finally {
+      if (force) setDetecting(false);
     }
     try {
       const acts = await getButtonActions(device.info.id, buttonLayer);
       setActions(acts);
     } catch {
       setActions({});
+    }
+    try {
+      const tw = await getThumbWheelConfig(device.info.id);
+      setThumbwheel(tw);
+    } catch {
+      setThumbwheel(DEFAULT_THUMB_WHEEL);
+    }
+  }
+
+  async function saveThumbwheel(next: ThumbWheelConfig) {
+    setThumbwheel(next);
+    try {
+      const saved = await setThumbWheelConfig(device.info.id, next);
+      setThumbwheel(saved);
+    } catch {
+      // ignore offline
     }
   }
 
@@ -447,7 +523,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
       id: "pointer",
       label: t.tabPointer,
       icon: <Gauge size={15} strokeWidth={1.75} />,
-      show: device.info.kind === "Mouse" && tuning?.dpi_max !== undefined,
+      show: device.info.kind === "Mouse",
     },
     {
       id: "audio",
@@ -535,17 +611,26 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                 setSubTab("audio");
                 setOpenAudioCard(zone);
               }}
+              thumbwheelSupported={Boolean(tuning?.thumbwheel_supported)}
             />
           </div>
           {subTab === "buttons" && (
-            <button
-              type="button"
-              onClick={() => void loadTuning()}
-              className="hero-ctrl mt-2 px-3.5 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw size={13} strokeWidth={1.75} />
-              <span>{t.detectControls}</span>
-            </button>
+            <div className="flex flex-col items-center gap-1.5 mt-2">
+              <button
+                type="button"
+                disabled={detecting}
+                onClick={() => void loadTuning(true)}
+                className="hero-ctrl px-3.5 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw size={13} strokeWidth={1.75} className={detecting ? "animate-spin" : ""} />
+                <span>{t.detectControls}</span>
+              </button>
+              {detectStatus && (
+                <span className="text-[11px] font-mono" style={{ color: "var(--text-secondary)" }}>
+                  {detectStatus}
+                </span>
+              )}
+            </div>
           )}
         </main>
 
@@ -630,6 +715,18 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
               </p>
 
               <div className="space-y-1.5">
+                {(tuning?.programmable_buttons ?? []).length === 0 && (
+                  <button
+                    type="button"
+                    disabled={detecting}
+                    onClick={() => void loadTuning(true)}
+                    className="w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-2 cursor-pointer"
+                    style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
+                  >
+                    <RefreshCw size={13} className={detecting ? "animate-spin" : ""} />
+                    <span>{t.detectControls}</span>
+                  </button>
+                )}
                 {(tuning?.programmable_buttons ?? []).map((b) => {
                   const sel = selectedCid === b.cid;
                   const isTr = lang === "tr";
@@ -638,13 +735,23 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       key={b.cid}
                       type="button"
                       onClick={() => setSelectedCid(b.cid)}
-                      className="w-full min-h-[40px] px-3 rounded-xl text-xs flex items-center justify-between border cursor-pointer"
+                      className="w-full min-h-[40px] px-3 rounded-xl text-xs flex items-center justify-between border cursor-pointer gap-2"
                       style={{
                         backgroundColor: sel ? "var(--accent-soft)" : "var(--bg-elevated)",
                         borderColor: sel ? "var(--accent)" : "var(--border-hairline)",
                       }}
                     >
-                      <span className="font-semibold truncate">{cidFriendlyName(b.cid, isTr)}</span>
+                      <span className="font-semibold truncate flex items-center gap-1.5">
+                        <span>{cidFriendlyName(b.cid, isTr)}</span>
+                        {b.rawxy_supported && (
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[9px] font-mono border"
+                            style={{ borderColor: "var(--accent)", color: "var(--accent-hover)" }}
+                          >
+                            rawXY
+                          </span>
+                        )}
+                      </span>
                       <span className="font-mono text-[11px] shrink-0" style={{ color: "var(--text-secondary)" }}>
                         {summarizeAction(actions[String(b.cid)], isTr)}
                       </span>
@@ -871,9 +978,189 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                         </button>
                       </div>
                     </div>
+
+                    {(() => {
+                      const selInfo = (tuning?.programmable_buttons ?? []).find((b) => b.cid === selectedCid);
+                      const supportsRawXy = Boolean(selInfo?.rawxy_supported) || curAct?.type === "gesture";
+                      if (!supportsRawXy) return null;
+                      const gAct =
+                        curAct?.type === "gesture"
+                          ? curAct
+                          : {
+                              type: "gesture" as const,
+                              click: { type: "default" as const },
+                              up: { type: "default" as const },
+                              down: { type: "default" as const },
+                              left: { type: "default" as const },
+                              right: { type: "default" as const },
+                              threshold: 50,
+                            };
+                      const allPresets = COMMAND_GROUPS.flatMap((g) => g.items);
+                      const slots: Array<{ key: "click" | "up" | "down" | "left" | "right"; label: string }> = [
+                        { key: "click", label: t.gestureClick },
+                        { key: "up", label: t.gestureUp },
+                        { key: "down", label: t.gestureDown },
+                        { key: "left", label: t.gestureLeft },
+                        { key: "right", label: t.gestureRight },
+                      ];
+                      return (
+                        <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border-hairline)" }}>
+                          <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                            {t.gestureTitle}
+                          </div>
+                          <div className="space-y-1.5">
+                            {slots.map((s) => (
+                              <div key={s.key} className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="w-20 shrink-0" style={{ color: "var(--text-secondary)" }}>
+                                  {s.label}
+                                </span>
+                                <select
+                                  value={presetIdOf(gAct[s.key])}
+                                  onChange={(e) => {
+                                    const nextG = { ...gAct, [s.key]: actionFromSelectVal(e.target.value) };
+                                    void setButtonAction(selectedCid, nextG);
+                                  }}
+                                  className="hero-ctrl flex-1 min-h-[32px] px-2 text-[11px] outline-none"
+                                >
+                                  <option value="default">{isTr ? "Varsayılan" : "Default"}</option>
+                                  {allPresets.map((p) => (
+                                    <option key={p.id} value={`preset:${p.id}`}>
+                                      {isTr ? p.tr : p.en}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            ))}
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span style={{ color: "var(--text-secondary)" }}>{t.gestureThreshold}</span>
+                              <input
+                                type="number"
+                                min={10}
+                                max={500}
+                                step={10}
+                                value={gAct.threshold}
+                                onChange={(e) => {
+                                  const thr = Math.max(10, Math.min(500, Number(e.target.value) || 50));
+                                  void setButtonAction(selectedCid, { ...gAct, threshold: thr });
+                                }}
+                                className="hero-ctrl w-20 min-h-[32px] px-2 text-[11px] font-mono outline-none"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })()}
+
+              {tuning?.thumbwheel_supported && (
+                <div className="pt-3 border-t space-y-2.5" style={{ borderColor: "var(--border-hairline)" }}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold">{t.thumbwheelTitle}</span>
+                    <button
+                      type="button"
+                      className="pill-toggle"
+                      data-on={thumbwheel.inverted ? "true" : "false"}
+                      title={t.twInvert}
+                      onClick={() => void saveThumbwheel({ ...thumbwheel, inverted: !thumbwheel.inverted })}
+                    />
+                  </div>
+                  <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                    {t.twInvert}: {thumbwheel.inverted ? "ON" : "OFF"}
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: "native", label: t.twNative },
+                        { id: "tab_switch", label: t.twTabSwitch },
+                        { id: "zoom", label: t.twZoom },
+                        { id: "volume", label: t.twVolume },
+                        { id: "custom", label: t.twCustom },
+                      ] as Array<{ id: ThumbWheelMode; label: string }>
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => void saveThumbwheel({ ...thumbwheel, mode: m.id })}
+                        className="min-h-[34px] px-2 rounded-lg text-[11px] font-semibold border cursor-pointer truncate"
+                        style={{
+                          backgroundColor: thumbwheel.mode === m.id ? "var(--accent)" : "var(--bg-elevated)",
+                          color: thumbwheel.mode === m.id ? "var(--accent-fg)" : "var(--text-primary)",
+                          borderColor: "var(--border-hairline)",
+                        }}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  {thumbwheel.mode === "custom" && (
+                    <div className="space-y-1.5 pt-1">
+                      {(
+                        [
+                          { key: "up_right", label: t.twUpRight },
+                          { key: "down_left", label: t.twDownLeft },
+                        ] as const
+                      ).map((slot) => (
+                        <div key={slot.key} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="w-24 shrink-0" style={{ color: "var(--text-secondary)" }}>
+                            {slot.label}
+                          </span>
+                          <select
+                            value={presetIdOf(thumbwheel[slot.key])}
+                            onChange={(e) =>
+                              void saveThumbwheel({
+                                ...thumbwheel,
+                                [slot.key]: actionFromSelectVal(e.target.value),
+                              })
+                            }
+                            className="hero-ctrl flex-1 min-h-[32px] px-2 text-[11px] outline-none"
+                          >
+                            <option value="default">{lang === "tr" ? "Varsayılan" : "Default"}</option>
+                            {COMMAND_GROUPS.flatMap((g) => g.items).map((p) => (
+                              <option key={p.id} value={`preset:${p.id}`}>
+                                {lang === "tr" ? p.tr : p.en}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span style={{ color: "var(--text-secondary)" }}>{t.twStep}</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={thumbwheel.step_threshold}
+                          onChange={(e) =>
+                            void saveThumbwheel({
+                              ...thumbwheel,
+                              step_threshold: Math.max(1, Math.min(200, Number(e.target.value) || 15)),
+                            })
+                          }
+                          className="hero-ctrl w-20 min-h-[32px] px-2 text-[11px] font-mono outline-none"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {subTab === "pointer" && !tuning && (
+            <div className="space-y-3">
+              <h3 className="text-sm font-bold">{t.tabPointer}</h3>
+              <button
+                type="button"
+                disabled={detecting}
+                onClick={() => void loadTuning(true)}
+                className="w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-2 cursor-pointer"
+                style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
+              >
+                <RefreshCw size={13} className={detecting ? "animate-spin" : ""} />
+                <span>{t.detectControls}</span>
+              </button>
             </div>
           )}
 

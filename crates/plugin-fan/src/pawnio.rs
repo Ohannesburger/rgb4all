@@ -6,6 +6,84 @@ use std::path::{Path, PathBuf};
 
 const PAWNIO_MODULES_API: &str =
     "https://api.github.com/repos/namazso/PawnIO.Modules/releases/latest";
+const MAX_PAWNIO_HTTP_BYTES: usize = 16 * 1024 * 1024;
+const MAX_PAWNIO_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+
+fn is_allowed_pawnio_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.split(':').next().unwrap_or("").to_ascii_lowercase();
+    if host.is_empty() || authority.contains('@') {
+        return false;
+    }
+    matches!(
+        host.as_str(),
+        "api.github.com"
+            | "github.com"
+            | "objects.githubusercontent.com"
+            | "release-assets.githubusercontent.com"
+            | "github-releases.githubusercontent.com"
+    )
+}
+
+async fn read_response_bytes_capped(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
+    if let Some(len) = resp.content_length() {
+        if len > max_bytes as u64 {
+            bail!("PawnIO HTTP response exceeds safety limit ({max_bytes} bytes)");
+        }
+    }
+    let mut out = Vec::new();
+    while let Some(chunk) = resp.chunk().await? {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            bail!("PawnIO HTTP response body exceeds safety limit ({max_bytes} bytes)");
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+fn extract_pawnio_modules_from_zip(
+    zip_bytes: &[u8],
+    out_dir: &Path,
+    max_entry_bytes: u64,
+) -> Result<Vec<String>> {
+    let cursor = std::io::Cursor::new(zip_bytes);
+    let mut archive = zip::ZipArchive::new(cursor)?;
+    std::fs::create_dir_all(out_dir)?;
+
+    let mut extracted = Vec::new();
+    for i in 0..archive.len() {
+        let file = archive.by_index(i)?;
+        if file.is_dir() {
+            continue;
+        }
+        let Ok(raw_name) = file.name() else {
+            continue;
+        };
+        let fname = Path::new(raw_name.as_ref())
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        if matches!(fname.as_str(), "IntelMSR.bin" | "LpcIO.bin") {
+            let cap = file.size().min(max_entry_bytes) as usize;
+            let mut buf = Vec::with_capacity(cap);
+            file.take(max_entry_bytes + 1).read_to_end(&mut buf)?;
+            if buf.len() as u64 > max_entry_bytes {
+                bail!("PawnIO module {fname} exceeds safety limit ({max_entry_bytes} bytes)");
+            }
+            verify_pawnio_module_sha256(&fname, &buf)?;
+            std::fs::write(out_dir.join(&fname), &buf)?;
+            extracted.push(fname);
+        }
+    }
+    Ok(extracted)
+}
 
 const KNOWN_PAWNIO_SHA256: &[(&str, &str)] = &[
     (
@@ -75,8 +153,23 @@ pub async fn ensure_pawnio_modules(plugins_dir: &Path) -> Result<Vec<String>> {
     let client = reqwest::Client::builder()
         .user_agent("rgb4all-fan-plugin/0.7.0")
         .timeout(std::time::Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if !is_allowed_pawnio_url(attempt.url().as_str()) {
+                attempt.error("blocked untrusted PawnIO redirect URL")
+            } else {
+                attempt.follow()
+            }
+        }))
         .build()?;
-    let rel: serde_json::Value = client.get(PAWNIO_MODULES_API).send().await?.json().await?;
+    let rel_resp = client
+        .get(PAWNIO_MODULES_API)
+        .send()
+        .await?
+        .error_for_status()?;
+    let rel_bytes = read_response_bytes_capped(rel_resp, MAX_PAWNIO_HTTP_BYTES).await?;
+    let rel: serde_json::Value = serde_json::from_slice(&rel_bytes)?;
     let zip_url = rel["assets"]
         .as_array()
         .and_then(|arr| {
@@ -89,32 +182,10 @@ pub async fn ensure_pawnio_modules(plugins_dir: &Path) -> Result<Vec<String>> {
         })
         .context("No valid PawnIO.Modules release zip asset found")?;
 
-    let bytes = client.get(zip_url).send().await?.bytes().await?;
-    let cursor = std::io::Cursor::new(bytes);
-    let mut archive = zip::ZipArchive::new(cursor)?;
+    let zip_resp = client.get(zip_url).send().await?.error_for_status()?;
+    let bytes = read_response_bytes_capped(zip_resp, MAX_PAWNIO_HTTP_BYTES).await?;
     let out_dir = plugins_dir.join("pawnio");
-    std::fs::create_dir_all(&out_dir)?;
-
-    let mut extracted = Vec::new();
-    for i in 0..archive.len() {
-        let mut file = archive.by_index(i)?;
-        let Ok(raw_name) = file.name() else {
-            continue;
-        };
-        let fname = Path::new(raw_name.as_ref())
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("")
-            .to_string();
-        if matches!(fname.as_str(), "IntelMSR.bin" | "LpcIO.bin") {
-            let mut buf = Vec::new();
-            file.read_to_end(&mut buf)?;
-            verify_pawnio_module_sha256(&fname, &buf)?;
-            std::fs::write(out_dir.join(&fname), &buf)?;
-            extracted.push(fname);
-        }
-    }
-    Ok(extracted)
+    extract_pawnio_modules_from_zip(&bytes, &out_dir, MAX_PAWNIO_ENTRY_BYTES)
 }
 
 #[cfg(windows)]
@@ -619,5 +690,32 @@ mod tests {
     fn verifies_pawnio_module_sha256() {
         assert!(verify_pawnio_module_sha256("IntelMSR.bin", b"tampered").is_err());
         assert!(verify_pawnio_module_sha256("Unknown.bin", b"anything").is_ok());
+    }
+
+    #[test]
+    fn zip_extraction_rejects_oversized_entry() {
+        use std::io::Write;
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut zw = zip::ZipWriter::new(&mut cursor);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("IntelMSR.bin", opts).unwrap();
+            zw.write_all(&[0xAAu8; 64]).unwrap();
+            zw.finish().unwrap();
+        }
+        let zip_bytes = cursor.into_inner();
+        let out_dir = std::env::temp_dir().join(format!("rgb4all-pawnio-test-{}", std::process::id()));
+        let err = extract_pawnio_modules_from_zip(&zip_bytes, &out_dir, 32).unwrap_err();
+        assert!(err.to_string().contains("exceeds safety limit"));
+        let _ = std::fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn allowed_pawnio_urls_enforce_https_github_allowlist() {
+        assert!(is_allowed_pawnio_url("https://api.github.com/repos/namazso/PawnIO.Modules/releases/latest"));
+        assert!(is_allowed_pawnio_url("https://objects.githubusercontent.com/github-production-release-asset/foo.zip"));
+        assert!(!is_allowed_pawnio_url("http://github.com/namazso/PawnIO.Modules/releases/latest"));
+        assert!(!is_allowed_pawnio_url("https://evil.example/pawnio.zip"));
+        assert!(!is_allowed_pawnio_url("https://github.com@evil.example/pawnio.zip"));
     }
 }

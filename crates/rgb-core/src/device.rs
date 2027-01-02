@@ -29,7 +29,13 @@ pub trait RgbDevice: Send + Sync {
     fn has_idle_poll(&self) -> bool {
         false
     }
-    fn poll_idle(&mut self, _desired_color: RgbColor) {}
+    fn is_wireless_sleeping(&self) -> bool {
+        false
+    }
+    /// Non-blocking passive idle/wake poll. Returns `true` if a wireless wakeup occurred.
+    fn poll_idle(&mut self, _desired_color: RgbColor) -> bool {
+        false
+    }
     /// Optionally offload an animated effect directly to the device's hardware controller chip.
     /// Returns `Ok(true)` if hardware now drives the effect autonomously (0% engine RF/CPU).
     fn offload_effect(&mut self, _effect: &Effect, _brightness: u8) -> Result<bool> {
@@ -39,9 +45,14 @@ pub trait RgbDevice: Send + Sync {
     fn poll_battery(&mut self) -> Option<RawBatteryInfo> {
         None
     }
-    /// Read adjustable mouse/keyboard tuning (HID++ 2.0 `0x2201`, `0x8060`, `0x2111`/`0x2110`, `0x1B04`).
+    /// Read adjustable mouse/keyboard tuning (HID++ 2.0 `0x2201`, `0x8060`, `0x2111`/`0x2110`, `0x1B04`, `0x2150`).
     fn get_mouse_tuning(&mut self) -> Option<MouseTuningInfo> {
         None
+    }
+    /// Read mouse/keyboard tuning; `force = true` bypasses wireless idle cache when user clicks Detect Controls.
+    fn get_mouse_tuning_force(&mut self, force: bool) -> Option<MouseTuningInfo> {
+        let _ = force;
+        self.get_mouse_tuning()
     }
     /// Write adjustable mouse/keyboard tuning (HID++ 2.0 `0x2201`, `0x8060`, `0x2111`/`0x2110`, `0x1B04`).
     fn set_mouse_tuning(&mut self, _dpi: Option<u16>, _polling_hz: Option<u16>) -> Result<()> {
@@ -60,6 +71,13 @@ pub trait RgbDevice: Send + Sync {
         self.poll_diverted_cids()
             .into_iter()
             .map(|c| (c, true))
+            .collect()
+    }
+    /// Non-blocking poll for diverted buttons, `rawXY`, and thumbwheel events.
+    fn poll_diverted_input(&mut self) -> Vec<crate::DivertedInputEvent> {
+        self.poll_diverted_state()
+            .into_iter()
+            .map(|(cid, pressed)| crate::DivertedInputEvent::Button { cid, pressed })
             .collect()
     }
 }

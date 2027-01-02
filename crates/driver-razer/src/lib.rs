@@ -126,13 +126,25 @@ fn fallback_tx_id(tx_id: u8) -> u8 {
 
 fn guess_kind(product: Option<&str>) -> DeviceKind {
     let p = product.unwrap_or("").to_ascii_lowercase();
-    if p.contains("mouse")
+    if p.contains("hanbo") || p.contains("cooler") {
+        DeviceKind::Cooler
+    } else if p.contains("chroma addressable")
+        || p.contains("base station")
+        || p.contains("firefly")
+        || p.contains("goliathus")
+        || p.contains("kunai")
+        || p.contains("nommo")
+        || p.contains("leviathan")
+    {
+        DeviceKind::Other
+    } else if p.contains("mouse")
         || p.contains("deathadder")
         || p.contains("viper")
         || p.contains("basilisk")
         || p.contains("naga")
         || p.contains("orochi")
         || p.contains("cobra")
+        || p.contains("mamba")
     {
         DeviceKind::Mouse
     } else if p.contains("keyboard")
@@ -141,6 +153,7 @@ fn guess_kind(product: Option<&str>) -> DeviceKind {
         || p.contains("ornata")
         || p.contains("cynosa")
         || p.contains("deathstalker")
+        || p.contains("tartarus")
     {
         DeviceKind::Keyboard
     } else if p.contains("kraken")
@@ -432,7 +445,16 @@ mod tests {
         assert_eq!(guess_kind(Some("Razer Cobra Pro")), DeviceKind::Mouse);
         assert_eq!(guess_kind(Some("Razer Viper V3")), DeviceKind::Mouse);
         assert_eq!(guess_kind(Some("Razer Huntsman Mini")), DeviceKind::Keyboard);
+        assert_eq!(guess_kind(Some("Razer Tartarus Pro")), DeviceKind::Keyboard);
         assert_eq!(guess_kind(Some("Razer Kraken V3")), DeviceKind::Headset);
+        assert_eq!(guess_kind(Some("Razer Hanbo Chroma 360mm")), DeviceKind::Cooler);
+        assert_eq!(guess_kind(Some("Razer Chroma Addressable RGB Controller")), DeviceKind::Other);
+        assert_eq!(guess_kind(Some("Razer Base Station V2 Chroma")), DeviceKind::Other);
+        assert_eq!(guess_kind(Some("Razer Firefly V2")), DeviceKind::Other);
+        assert_eq!(guess_kind(Some("Razer Goliathus Extended Chroma Mouse Mat")), DeviceKind::Other);
+        assert_eq!(guess_kind(Some("Razer Kunai Chroma 120mm")), DeviceKind::Other);
+        assert_eq!(guess_kind(Some("Razer Nommo Chroma")), DeviceKind::Other);
+        assert_eq!(guess_kind(Some("Razer Leviathan V2")), DeviceKind::Other);
         assert!(discover(&[mock_hid(0x046D, 0xC539, 91, 0, "Other")]).is_empty());
     }
 }

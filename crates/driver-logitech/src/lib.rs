@@ -7,10 +7,15 @@ use std::time::{Duration, Instant};
 const LOGITECH_VID: u16 = 0x046D;
 const PID_G903: u16 = 0xC539;
 const PID_G903_WIRED: u16 = 0xC086;
+const PID_G915: u16 = 0xC541;
+const PID_G915_WIRED: u16 = 0xC33E;
 const PID_G915_TKL: u16 = 0xC545;
 const PID_G915_TKL_WIRED: u16 = 0xC343;
 const PID_G733: u16 = 0x0AB5;
 const PID_PRO_X_WIRELESS: u16 = 0x0ABA;
+
+const MIN_WIRELESS_BATTERY_POLL_SECS: u64 = 900;
+const WIRELESS_BG_MIN_INTERVAL_MS: u64 = 100;
 
 const HIDPP_USAGE_PAGE: u16 = 0xFF00;
 const HIDPP_HEADSET_USAGE_PAGE: u16 = 0xFF43;
@@ -39,6 +44,7 @@ const FEAT_HIRES_WHEEL: u16 = 0x2121;
 const FEAT_CHANGE_HOST: u16 = 0x1814;
 const FEAT_HOSTS_INFO: u16 = 0x1815;
 const FEAT_REPROG_CONTROLS_V4: u16 = 0x1B04;
+const FEAT_THUMB_WHEEL: u16 = 0x2150;
 const FEAT_SIDETONE: u16 = 0x8310;
 const FEAT_EQUALIZER: u16 = 0x8300;
 
@@ -51,7 +57,10 @@ pub struct LogitechDevice {
     sw_seq: u8,
     feat_1d4b_idx: Option<u8>,
     feat_1b04_idx: Option<u8>,
+    feat_2150_idx: Option<u8>,
     prev_diverted_cids: Vec<u16>,
+    desired_diverts: std::collections::HashMap<u16, (bool, bool)>,
+    desired_thumbwheel: Option<(bool, bool)>,
     feat_4522_idx: Option<u8>,
     feat_8040_idx: Option<u8>,
     feat_8100_idx: Option<u8>,
@@ -61,16 +70,66 @@ pub struct LogitechDevice {
     battery_probed: bool,
     features_probed: bool,
     host_initialized: bool,
+    wireless_sleeping: bool,
+    pending_wakeup_restore: bool,
     last_ok: Option<Instant>,
     last_wake_fail: Option<Instant>,
     last_tx: Option<Instant>,
     last_idle_poll: Instant,
     tx_err_count: u8,
     last_offloaded: Option<(Effect, u8)>,
+    pending_offload: Option<(Effect, u8)>,
+    last_battery_read: Option<(Instant, RawBatteryInfo)>,
+    last_sent_color: Option<RgbColor>,
     cached_tuning: Option<rgb_core::MouseTuningInfo>,
 }
 
 impl LogitechDevice {
+    pub fn is_wireless_inactive(&self, idle_secs: u64) -> bool {
+        is_wireless_inactive_with_idle(
+            self.dev_idx,
+            self.wireless_sleeping,
+            rgb_core::win_os::system_idle_duration(),
+            idle_secs,
+        )
+    }
+
+    fn handle_passive_report(&mut self, buf: &[u8]) -> bool {
+        let wired_bus = self.dev_idx == 0xFF;
+        let wired = wired_bus && !is_wireless_headset_pid(self.hid.info.pid);
+        let outcome = classify_passive_report(
+            buf,
+            self.dev_idx,
+            self.feat_1d4b_idx,
+            self.battery_feat,
+            wired,
+        );
+        match outcome {
+            PassiveReportOutcome::Sleep => {
+                self.wireless_sleeping = true;
+                self.pending_wakeup_restore = false;
+                false
+            }
+            PassiveReportOutcome::Wakeup => {
+                self.wireless_sleeping = false;
+                self.host_initialized = false;
+                self.pending_wakeup_restore = true;
+                self.last_wake_fail = None;
+                self.last_ok = Some(Instant::now());
+                true
+            }
+            PassiveReportOutcome::Battery(bat) => {
+                if !bat.sleeping && (bat.percent.is_some() || bat.voltage_mv.is_some()) {
+                    self.last_battery_read = Some((Instant::now(), bat));
+                    self.wireless_sleeping = false;
+                    self.last_ok = Some(Instant::now());
+                }
+                false
+            }
+            PassiveReportOutcome::None => false,
+        }
+    }
+
     fn next_sw_id(&mut self) -> u8 {
         self.sw_seq = if self.sw_seq >= 0x0E || self.sw_seq < 0x08 {
             0x08
@@ -85,11 +144,7 @@ impl LogitechDevice {
         for _ in 0..16 {
             match self.hid.read_report_timeout(&mut tmp, wait_ms) {
                 Ok(n) if n >= 7 => {
-                    if tmp[2] == 0x41
-                        || (tmp[1] == self.dev_idx && Some(tmp[2]) == self.feat_1d4b_idx && tmp[4] >= 1)
-                    {
-                        self.host_initialized = false;
-                    }
+                    let _ = self.handle_passive_report(&tmp[..n]);
                 }
                 _ => break,
             }
@@ -131,7 +186,11 @@ impl LogitechDevice {
             let Ok(n) = self.hid.read_report_timeout(&mut resp, rem) else {
                 continue;
             };
-            if n < 7 || resp[1] != self.dev_idx {
+            if n < 7 {
+                continue;
+            }
+            if resp[1] != self.dev_idx {
+                let _ = self.handle_passive_report(&resp[..n]);
                 continue;
             }
             if (resp[2] == 0xFF || resp[2] == 0x8F) && resp[3] == feature_idx && resp[4] == func_sw {
@@ -144,11 +203,10 @@ impl LogitechDevice {
             }
             if resp[2] == feature_idx && resp[3] == func_sw {
                 self.last_ok = Some(Instant::now());
+                self.wireless_sleeping = false;
                 return Ok(resp);
             }
-            if Some(resp[2]) == self.feat_1d4b_idx && resp[4] >= 1 {
-                self.host_initialized = false;
-            }
+            let _ = self.handle_passive_report(&resp[..n]);
         }
         bail!(
             "HID++ timeout waiting for feat=0x{:02X} func=0x{:02X}",
@@ -157,14 +215,23 @@ impl LogitechDevice {
         )
     }
 
-    /// Wakes a sleeping Lightspeed wireless keyboard (~1.2-1.5s RF wake latency after 60s idle).
-    /// Wireless mice only wake on physical movement/click (caught by `poll_idle`), so use a fast probe for mice.
-    fn ensure_awake(&mut self) -> bool {
+    /// Ensures a wireless device is awake before RF writes.
+    /// Background paths MUST pass `allow_wake = false` so sleeping devices are never woken with `[0x5A]`/`[0x5B]` bursts.
+    /// Only explicit user actions (`set_color_immediate`, startup discovery) may pass `allow_wake = true`.
+    fn ensure_awake(&mut self, allow_wake: bool) -> bool {
         if self.dev_idx == 0xFF {
             return true;
         }
-        if self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(12)) {
+        if !allow_wake && self.is_wireless_inactive(120) {
+            return false;
+        }
+        if !self.wireless_sleeping
+            && self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(12))
+        {
             return true;
+        }
+        if !allow_wake && self.wireless_sleeping {
+            return false;
         }
         let cooldown = if self.is_g915 {
             Duration::from_secs(4)
@@ -175,26 +242,31 @@ impl LogitechDevice {
             return false;
         }
 
-        let was_stale = self.last_ok.is_none_or(|t| t.elapsed() >= Duration::from_secs(45));
+        let was_stale = self.wireless_sleeping
+            || self.last_ok.is_none_or(|t| t.elapsed() >= Duration::from_secs(45));
         let fast_ms = if self.is_g915 { 250 } else { 150 };
         if self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], fast_ms).is_ok() {
             if was_stale {
                 self.host_initialized = false;
             }
+            self.wireless_sleeping = false;
             self.last_wake_fail = None;
             return true;
         }
 
-        if self.is_g915
+        if allow_wake
+            && self.is_g915
             && (self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0x5A], 1800).is_ok()
                 || self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0x5B], 600).is_ok())
         {
             self.drain_input(25);
+            self.wireless_sleeping = false;
             self.host_initialized = false;
             self.last_wake_fail = None;
             return true;
         }
 
+        self.wireless_sleeping = true;
         self.last_wake_fail = Some(Instant::now());
         false
     }
@@ -228,11 +300,11 @@ impl LogitechDevice {
         if s.is_empty() { None } else { Some(s) }
     }
 
-    fn init_features(&mut self) {
+    fn init_features(&mut self, allow_wake: bool) {
         let wired = self.dev_idx == 0xFF;
         if self.is_g915 {
             self.rgb_feature_id = FEAT_RGB_EFFECTS;
-            if !self.ensure_awake() {
+            if !self.ensure_awake(allow_wake) {
                 tracing::warn!("{}: keyboard asleep/off at startup; will probe on wake", self.info.name);
                 return;
             }
@@ -276,8 +348,8 @@ impl LogitechDevice {
             return;
         }
 
-        // G903 Lightspeed mouse
-        if !self.ensure_awake() {
+        // Wireless / wired mouse & generic HID++ peripherals
+        if !self.ensure_awake(allow_wake) {
             tracing::debug!("{}: mouse asleep at startup; will probe on wake", self.info.name);
             return;
         }
@@ -326,10 +398,16 @@ impl LogitechDevice {
 
     fn send_hw_offload(&mut self, feat_8071: u8, effect: &Effect, brightness: u8) -> Result<bool> {
         if build_offload_params(0x00, effect, brightness).is_none() {
+            self.pending_offload = None;
             return Ok(false);
         }
-        if !self.ensure_awake() {
-            return Ok(false);
+        if self.is_wireless_inactive(120) || !self.ensure_awake(false) {
+            return Ok(update_pending_offload_when_inactive(
+                &mut self.pending_offload,
+                &mut self.last_offloaded,
+                effect,
+                brightness,
+            ));
         }
         let did_init = !self.host_initialized;
         self.prepare_host_mode(feat_8071, true);
@@ -342,6 +420,7 @@ impl LogitechDevice {
         let zones: &[u8] = if self.is_g915 { &[0x01u8, 0x00u8] } else { &[0x00u8, 0x01u8] };
         for &zone in zones {
             let Some(params) = build_offload_params(zone, effect, brightness) else {
+                self.pending_offload = None;
                 return Ok(false);
             };
             if let Err(e) = self.hidpp_tx_timeout(feat_8071, 0x10, &params, HIDPP_TIMEOUT_MS) {
@@ -352,22 +431,38 @@ impl LogitechDevice {
         }
         self.tx_err_count = 0;
         self.last_tx = Some(Instant::now());
+        self.pending_offload = None;
         self.last_offloaded = Some((effect.clone(), brightness));
+        self.last_sent_color = None;
+        self.pending_wakeup_restore = false;
         tracing::info!("{}: offloaded {:?} to 0x8071 hardware chip (0% RF/CPU)", self.info.name, effect);
         Ok(true)
     }
 
     fn send_g915_static(&mut self, feat_8071: u8, color: RgbColor, immediate: bool) -> Result<()> {
+        if !immediate && self.is_wireless_inactive(120) {
+            return Ok(());
+        }
+        if !immediate && self.host_initialized && self.last_sent_color == Some(color) {
+            return Ok(());
+        }
         let is_rapid = !immediate
             && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
+        let min_interval_ms = if self.dev_idx != 0xFF {
+            WIRELESS_BG_MIN_INTERVAL_MS
+        } else {
+            15
+        };
         if is_rapid
             && color != RgbColor::BLACK
-            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(15))
+            && self
+                .last_tx
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(min_interval_ms))
         {
             return Ok(());
         }
 
-        if !self.ensure_awake() {
+        if !self.ensure_awake(immediate) {
             return Ok(());
         }
 
@@ -436,20 +531,35 @@ impl LogitechDevice {
         }
         self.tx_err_count = 0;
         self.last_tx = Some(Instant::now());
+        self.last_sent_color = Some(color);
+        self.pending_wakeup_restore = false;
         Ok(())
     }
 
     fn send_mouse_static(&mut self, feat_idx: u8, color: RgbColor, immediate: bool) -> Result<()> {
+        if !immediate && self.is_wireless_inactive(120) {
+            return Ok(());
+        }
+        if !immediate && self.host_initialized && self.last_sent_color == Some(color) {
+            return Ok(());
+        }
         let is_rapid = !immediate
             && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(600));
+        let min_interval_ms = if self.dev_idx != 0xFF {
+            WIRELESS_BG_MIN_INTERVAL_MS
+        } else {
+            15
+        };
         if is_rapid
             && color != RgbColor::BLACK
-            && self.last_tx.is_some_and(|t| t.elapsed() < Duration::from_millis(15))
+            && self
+                .last_tx
+                .is_some_and(|t| t.elapsed() < Duration::from_millis(min_interval_ms))
         {
             return Ok(());
         }
 
-        if !self.ensure_awake() {
+        if !self.ensure_awake(immediate) {
             return Ok(());
         }
 
@@ -492,6 +602,8 @@ impl LogitechDevice {
             }
         }
         self.last_tx = Some(Instant::now());
+        self.last_sent_color = Some(color);
+        self.pending_wakeup_restore = false;
         Ok(())
     }
 }
@@ -509,11 +621,16 @@ impl RgbDevice for LogitechDevice {
         if self.info.zones.is_empty() {
             return Ok(());
         }
+        self.pending_offload = None;
         if self.last_offloaded.take().is_some() {
             self.host_initialized = false;
+            self.last_sent_color = None;
+        }
+        if self.is_wireless_inactive(120) {
+            return Ok(());
         }
         if !self.features_probed || self.rgb_feature_idx.is_none() {
-            self.init_features();
+            self.init_features(false);
         }
         let Some(feat_idx) = self.rgb_feature_idx else {
             return Ok(());
@@ -529,11 +646,13 @@ impl RgbDevice for LogitechDevice {
         if self.info.zones.is_empty() {
             return Ok(());
         }
+        self.pending_offload = None;
         if self.last_offloaded.take().is_some() {
             self.host_initialized = false;
+            self.last_sent_color = None;
         }
         if !self.features_probed || self.rgb_feature_idx.is_none() {
-            self.init_features();
+            self.init_features(true);
         }
         let Some(feat_idx) = self.rgb_feature_idx else {
             return Ok(());
@@ -546,22 +665,49 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_off(&mut self) -> Result<()> {
+        self.pending_offload = None;
         self.last_offloaded = None;
         self.set_color(RgbColor::BLACK)
     }
 
     fn offload_effect(&mut self, effect: &Effect, brightness: u8) -> Result<bool> {
         if self.info.zones.is_empty() {
+            self.pending_offload = None;
             return Ok(false);
         }
+        if build_offload_params(0x00, effect, brightness).is_none() {
+            self.pending_offload = None;
+            return Ok(false);
+        }
+        if self.host_initialized
+            && !self.wireless_sleeping
+            && self.last_offloaded.as_ref() == Some(&(effect.clone(), brightness))
+        {
+            self.pending_offload = None;
+            return Ok(true);
+        }
+        if self.is_wireless_inactive(120) {
+            return Ok(update_pending_offload_when_inactive(
+                &mut self.pending_offload,
+                &mut self.last_offloaded,
+                effect,
+                brightness,
+            ));
+        }
         if !self.features_probed || self.rgb_feature_idx.is_none() {
-            self.init_features();
+            self.init_features(false);
         }
         if self.rgb_feature_id != FEAT_RGB_EFFECTS {
+            self.pending_offload = None;
             return Ok(false);
         }
         let Some(feat_idx) = self.rgb_feature_idx else {
-            return Ok(false);
+            return Ok(update_pending_offload_when_inactive(
+                &mut self.pending_offload,
+                &mut self.last_offloaded,
+                effect,
+                brightness,
+            ));
         };
         self.send_hw_offload(feat_idx, effect, brightness)
     }
@@ -570,89 +716,180 @@ impl RgbDevice for LogitechDevice {
         self.dev_idx != 0xFF
     }
 
-    fn poll_idle(&mut self, desired_color: RgbColor) {
-        if self.dev_idx == 0xFF || self.last_idle_poll.elapsed() < Duration::from_millis(1500) {
-            return;
+    fn is_wireless_sleeping(&self) -> bool {
+        self.is_wireless_inactive(45)
+    }
+
+    fn poll_idle(&mut self, desired_color: RgbColor) -> bool {
+        if self.dev_idx == 0xFF || self.last_idle_poll.elapsed() < Duration::from_millis(1200) {
+            return false;
         }
         self.last_idle_poll = Instant::now();
 
-        // Zero-RF passive check: read any unsolicited wakeup event buffered by Windows HID
+        // Zero-RF passive check: read any unsolicited wakeup/sleep/battery event buffered by Windows HID
         let mut saw_wakeup = false;
         let mut buf = [0u8; HIDPP_LONG_LEN];
         for _ in 0..8 {
             match self.hid.read_report_timeout(&mut buf, 0) {
                 Ok(n) if n >= 7 => {
-                    if is_wireless_wakeup_packet(
-                        &buf[..n],
-                        self.dev_idx,
-                        self.feat_1d4b_idx,
-                        self.features_probed,
-                    ) {
+                    if self.handle_passive_report(&buf[..n]) {
                         saw_wakeup = true;
                     }
                 }
                 _ => break,
             }
         }
-        if saw_wakeup {
+        if saw_wakeup || self.pending_wakeup_restore {
+            self.pending_wakeup_restore = false;
             tracing::info!("{}: wireless wake event received, restoring RGB", self.info.name);
-            self.host_initialized = false;
-            self.last_wake_fail = None;
-            self.last_ok = Some(Instant::now());
-            if let Some((eff, bri)) = self.last_offloaded.clone() {
+            if let Some((eff, bri)) = self.pending_offload.clone().or_else(|| self.last_offloaded.clone()) {
                 let _ = self.offload_effect(&eff, bri);
             } else {
                 let _ = self.set_color(desired_color);
             }
+            let diverts: Vec<(u16, (bool, bool))> = self
+                .desired_diverts
+                .iter()
+                .map(|(&cid, &mode)| (cid, mode))
+                .collect();
+            for (cid, (divert, rawxy)) in diverts {
+                let _ = self.set_mouse_tuning_patch(&rgb_core::MouseTuningPatch {
+                    divert_cid_rawxy: Some((cid, divert, rawxy)),
+                    ..Default::default()
+                });
+            }
+            if let Some((tw_divert, tw_inv)) = self.desired_thumbwheel {
+                let _ = self.set_mouse_tuning_patch(&rgb_core::MouseTuningPatch {
+                    thumbwheel_divert: Some(tw_divert),
+                    thumbwheel_inverted: Some(tw_inv),
+                    ..Default::default()
+                });
+            }
+            return true;
         }
+        false
     }
 
     fn poll_battery(&mut self) -> Option<RawBatteryInfo> {
         let wired_bus = self.dev_idx == 0xFF;
         let wireless_dongle = is_wireless_headset_pid(self.hid.info.pid);
         let wired = wired_bus && !wireless_dongle;
-        if !wired_bus
-            && !self.last_ok.is_some_and(|t| t.elapsed() < Duration::from_secs(25))
-            && self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err()
-        {
-            return Some(RawBatteryInfo {
-                sleeping: true,
-                wired: false,
-                ..Default::default()
-            });
+        if !wired_bus {
+            // Zero-RF passive check first: catch buffered 0x41 / 0x1D4B / 0x1004 / 0x1000 notifications.
+            self.drain_input(0);
+            if self.is_wireless_inactive(45) {
+                return Some(match self.last_battery_read {
+                    Some((_, mut cached)) => {
+                        cached.sleeping = true;
+                        cached.wired = false;
+                        cached
+                    }
+                    None => RawBatteryInfo {
+                        sleeping: true,
+                        wired: false,
+                        ..Default::default()
+                    },
+                });
+            }
+            if let Some((ts, cached)) = self.last_battery_read {
+                if ts.elapsed() < Duration::from_secs(MIN_WIRELESS_BATTERY_POLL_SECS) {
+                    return Some(cached);
+                }
+            }
         }
         if !self.battery_probed {
-            self.battery_probed = true;
+            let mut probe_err = false;
             for feat in [
                 FEAT_UNIFIED_BATTERY,
                 FEAT_BATTERY_STATUS,
                 FEAT_BATTERY_VOLTAGE,
                 FEAT_ADC_MEASUREMENT,
             ] {
-                if let Ok(Some(idx)) = self.query_feature_index(feat, 200) {
-                    self.battery_feat = Some((feat, idx));
-                    break;
+                match self.query_feature_index(feat, 200) {
+                    Ok(Some(idx)) => {
+                        self.battery_feat = Some((feat, idx));
+                        self.battery_probed = true;
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        probe_err = true;
+                        break;
+                    }
                 }
             }
+            if probe_err {
+                if !wired_bus {
+                    self.wireless_sleeping = true;
+                }
+                return Some(match self.last_battery_read {
+                    Some((_, mut cached)) => {
+                        cached.sleeping = !wired;
+                        cached.wired = wired;
+                        cached
+                    }
+                    None => RawBatteryInfo {
+                        sleeping: !wired,
+                        wired,
+                        ..Default::default()
+                    },
+                });
+            }
+            self.battery_probed = true;
         }
         let (feat_id, feat_idx) = self.battery_feat?;
         let func = if feat_id == FEAT_UNIFIED_BATTERY { 0x10 } else { 0x00 };
         let Ok(resp) = self.hidpp_tx_timeout(feat_idx, func, &[], 220) else {
-            return Some(RawBatteryInfo {
-                sleeping: !wired,
-                wired,
-                ..Default::default()
+            if !wired_bus {
+                self.wireless_sleeping = true;
+            }
+            return Some(match self.last_battery_read {
+                Some((_, mut cached)) => {
+                    cached.sleeping = !wired;
+                    cached.wired = wired;
+                    cached
+                }
+                None => RawBatteryInfo {
+                    sleeping: !wired,
+                    wired,
+                    ..Default::default()
+                },
             });
         };
-        Some(decode_battery_response(feat_id, &resp, wired))
+        let bat = decode_battery_response(feat_id, &resp, wired);
+        if !bat.sleeping && (bat.percent.is_some() || bat.voltage_mv.is_some()) {
+            self.last_battery_read = Some((Instant::now(), bat));
+        }
+        Some(bat)
     }
 
     fn get_mouse_tuning(&mut self) -> Option<rgb_core::MouseTuningInfo> {
+        self.get_mouse_tuning_internal(false)
+    }
+
+    fn get_mouse_tuning_force(&mut self, force: bool) -> Option<rgb_core::MouseTuningInfo> {
+        self.get_mouse_tuning_internal(force)
+    }
+}
+
+impl LogitechDevice {
+    fn get_mouse_tuning_internal(&mut self, force: bool) -> Option<rgb_core::MouseTuningInfo> {
         if !matches!(
             self.info.kind,
             DeviceKind::Mouse | DeviceKind::Keyboard | DeviceKind::Headset
         ) {
             return None;
+        }
+        if force {
+            self.last_wake_fail = None;
+            if self.dev_idx != 0xFF && !self.ensure_awake(true) {
+                return self.cached_tuning.clone();
+            }
+            if !self.features_probed {
+                self.init_features(true);
+            }
+        } else if self.is_wireless_inactive(45) {
+            return self.cached_tuning.clone();
         }
         let mut info = rgb_core::MouseTuningInfo {
             dpi: None,
@@ -674,6 +911,9 @@ impl RgbDevice for LogitechDevice {
             sidetone_level: None,
             eq_supported: false,
             eq_bands: Vec::new(),
+            thumbwheel_supported: false,
+            thumbwheel_diverted: false,
+            thumbwheel_inverted: false,
         };
         let mut any = false;
 
@@ -768,14 +1008,11 @@ impl RgbDevice for LogitechDevice {
         }
 
         // Programmable Controls V4 (0x1B04 — MX Master 3S, G903 Lightspeed, G915 TKL)
-        let rc_idx_opt = match self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350) {
-            Ok(Some(idx)) => Some(idx),
-            _ => {
-                // Wake sleeping wireless mice (e.g. G903 Lightspeed) with root ping and retry once.
-                let _ = self.hidpp_tx_timeout(0x00, 0x00, &[0x00, 0x00, 0xBB], 180);
-                self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 350).ok().flatten()
-            }
-        };
+        // Do NOT send a 0xBB wake ping to wireless devices when querying tuning.
+        let rc_idx_opt = self
+            .query_feature_index(FEAT_REPROG_CONTROLS_V4, 350)
+            .ok()
+            .flatten();
         if let Some(rc_idx) = rc_idx_opt {
             self.feat_1b04_idx = Some(rc_idx);
             if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 350) {
@@ -783,7 +1020,11 @@ impl RgbDevice for LogitechDevice {
                 for i in 0..count {
                     if let Ok(info_resp) = self.hidpp_tx_timeout(rc_idx, 0x10, &[i as u8], 260) {
                         let cid = u16::from_be_bytes([info_resp[4], info_resp[5]]);
-                        let flags = u16::from_be_bytes([info_resp[8], info_resp[9]]);
+                        let flags = if info_resp.len() > 12 {
+                            u16::from_le_bytes([info_resp[8], info_resp[12]])
+                        } else {
+                            info_resp[8] as u16
+                        };
                         if cid == 0 {
                             continue;
                         }
@@ -803,12 +1044,24 @@ impl RgbDevice for LogitechDevice {
                                 flags,
                                 diverted,
                                 remapped_to_cid,
+                                rawxy_supported: (flags & 0x0100) != 0,
                             });
                             any = true;
                         }
                     }
                 }
             }
+        }
+
+        // Left Thumbwheel (0x2150 — MX Master / 2S / 3 / 3S / 4)
+        if let Ok(Some(tw_idx)) = self.query_feature_index(FEAT_THUMB_WHEEL, 300) {
+            self.feat_2150_idx = Some(tw_idx);
+            info.thumbwheel_supported = true;
+            if let Ok(resp) = self.hidpp_tx_timeout(tw_idx, 0x10, &[], 260) {
+                info.thumbwheel_diverted = resp[4] != 0;
+                info.thumbwheel_inverted = (resp[5] & 0x01) != 0;
+            }
+            any = true;
         }
 
         // Headset Sidetone (0x8310) & Equalizer (0x8300 — PRO X Wireless, G733)
@@ -851,6 +1104,9 @@ impl RgbDevice for LogitechDevice {
             self.cached_tuning.clone()
         }
     }
+}
+
+impl RgbDevice for LogitechDevice {
 
     fn set_mouse_tuning(&mut self, dpi: Option<u16>, polling_hz: Option<u16>) -> Result<()> {
         if self.info.kind != DeviceKind::Mouse {
@@ -969,6 +1225,60 @@ impl RgbDevice for LogitechDevice {
             // 0x03 = dvalid | divert; 0x02 = dvalid | !divert
             let flags = if divert { 0x03 } else { 0x02 };
             self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, flags, 0x00, 0x00], 250)?;
+            if divert {
+                self.desired_diverts.insert(cid, (true, false));
+            } else {
+                self.desired_diverts.remove(&cid);
+            }
+        }
+        if let Some((cid, divert, rawxy)) = patch.divert_cid_rawxy {
+            let rc_idx = self
+                .query_feature_index(FEAT_REPROG_CONTROLS_V4, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1B04 Programmable Controls"))?;
+            self.feat_1b04_idx = Some(rc_idx);
+            let [c_hi, c_lo] = cid.to_be_bytes();
+            let (primary_flags, fallback_flags) = match (divert, rawxy) {
+                (true, true) => (0x33u8, None),
+                (true, false) => (0x23u8, Some(0x03u8)),
+                (false, _) => (0x22u8, Some(0x02u8)),
+            };
+            if let Err(e) = self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, primary_flags, 0x00, 0x00], 250) {
+                if let Some(fb) = fallback_flags {
+                    self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, fb, 0x00, 0x00], 250)?;
+                } else {
+                    return Err(e);
+                }
+            }
+            if divert {
+                self.desired_diverts.insert(cid, (true, rawxy));
+            } else {
+                self.desired_diverts.remove(&cid);
+            }
+        }
+        if patch.thumbwheel_divert.is_some() || patch.thumbwheel_inverted.is_some() {
+            let tw_idx = self
+                .query_feature_index(FEAT_THUMB_WHEEL, 250)?
+                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x2150 Thumbwheel"))?;
+            self.feat_2150_idx = Some(tw_idx);
+            let (cur_mode, cur_flags) = self
+                .hidpp_tx_timeout(tw_idx, 0x10, &[], 250)
+                .map(|r| (r[4], r[5]))
+                .unwrap_or((0, 0));
+            let mode = match patch.thumbwheel_divert {
+                Some(true) => 0x01u8,
+                Some(false) => 0x00u8,
+                None => cur_mode,
+            };
+            let mut flags = cur_flags;
+            if let Some(inv) = patch.thumbwheel_inverted {
+                if inv {
+                    flags |= 0x01;
+                } else {
+                    flags &= !0x01;
+                }
+            }
+            self.hidpp_tx_timeout(tw_idx, 0x20, &[mode, flags], 250)?;
+            self.desired_thumbwheel = Some((mode != 0, (flags & 0x01) != 0));
         }
         Ok(())
     }
@@ -981,34 +1291,67 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn poll_diverted_state(&mut self) -> Vec<(u16, bool)> {
-        let Some(rc_idx) = self.feat_1b04_idx else {
+        self.poll_diverted_input()
+            .into_iter()
+            .filter_map(|ev| match ev {
+                rgb_core::DivertedInputEvent::Button { cid, pressed } => Some((cid, pressed)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn poll_diverted_input(&mut self) -> Vec<rgb_core::DivertedInputEvent> {
+        let rc_idx = self.feat_1b04_idx;
+        let tw_idx = self.feat_2150_idx;
+        if rc_idx.is_none() && tw_idx.is_none() {
             return Vec::new();
-        };
+        }
         let mut events = Vec::new();
         let mut buf = [0u8; HIDPP_LONG_LEN];
-        for _ in 0..8 {
+        for _ in 0..16 {
             match self.hid.read_report_timeout(&mut buf, 0) {
-                Ok(n) if n >= 12 => {
-                    if buf[1] == self.dev_idx && buf[2] == rc_idx && (buf[3] >> 4) == 0x00 {
-                        let mut cur = Vec::with_capacity(4);
-                        for chunk in buf[4..12].as_chunks::<2>().0 {
-                            let cid = u16::from_be_bytes([chunk[0], chunk[1]]);
-                            if cid == 0 {
-                                break;
+                Ok(n) if n >= 7 => {
+                    let _ = self.handle_passive_report(&buf[..n]);
+                    if buf[1] != self.dev_idx || (buf[3] & 0x0F) != 0x00 {
+                        continue;
+                    }
+                    if rc_idx == Some(buf[2]) {
+                        let fn_id = buf[3] >> 4;
+                        if fn_id == 0x00 && n >= 12 {
+                            let mut cur = Vec::with_capacity(4);
+                            for chunk in buf[4..12].as_chunks::<2>().0 {
+                                let cid = u16::from_be_bytes([chunk[0], chunk[1]]);
+                                if cid == 0 {
+                                    break;
+                                }
+                                cur.push(cid);
                             }
-                            cur.push(cid);
-                        }
-                        for &cid in &cur {
-                            if !self.prev_diverted_cids.contains(&cid) {
-                                events.push((cid, true));
+                            for &cid in &cur {
+                                if !self.prev_diverted_cids.contains(&cid) {
+                                    events.push(rgb_core::DivertedInputEvent::Button {
+                                        cid,
+                                        pressed: true,
+                                    });
+                                }
+                            }
+                            for &cid in &self.prev_diverted_cids {
+                                if !cur.contains(&cid) {
+                                    events.push(rgb_core::DivertedInputEvent::Button {
+                                        cid,
+                                        pressed: false,
+                                    });
+                                }
+                            }
+                            self.prev_diverted_cids = cur;
+                        } else if fn_id == 0x01 && n >= 8 {
+                            if let Some(ev) = decode_rawxy_event(&buf[..n]) {
+                                events.push(ev);
                             }
                         }
-                        for &cid in &self.prev_diverted_cids {
-                            if !cur.contains(&cid) {
-                                events.push((cid, false));
-                            }
+                    } else if tw_idx == Some(buf[2]) && (buf[3] >> 4) == 0x00 && n >= 10 {
+                        if let Some(ev) = decode_thumbwheel_event(&buf[..n]) {
+                            events.push(ev);
                         }
-                        self.prev_diverted_cids = cur;
                     }
                 }
                 _ => break,
@@ -1016,6 +1359,29 @@ impl RgbDevice for LogitechDevice {
         }
         events
     }
+}
+
+fn decode_rawxy_event(buf: &[u8]) -> Option<rgb_core::DivertedInputEvent> {
+    if buf.len() < 8 {
+        return None;
+    }
+    let dx = i16::from_be_bytes([buf[4], buf[5]]);
+    let dy = i16::from_be_bytes([buf[6], buf[7]]);
+    Some(rgb_core::DivertedInputEvent::RawXy { dx, dy })
+}
+
+fn decode_thumbwheel_event(buf: &[u8]) -> Option<rgb_core::DivertedInputEvent> {
+    if buf.len() < 10 {
+        return None;
+    }
+    let rotation = i16::from_be_bytes([buf[4], buf[5]]);
+    let status = buf[8];
+    let flags = buf[9];
+    Some(rgb_core::DivertedInputEvent::ThumbWheel {
+        rotation,
+        status,
+        flags,
+    })
 }
 
 pub fn decode_report_rate_mask(mask: u8) -> Vec<u16> {
@@ -1182,7 +1548,10 @@ pub fn probe_hidpp_battery_standalone(
         sw_seq: 0x08,
         feat_1d4b_idx: None,
         feat_1b04_idx: None,
+        feat_2150_idx: None,
         prev_diverted_cids: Vec::new(),
+        desired_diverts: std::collections::HashMap::new(),
+        desired_thumbwheel: None,
         feat_4522_idx: None,
         feat_8040_idx: None,
         feat_8100_idx: None,
@@ -1192,16 +1561,24 @@ pub fn probe_hidpp_battery_standalone(
         battery_probed: false,
         features_probed: false,
         host_initialized: false,
+        wireless_sleeping: false,
+        pending_wakeup_restore: false,
         last_ok: None,
         last_wake_fail: None,
         last_tx: None,
         last_idle_poll: Instant::now(),
         tx_err_count: 0,
         last_offloaded: None,
+        pending_offload: None,
+        last_battery_read: None,
+        last_sent_color: None,
         cached_tuning: None,
     };
     let wired_bus = dev_idx == 0xFF;
     let wireless_dongle = is_wireless_headset_pid(info.pid);
+    if !wired_bus && probe.is_wireless_inactive(45) {
+        return None;
+    }
     if !wired_bus && probe.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 120).is_err() {
         return None;
     }
@@ -1223,18 +1600,69 @@ pub fn probe_hidpp_battery_standalone(
 fn is_wireless_headset_pid(pid: u16) -> bool {
     matches!(
         pid,
-        0x0A5B | 0x0A87 | 0x0A8F | 0x0A9C | 0x0AB5 | 0x0ABA | 0x0AFE | 0x0AF7 | 0x0B19
+        0x0A5B | 0x0A87 | 0x0A8F | 0x0A9C | 0x0AB5 | 0x0ABA | 0x0AC4 | 0x0AD1 | 0x0AF7 | 0x0AFE | 0x0B07 | 0x0B0D | 0x0B19
+    )
+}
+
+fn is_receiver_pid(pid: u16) -> bool {
+    matches!(
+        pid,
+        0xC548 | 0xC52B | 0xC532 | 0xC534 | 0xC52F | 0xC52E | 0xC547 | 0xC54D | 0xC53F | 0xC53A
     )
 }
 
 fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
-    if is_wireless_headset_pid(pid) {
+    if is_wireless_headset_pid(pid) || pid == 0x0A89 {
         return DeviceKind::Headset;
     }
-    if matches!(pid, 0xB01D | 0xB023 | 0xB024 | 0xB034 | 0xB019 | 0xB01A | 0xB028) {
+    if matches!(
+        pid,
+        0xB012
+            | 0xB019
+            | 0xB01A
+            | 0xB01D
+            | 0xB020
+            | 0xB023
+            | 0xB024
+            | 0xB026
+            | 0xB028
+            | 0xB034
+            | 0xB037
+            | 0xC084
+            | 0xC086
+            | 0xC088
+            | 0xC08B
+            | 0xC08D
+            | 0xC08F
+            | 0xC090
+            | 0xC092
+            | 0xC094
+            | 0xC099
+            | 0xC09B
+            | 0xC539
+    ) {
         return DeviceKind::Mouse;
     }
-    if matches!(pid, 0xB366 | 0xB35B | 0xB361 | 0xB36F | 0xB371) {
+    if matches!(
+        pid,
+        0xB366
+            | 0xB35B
+            | 0xB361
+            | 0xB36F
+            | 0xB371
+            | 0xC336
+            | 0xC33A
+            | 0xC33C
+            | 0xC33E
+            | 0xC33F
+            | 0xC342
+            | 0xC343
+            | 0xC34D
+            | 0xC351
+            | 0xC354
+            | 0xC541
+            | 0xC545
+    ) {
         return DeviceKind::Keyboard;
     }
     let p = product.unwrap_or("").to_ascii_lowercase();
@@ -1243,8 +1671,11 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
         || p.contains("g935")
         || p.contains("g633")
         || p.contains("g635")
+        || p.contains("g535")
+        || p.contains("g435")
+        || p.contains("g735")
         || p.contains("headset")
-        || p.contains("pro x")
+        || (p.contains("pro x") && !p.contains("superlight") && !p.contains("tkl"))
         || p.contains("astro")
     {
         DeviceKind::Headset
@@ -1253,10 +1684,12 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
         || p.contains("mx anywhere")
         || p.contains("mx ergo")
         || p.contains("vertical")
+        || p.contains("lift")
         || p.contains("ergo")
         || p.contains("g502")
         || p.contains("g305")
         || p.contains("g703")
+        || p.contains("g403")
         || p.contains("g203")
         || p.contains("pro wireless")
         || p.contains("superlight")
@@ -1269,9 +1702,12 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
         || p.contains("g915")
         || p.contains("g512")
         || p.contains("g513")
+        || p.contains("g413")
+        || p.contains("g213")
         || p.contains("g515")
         || p.contains("g713")
         || p.contains("g715")
+        || p.contains("pro x tkl")
     {
         DeviceKind::Keyboard
     } else {
@@ -1279,30 +1715,101 @@ fn guess_generic_logitech_kind(pid: u16, product: Option<&str>) -> DeviceKind {
     }
 }
 
-fn is_wireless_wakeup_packet(
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PassiveReportOutcome {
+    None,
+    Sleep,
+    Wakeup,
+    Battery(RawBatteryInfo),
+}
+
+fn is_wireless_inactive_with_idle(
+    dev_idx: u8,
+    wireless_sleeping: bool,
+    system_idle: Option<Duration>,
+    idle_secs: u64,
+) -> bool {
+    dev_idx != 0xFF
+        && (wireless_sleeping || system_idle.is_some_and(|d| d >= Duration::from_secs(idle_secs)))
+}
+
+fn classify_passive_report(
     buf: &[u8],
     dev_idx: u8,
     feat_1d4b_idx: Option<u8>,
-    features_probed: bool,
-) -> bool {
+    battery_feat: Option<(u16, u8)>,
+    wired: bool,
+) -> PassiveReportOutcome {
     if buf.len() < 5 {
-        return false;
+        return PassiveReportOutcome::None;
     }
-    // DJ 0x41 wireless connection notification: bit 6 (0x40) is 1 on link drop/sleep, 0 on connect/wake.
-    if buf[2] == 0x41 {
-        return (buf[4] & 0x40) == 0;
+    // DJ 0x41 wireless connection notification (0x10/0x11/0x20 report):
+    // bit 6 (0x40) of buf[4] is 1 on link drop/sleep, 0 on connect/wake.
+    if buf[2] == 0x41 && (dev_idx == 0xFF || buf[1] == dev_idx) {
+        if (buf[4] & 0x40) != 0 {
+            return PassiveReportOutcome::Sleep;
+        }
+        return PassiveReportOutcome::Wakeup;
     }
     if buf[1] == dev_idx {
         if let Some(f1d4b) = feat_1d4b_idx {
             if buf[2] == f1d4b {
-                // HID++ 0x1D4B Wireless Device Status: 0x01 = reconnection / awake, 0x00 = sleep/disconnect.
-                return buf[4] != 0;
+                // HID++ 0x1D4B Wireless Device Status: 0x00 = sleep/disconnect, != 0 = awake/reconnection.
+                return if buf[4] == 0 {
+                    PassiveReportOutcome::Sleep
+                } else {
+                    PassiveReportOutcome::Wakeup
+                };
             }
-        } else if !features_probed {
-            return true;
+        }
+        if buf.len() >= 7 && buf[2] != 0xFF && buf[2] != 0x8F && (buf[3] & 0x0F) == 0x00 {
+            if let Some((feat_id, feat_idx)) = battery_feat {
+                if buf[2] == feat_idx
+                    && matches!(
+                        feat_id,
+                        FEAT_UNIFIED_BATTERY
+                            | FEAT_BATTERY_STATUS
+                            | FEAT_BATTERY_VOLTAGE
+                            | FEAT_ADC_MEASUREMENT
+                    )
+                {
+                    let mut pkt = [0u8; HIDPP_LONG_LEN];
+                    let n = buf.len().min(HIDPP_LONG_LEN);
+                    pkt[..n].copy_from_slice(&buf[..n]);
+                    return PassiveReportOutcome::Battery(decode_battery_response(feat_id, &pkt, wired));
+                }
+            }
         }
     }
+    PassiveReportOutcome::None
+}
+
+fn update_pending_offload_when_inactive(
+    pending_offload: &mut Option<(Effect, u8)>,
+    last_offloaded: &mut Option<(Effect, u8)>,
+    effect: &Effect,
+    brightness: u8,
+) -> bool {
+    if build_offload_params(0x00, effect, brightness).is_some() {
+        *pending_offload = Some((effect.clone(), brightness));
+        *last_offloaded = None;
+    } else {
+        *pending_offload = None;
+    }
     false
+}
+
+#[cfg(test)]
+fn is_wireless_wakeup_packet(
+    buf: &[u8],
+    dev_idx: u8,
+    feat_1d4b_idx: Option<u8>,
+    _features_probed: bool,
+) -> bool {
+    matches!(
+        classify_passive_report(buf, dev_idx, feat_1d4b_idx, None, false),
+        PassiveReportOutcome::Wakeup
+    )
 }
 
 fn hex(b: &[u8]) -> String {
@@ -1333,6 +1840,7 @@ fn g903_default_programmable_buttons() -> Vec<rgb_core::ProgrammableButtonInfo> 
             flags: 0x0030,
             diverted: false,
             remapped_to_cid: None,
+            rawxy_supported: false,
         })
         .collect()
 }
@@ -1355,14 +1863,23 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     candidates.sort_by_key(|d| {
         let is_known = matches!(
             d.pid,
-            PID_G903 | PID_G903_WIRED | PID_G915_TKL | PID_G915_TKL_WIRED | PID_G733 | PID_PRO_X_WIRELESS
+            PID_G903
+                | PID_G903_WIRED
+                | PID_G915
+                | PID_G915_WIRED
+                | PID_G915_TKL
+                | PID_G915_TKL_WIRED
+                | PID_G733
+                | PID_PRO_X_WIRELESS
         );
-        let is_wireless = matches!(d.pid, PID_G903 | PID_G915_TKL);
+        let is_wireless = matches!(d.pid, PID_G903 | PID_G915 | PID_G915_TKL);
         (!is_known, d.usage_page != HIDPP_USAGE_PAGE, d.usage != HIDPP_LONG_USAGE, is_wireless, d.pid)
     });
 
     for info in candidates {
         let known = match info.pid {
+            PID_G915_WIRED => Some(("logitech-g915".to_string(), "Logitech G915".to_string(), DeviceKind::Keyboard, 109, true, 0xFF)),
+            PID_G915 => Some(("logitech-g915".to_string(), "Logitech G915".to_string(), DeviceKind::Keyboard, 109, true, 0x01)),
             PID_G915_TKL_WIRED => Some(("logitech-g915-tkl".to_string(), "Logitech G915 TKL".to_string(), DeviceKind::Keyboard, 95, true, 0xFF)),
             PID_G915_TKL => Some(("logitech-g915-tkl".to_string(), "Logitech G915 TKL".to_string(), DeviceKind::Keyboard, 95, true, 0x01)),
             PID_G903_WIRED => Some(("logitech-g903".to_string(), "Logitech G903 Lightspeed".to_string(), DeviceKind::Mouse, 2, false, 0xFF)),
@@ -1383,9 +1900,39 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     0xB35B => "Logitech MX Keys",
                     0xB36F => "Logitech MX Keys S",
                     0xB01D => "Logitech MX Ergo",
+                    0xB020 => "Logitech MX Vertical",
+                    0xB026 => "Logitech Lift",
+                    0xB012 => "Logitech MX Master",
+                    0xB019 => "Logitech MX Master 2S",
+                    0xB01A => "Logitech MX Anywhere 2S",
+                    0xB037 => "Logitech MX Anywhere 3S",
                     0xB034 => "Logitech MX Master 3S",
                     0xB023 => "Logitech MX Master 3",
                     0xB024 => "Logitech MX Anywhere 3",
+                    0xC08B => "Logitech G502 HERO",
+                    0xC08D => "Logitech G502 Lightspeed",
+                    0xC099 => "Logitech G502 X",
+                    0xC088 => "Logitech G Pro Wireless",
+                    0xC094 => "Logitech G Pro X Superlight",
+                    0xC09B => "Logitech G Pro X Superlight 2",
+                    0xC090 => "Logitech G703 Lightspeed",
+                    0xC08F => "Logitech G403 HERO",
+                    0xC084 => "Logitech G203 Prodigy",
+                    0xC092 => "Logitech G203 Lightsync",
+                    0xC33F => "Logitech G815",
+                    0xC342 => "Logitech G512",
+                    0xC33C => "Logitech G513",
+                    0xC33A => "Logitech G413",
+                    0xC336 => "Logitech G213",
+                    0xC351 => "Logitech PRO X TKL",
+                    0xC34D => "Logitech G715",
+                    0xC354 => "Logitech G515",
+                    0x0AC4 => "Logitech G535 Wireless",
+                    0x0AD1 => "Logitech G435 Wireless",
+                    0x0B07 => "Logitech G735 Wireless",
+                    0x0B0D => "Logitech PRO X 2 Lightspeed",
+                    0x0A87 => "Logitech G935 Wireless",
+                    0x0A89 => "Logitech G635",
                     _ => "",
                 };
                 let resolved_name = info
@@ -1439,7 +1986,10 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     sw_seq: 0x08,
                     feat_1d4b_idx: None,
         feat_1b04_idx: None,
+        feat_2150_idx: None,
         prev_diverted_cids: Vec::new(),
+        desired_diverts: std::collections::HashMap::new(),
+        desired_thumbwheel: None,
                     feat_4522_idx: None,
                     feat_8040_idx: None,
                     feat_8100_idx: None,
@@ -1449,19 +1999,24 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     battery_probed: false,
                     features_probed: false,
                     host_initialized: false,
+                    wireless_sleeping: false,
+                    pending_wakeup_restore: false,
                     last_ok: None,
                     last_wake_fail: None,
                     last_tx: None,
                     last_idle_poll: Instant::now(),
                     tx_err_count: 0,
                     last_offloaded: None,
+                    pending_offload: None,
+                    last_battery_read: None,
+                    last_sent_color: None,
                     cached_tuning: None,
                 };
                 if is_generic {
-                    // For unknown Logitech PIDs & multi-slot receivers (Bolt 0xC548 / Unifying 0xC52B..),
+                    // For unknown Logitech PIDs & multi-slot receivers (Bolt 0xC548 / Unifying 0xC52B.. / Lightspeed 2nd-gen),
                     // probe each slot. Accept RGB devices (0x8070/0x8071) AND Non-RGB peripherals that
                     // expose tuning features (DPI 0x2201, SmartShift 0x2111/0x2110, Buttons 0x1B04).
-                    let is_receiver = matches!(info.pid, 0xC548 | 0xC52B | 0xC532 | 0xC534 | 0xC52F | 0xC52E);
+                    let is_receiver = is_receiver_pid(info.pid);
                     let slots: &[u8] = if is_receiver {
                         &[0x01, 0x02, 0x03, 0x04, 0x05, 0x06]
                     } else {
@@ -1473,7 +2028,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                         dev.features_probed = false;
                         dev.rgb_feature_idx = None;
                         dev.last_wake_fail = None;
-                        dev.init_features();
+                        dev.init_features(true);
 
                         let has_rgb = dev.rgb_feature_idx.is_some();
                         let has_dpi = !has_rgb
@@ -1483,6 +2038,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 || matches!(dev.query_feature_index(FEAT_SMARTSHIFT, 250), Ok(Some(_))));
                         let has_btns = !has_rgb
                             && matches!(dev.query_feature_index(FEAT_REPROG_CONTROLS_V4, 250), Ok(Some(_)));
+                        let has_tw = !has_rgb
+                            && matches!(dev.query_feature_index(FEAT_THUMB_WHEEL, 250), Ok(Some(_)));
                         let real_name = dev.query_device_name();
                         let has_bt_hidpp = !has_rgb
                             && info.usage_page == HIDPP_HEADSET_USAGE_PAGE
@@ -1492,7 +2049,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 || matches!(dev.query_feature_index(FEAT_BATTERY_STATUS, 220), Ok(Some(_)))
                                 || matches!(dev.query_feature_index(FEAT_HOSTS_INFO, 220), Ok(Some(_))));
 
-                        if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_bt_hidpp {
+                        if !has_rgb && !has_dpi && !has_ss && !has_btns && !has_tw && !has_bt_hidpp {
                             continue;
                         }
                         if !has_rgb {
@@ -1526,7 +2083,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                         })
                                         .unwrap_or_else(|| name.clone()),
                                     brand: DeviceBrand::Logitech,
-                                    kind: if has_dpi || has_ss {
+                                    kind: if has_dpi || has_ss || has_tw {
                                         DeviceKind::Mouse
                                     } else {
                                         guess_generic_logitech_kind(
@@ -1562,7 +2119,10 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 sw_seq: 0x08,
                                 feat_1d4b_idx: None,
         feat_1b04_idx: None,
+        feat_2150_idx: None,
         prev_diverted_cids: Vec::new(),
+        desired_diverts: std::collections::HashMap::new(),
+        desired_thumbwheel: None,
                                 feat_4522_idx: None,
                                 feat_8040_idx: None,
                                 feat_8100_idx: None,
@@ -1572,12 +2132,17 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                                 battery_probed: false,
                                 features_probed: true,
                                 host_initialized: false,
+                                wireless_sleeping: false,
+                                pending_wakeup_restore: false,
                                 last_ok: Some(Instant::now()),
                                 last_wake_fail: None,
                                 last_tx: None,
                                 last_idle_poll: Instant::now(),
                                 tx_err_count: 0,
                                 last_offloaded: None,
+                                pending_offload: None,
+                                last_battery_read: None,
+                                last_sent_color: None,
                                 cached_tuning: None,
                             },
                             Err(_) => continue,
@@ -1593,9 +2158,15 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     if !pushed_any {
                         if matches!(
                             info.pid,
-                            0xB01D
+                            0xB012
+                                | 0xB019
+                                | 0xB01A
+                                | 0xB01D
+                                | 0xB020
+                                | 0xB026
                                 | 0xB366
                                 | 0xB034
+                                | 0xB037
                                 | 0xB023
                                 | 0xB024
                                 | 0xB361
@@ -1621,7 +2192,7 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
                     }
                     continue;
                 } else {
-                    dev.init_features();
+                    dev.init_features(true);
                 }
                 out.push(Box::new(dev));
             }
@@ -1706,6 +2277,132 @@ mod tests {
         // HID++ 0x1D4B status: 0x01 = reconnection, 0x00 = sleep/disconnect
         assert!(is_wireless_wakeup_packet(&[0x11, 0x01, 0x0B, 0x00, 0x01, 0x00, 0x00], 0x01, Some(0x0B), true));
         assert!(!is_wireless_wakeup_packet(&[0x11, 0x01, 0x0B, 0x00, 0x00, 0x00, 0x00], 0x01, Some(0x0B), true));
+        // Regression test (RC5): !features_probed must NOT return true for arbitrary packets
+        assert!(!is_wireless_wakeup_packet(&[0x11, 0x01, 0x05, 0x00, 0x00, 0x00, 0x00], 0x01, None, false));
+    }
+
+    #[test]
+    fn passive_report_handler_decodes_sleep_wake_and_battery() {
+        // DJ 0x20/0x41 sleep vs wake
+        assert_eq!(
+            classify_passive_report(&[0x20, 0x01, 0x41, 0x04, 0x40, 0x00, 0x00], 0x01, Some(0x0B), None, false),
+            PassiveReportOutcome::Sleep
+        );
+        assert_eq!(
+            classify_passive_report(&[0x20, 0x01, 0x41, 0x04, 0x00, 0x00, 0x00], 0x01, Some(0x0B), None, false),
+            PassiveReportOutcome::Wakeup
+        );
+        // Cross-slot DJ 0x41 (slot 2) ignored by slot 1
+        assert_eq!(
+            classify_passive_report(&[0x10, 0x02, 0x41, 0x04, 0x40, 0x00, 0x00], 0x01, Some(0x0B), None, false),
+            PassiveReportOutcome::None
+        );
+        // 0x1D4B sleep vs wake
+        assert_eq!(
+            classify_passive_report(&[0x11, 0x01, 0x0B, 0x00, 0x00, 0x00, 0x00], 0x01, Some(0x0B), None, false),
+            PassiveReportOutcome::Sleep
+        );
+        assert_eq!(
+            classify_passive_report(&[0x11, 0x01, 0x0B, 0x00, 0x01, 0x00, 0x00], 0x01, Some(0x0B), None, false),
+            PassiveReportOutcome::Wakeup
+        );
+        // Unsolicited 0x1004 battery notification (sw_id=0, feat_idx=0x07, 73% discharging)
+        let outcome = classify_passive_report(
+            &[0x11, 0x01, 0x07, 0x00, 73, 0x00, 0x00],
+            0x01,
+            Some(0x0B),
+            Some((FEAT_UNIFIED_BATTERY, 0x07)),
+            false,
+        );
+        match outcome {
+            PassiveReportOutcome::Battery(bat) => {
+                assert_eq!(bat.percent, Some(73));
+                assert!(!bat.charging);
+                assert!(!bat.sleeping);
+            }
+            other => panic!("expected Battery outcome, got {other:?}"),
+        }
+        // Solicited response (sw_id=0x08) must not be treated as passive notification
+        assert_eq!(
+            classify_passive_report(
+                &[0x11, 0x01, 0x07, 0x18, 73, 0x00, 0x00],
+                0x01,
+                Some(0x0B),
+                Some((FEAT_UNIFIED_BATTERY, 0x07)),
+                false,
+            ),
+            PassiveReportOutcome::None
+        );
+        // Unsolicited 0x1000 battery status notification (sw_id=0, feat_idx=0x06, 65% charging)
+        match classify_passive_report(
+            &[0x11, 0x01, 0x06, 0x00, 65, 0x00, 0x01],
+            0x01,
+            Some(0x0B),
+            Some((FEAT_BATTERY_STATUS, 0x06)),
+            false,
+        ) {
+            PassiveReportOutcome::Battery(bat) => {
+                assert_eq!(bat.percent, Some(65));
+                assert!(bat.charging);
+                assert!(!bat.sleeping);
+            }
+            other => panic!("expected 0x1000 Battery outcome, got {other:?}"),
+        }
+        // Unsolicited 0x1001 battery voltage notification (3956 mV, discharging)
+        match classify_passive_report(
+            &[0x11, 0x01, 0x05, 0x00, 0x0F, 0x74, 0x00],
+            0x01,
+            Some(0x0B),
+            Some((FEAT_BATTERY_VOLTAGE, 0x05)),
+            false,
+        ) {
+            PassiveReportOutcome::Battery(bat) => {
+                assert_eq!(bat.voltage_mv, Some(3956));
+                assert!(!bat.charging);
+            }
+            other => panic!("expected 0x1001 Battery outcome, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn wireless_sleep_thresholds_and_constants_match_spec() {
+        assert_eq!(MIN_WIRELESS_BATTERY_POLL_SECS, 900);
+        assert_eq!(WIRELESS_BG_MIN_INTERVAL_MS, 100);
+        // Background RGB inactivity threshold (120s) vs poll_battery/get_mouse_tuning (45s)
+        assert!(!is_wireless_inactive_with_idle(0x01, false, Some(Duration::from_secs(60)), 120));
+        assert!(is_wireless_inactive_with_idle(0x01, false, Some(Duration::from_secs(120)), 120));
+    }
+
+    #[test]
+    fn wireless_inactivity_checks_sleep_flag_and_idle_duration() {
+        // Wired device (0xFF) is never wireless-inactive
+        assert!(!is_wireless_inactive_with_idle(0xFF, true, Some(Duration::from_secs(600)), 45));
+        // Wireless device sleeping -> inactive regardless of OS idle
+        assert!(is_wireless_inactive_with_idle(0x01, true, Some(Duration::from_secs(0)), 45));
+        // Wireless device awake, OS idle >= threshold -> inactive
+        assert!(is_wireless_inactive_with_idle(0x01, false, Some(Duration::from_secs(45)), 45));
+        assert!(!is_wireless_inactive_with_idle(0x01, false, Some(Duration::from_secs(44)), 45));
+        assert!(!is_wireless_inactive_with_idle(0x01, false, None, 45));
+    }
+
+    #[test]
+    fn r2_logitech_pids_and_receivers_classify_correctly() {
+        assert!(is_receiver_pid(0xC547));
+        assert!(is_receiver_pid(0xC54D));
+        assert!(is_receiver_pid(0xC53F));
+        assert!(is_receiver_pid(0xC53A));
+        assert_eq!(guess_generic_logitech_kind(0xC541, None), DeviceKind::Keyboard);
+        assert_eq!(guess_generic_logitech_kind(0xC33E, None), DeviceKind::Keyboard);
+        assert_eq!(guess_generic_logitech_kind(0xC351, Some("Logitech PRO X TKL")), DeviceKind::Keyboard);
+        assert_eq!(guess_generic_logitech_kind(0xC094, Some("G Pro X Superlight")), DeviceKind::Mouse);
+        assert_eq!(guess_generic_logitech_kind(0xC08B, None), DeviceKind::Mouse);
+        assert_eq!(guess_generic_logitech_kind(0xB020, None), DeviceKind::Mouse);
+        assert_eq!(guess_generic_logitech_kind(0xB026, None), DeviceKind::Mouse);
+        assert_eq!(guess_generic_logitech_kind(0x0B0D, Some("PRO X 2 Lightspeed")), DeviceKind::Headset);
+        assert_eq!(guess_generic_logitech_kind(0x0AC4, None), DeviceKind::Headset);
+        assert!(is_wireless_headset_pid(0x0B0D));
+        assert!(!is_wireless_headset_pid(0x0A89));
+        assert_eq!(guess_generic_logitech_kind(0x0A89, None), DeviceKind::Headset);
     }
 
     #[test]
@@ -1771,5 +2468,57 @@ mod tests {
         assert!(btns.iter().any(|b| b.cid == 0x0053));
         assert!(btns.iter().any(|b| b.cid == 0x0056));
         assert!(btns.iter().any(|b| b.cid == 0x00FD));
+    }
+
+    #[test]
+    fn pending_offload_tracks_sleeping_offload_and_clears_on_non_offloadable() {
+        let mut pending: Option<(Effect, u8)> = None;
+        let mut last_offloaded: Option<(Effect, u8)> = Some((Effect::Rainbow { speed: 1.0 }, 50));
+
+        // Sleeping wireless device attempting Breathing records pending_offload and clears active offload
+        let breathing = Effect::Breathing {
+            color: RgbColor::new(10, 200, 30),
+            speed: 1.5,
+        };
+        assert!(!update_pending_offload_when_inactive(
+            &mut pending,
+            &mut last_offloaded,
+            &breathing,
+            80
+        ));
+        assert_eq!(pending, Some((breathing, 80)));
+        assert!(last_offloaded.is_none());
+
+        // Non-offloadable effect (Wave / Off / Static) clears pending_offload
+        assert!(!update_pending_offload_when_inactive(
+            &mut pending,
+            &mut last_offloaded,
+            &Effect::Off,
+            80
+        ));
+        assert!(pending.is_none());
+    }
+
+    #[test]
+    fn rawxy_and_thumbwheel_decoders_work() {
+        let raw_pkt = [0x11, 0x02, 0x09, 0x10, 0xFF, 0xEC, 0x00, 0x1E];
+        assert_eq!(
+            decode_rawxy_event(&raw_pkt),
+            Some(rgb_core::DivertedInputEvent::RawXy { dx: -20, dy: 30 })
+        );
+        let tw_pkt = [0x11, 0x02, 0x0A, 0x00, 0x00, 0x10, 0x01, 0x02, 0x02, 0x02];
+        assert_eq!(
+            decode_thumbwheel_event(&tw_pkt),
+            Some(rgb_core::DivertedInputEvent::ThumbWheel {
+                rotation: 16,
+                status: 2,
+                flags: 2,
+            })
+        );
+        let flags = u16::from_le_bytes([0x31, 0x01]);
+        assert!((flags & 0x0030) != 0);
+        assert!((flags & 0x0100) != 0);
+        assert_eq!(guess_generic_logitech_kind(0xB012, None), DeviceKind::Mouse);
+        assert_eq!(guess_generic_logitech_kind(0xB037, None), DeviceKind::Mouse);
     }
 }

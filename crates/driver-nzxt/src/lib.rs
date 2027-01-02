@@ -5,7 +5,7 @@ use rgb_hid::{HidDevice, HidDeviceInfo};
 const NZXT_VID: u16 = 0x1E71;
 const LED_COUNT_RING: usize = 24;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum NzxtProtocol {
     /// 2024+ Kraken Elite / Plus (512B, 0x26 0x14 Direct GRB)
     Direct2024Plus,
@@ -18,7 +18,8 @@ fn classify_nzxt_pid(pid: u16) -> Option<(&'static str, &'static str, DeviceKind
         0x3012 => Some(("nzxt-kraken-elite-v2", "NZXT Kraken Elite V2", DeviceKind::Cooler, NzxtProtocol::Direct2024Plus)),
         0x300E | 0x3010 | 0x3014 | 0x3016 => Some(("nzxt-kraken-2024", "NZXT Kraken (2024+ Series)", DeviceKind::Cooler, NzxtProtocol::Direct2024Plus)),
         0x3008 | 0x2007 | 0x2014 => Some(("nzxt-kraken-z-x3", "NZXT Kraken Z/X3 Series", DeviceKind::Cooler, NzxtProtocol::Hue2Direct)),
-        0x2006 | 0x2009 | 0x200B | 0x200E | 0x2010 | 0x2011 | 0x2019 | 0x201F | 0x2020 => {
+        0x2001 | 0x2002 | 0x2006 | 0x2009 | 0x200B | 0x200D | 0x200E | 0x2010 | 0x2011 | 0x2018
+        | 0x2019 | 0x201F | 0x2020 => {
             Some(("nzxt-rgb-controller", "NZXT RGB / Smart Device Controller", DeviceKind::Other, NzxtProtocol::Hue2Direct))
         }
         _ => None,
@@ -175,4 +176,25 @@ pub fn discover(hid_devices: &[HidDeviceInfo]) -> Vec<rgb_core::BoxedDevice> {
     }
 
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_nzxt_pid_supports_verified_hue2_only() {
+        for pid in [0x2001u16, 0x2002, 0x200D, 0x2018] {
+            let classified = classify_nzxt_pid(pid);
+            assert_eq!(
+                classified.map(|c| (c.2, c.3)),
+                Some((DeviceKind::Other, NzxtProtocol::Hue2Direct)),
+                "PID 0x{pid:04X} should map to Hue2Direct"
+            );
+        }
+        // Smart Device V1 (0x1714 Hue+) and Function keyboards (0x2100/0x2101) must remain excluded
+        assert!(classify_nzxt_pid(0x1714).is_none());
+        assert!(classify_nzxt_pid(0x2100).is_none());
+        assert!(classify_nzxt_pid(0x2101).is_none());
+    }
 }

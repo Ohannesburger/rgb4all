@@ -252,6 +252,24 @@ pub enum ButtonAction {
         #[serde(default)]
         steps: Vec<MacroStep>,
     },
+    Gesture {
+        #[serde(default)]
+        click: Box<ButtonAction>,
+        #[serde(default)]
+        up: Box<ButtonAction>,
+        #[serde(default)]
+        down: Box<ButtonAction>,
+        #[serde(default)]
+        left: Box<ButtonAction>,
+        #[serde(default)]
+        right: Box<ButtonAction>,
+        #[serde(default = "default_gesture_threshold")]
+        threshold: i32,
+    },
+}
+
+fn default_gesture_threshold() -> i32 {
+    50
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -262,6 +280,8 @@ pub struct ProgrammableButtonInfo {
     pub diverted: bool,
     #[serde(default)]
     pub remapped_to_cid: Option<u16>,
+    #[serde(default)]
+    pub rawxy_supported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -305,6 +325,13 @@ pub struct MouseTuningInfo {
     pub eq_supported: bool,
     #[serde(default)]
     pub eq_bands: Vec<i8>,
+    /// Logitech HID++ `0x2150` left thumbwheel support, reporting mode, and inversion.
+    #[serde(default)]
+    pub thumbwheel_supported: bool,
+    #[serde(default)]
+    pub thumbwheel_diverted: bool,
+    #[serde(default)]
+    pub thumbwheel_inverted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -331,6 +358,60 @@ pub struct MouseTuningPatch {
     pub eq_bands: Option<Vec<i8>>,
     #[serde(default)]
     pub divert_cid: Option<(u16, bool)>,
+    #[serde(default)]
+    pub divert_cid_rawxy: Option<(u16, bool, bool)>,
+    #[serde(default)]
+    pub thumbwheel_divert: Option<bool>,
+    #[serde(default)]
+    pub thumbwheel_inverted: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DivertedInputEvent {
+    Button { cid: u16, pressed: bool },
+    RawXy { dx: i16, dy: i16 },
+    ThumbWheel { rotation: i16, status: u8, flags: u8 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThumbWheelMode {
+    #[default]
+    Native,
+    TabSwitch,
+    Zoom,
+    Volume,
+    Custom,
+}
+
+fn default_thumbwheel_step() -> u16 {
+    15
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThumbWheelConfig {
+    #[serde(default)]
+    pub mode: ThumbWheelMode,
+    #[serde(default)]
+    pub inverted: bool,
+    #[serde(default)]
+    pub up_right: ButtonAction,
+    #[serde(default)]
+    pub down_left: ButtonAction,
+    #[serde(default = "default_thumbwheel_step")]
+    pub step_threshold: u16,
+}
+
+impl Default for ThumbWheelConfig {
+    fn default() -> Self {
+        Self {
+            mode: ThumbWheelMode::Native,
+            inverted: false,
+            up_right: ButtonAction::Default,
+            down_left: ButtonAction::Default,
+            step_threshold: default_thumbwheel_step(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1141,6 +1222,11 @@ impl Default for AppConfig {
 }
 
 impl AppConfig {
+    pub fn from_toml_str(raw: &str) -> anyhow::Result<Self> {
+        let cfg: Self = toml::from_str(raw.trim_start_matches('\u{feff}'))?;
+        Ok(cfg)
+    }
+
     pub fn load_or_default(path: &std::path::Path) -> Self {
         let mut cfg = match std::fs::read_to_string(path) {
             Ok(raw) => toml::from_str(&raw).unwrap_or_else(|e| {
@@ -1215,5 +1301,16 @@ mod tests {
         s.api_token = Some("secret-token".to_string());
         assert!(!s.lan_refused_without_token());
         assert_eq!(s.effective_bind(), "0.0.0.0:7878");
+    }
+
+    #[test]
+    fn app_config_from_toml_str_validates_and_rejects_bad_toml() {
+        let valid = "[server]\nlan_enabled = false\nfps = 60\n";
+        let parsed = AppConfig::from_toml_str(valid).expect("valid config toml");
+        assert!(!parsed.server.lan_enabled);
+        assert_eq!(parsed.server.fps, 60);
+
+        assert!(AppConfig::from_toml_str("not = [valid toml").is_err());
+        assert!(AppConfig::from_toml_str("[server]\nfps = \"bad\"").is_err());
     }
 }

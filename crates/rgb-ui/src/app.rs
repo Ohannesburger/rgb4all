@@ -236,6 +236,9 @@ pub struct RgbUiApp {
     pub(crate) ha_search_query: String,
     /// None | Some("fav" | "rgb" | "switch_fan")
     pub(crate) ha_add_picker_target: Option<String>,
+    last_window_bounds: Option<crate::ClassicWindowBounds>,
+    window_bounds_dirty: bool,
+    last_bounds_save_ts: Instant,
 }
 
 impl RgbUiApp {
@@ -272,6 +275,11 @@ impl RgbUiApp {
         worker.send(ApiCommand::ProbeSetup(setup_plan.target_dir.clone()));
 
         let now = Instant::now();
+        let last_window_bounds = if matches!(mode, LaunchMode::SetupComplete(_)) {
+            None
+        } else {
+            crate::load_classic_window_bounds()
+        };
         Self {
             url_input: base_url,
             token_input: token.clone().unwrap_or_default(),
@@ -397,6 +405,95 @@ impl RgbUiApp {
             ha_rule_entity: String::new(),
             ha_search_query: String::new(),
             ha_add_picker_target: None,
+            last_window_bounds,
+            window_bounds_dirty: false,
+            last_bounds_save_ts: now,
+        }
+    }
+
+    fn flush_window_bounds(&mut self) {
+        if !self.show_all_done && self.window_bounds_dirty {
+            if let Some(ref b) = self.last_window_bounds {
+                crate::save_classic_window_bounds(b);
+                self.window_bounds_dirty = false;
+                self.last_bounds_save_ts = Instant::now();
+            }
+        }
+    }
+
+    fn track_window_bounds(&mut self, ctx: &egui::Context) {
+        if self.show_all_done {
+            return;
+        }
+        let (minimized, maximized, rect, close_requested) = ctx.input(|i| {
+            let vp = i.viewport();
+            (
+                vp.minimized.unwrap_or(false),
+                vp.maximized.unwrap_or(false),
+                vp.outer_rect.or(vp.inner_rect),
+                vp.close_requested(),
+            )
+        });
+        if minimized {
+            return;
+        }
+
+        if !maximized {
+            if let Some(r) = rect {
+                let finite = r.min.x.is_finite()
+                    && r.min.y.is_finite()
+                    && r.width().is_finite()
+                    && r.height().is_finite();
+                if finite
+                    && r.width() >= 640.0
+                    && r.height() >= 480.0
+                    && r.min.x > -10000.0
+                    && r.min.y > -10000.0
+                {
+                    let next = crate::ClassicWindowBounds {
+                        x: r.min.x,
+                        y: r.min.y,
+                        width: r.width(),
+                        height: r.height(),
+                        maximized: false,
+                    };
+                    if self.last_window_bounds.as_ref() != Some(&next) {
+                        self.last_window_bounds = Some(next);
+                        self.window_bounds_dirty = true;
+                    }
+                }
+            }
+        } else if let Some(ref mut prev) = self.last_window_bounds {
+            if !prev.maximized {
+                prev.maximized = true;
+                self.window_bounds_dirty = true;
+            }
+        } else if let Some(r) = rect {
+            let finite = r.min.x.is_finite()
+                && r.min.y.is_finite()
+                && r.width().is_finite()
+                && r.height().is_finite();
+            if finite
+                && r.width() >= 640.0
+                && r.height() >= 480.0
+                && r.min.x > -10000.0
+                && r.min.y > -10000.0
+            {
+                self.last_window_bounds = Some(crate::ClassicWindowBounds {
+                    x: r.min.x,
+                    y: r.min.y,
+                    width: r.width(),
+                    height: r.height(),
+                    maximized: true,
+                });
+                self.window_bounds_dirty = true;
+            }
+        }
+
+        if self.window_bounds_dirty
+            && (close_requested || self.last_bounds_save_ts.elapsed() >= Duration::from_millis(750))
+        {
+            self.flush_window_bounds();
         }
     }
 
@@ -4559,19 +4656,9 @@ impl RgbUiApp {
                         "Restart to Apply"
                     };
                     if styled_icon_button(ui, Some(VectorIcon::Refresh { spin_angle: 0 }), restart_lbl, BtnStyle::SubtleCyan, true).clicked() {
+                        self.flush_window_bounds();
                         if current_mode == UiMode::Web {
-                            #[cfg(windows)]
-                            {
-                                let _ = std::process::Command::new("cmd")
-                                    .args(["/C", "start", "", &self.settings.daemon_url])
-                                    .spawn();
-                            }
-                            #[cfg(not(windows))]
-                            {
-                                let _ = std::process::Command::new("xdg-open")
-                                    .arg(&self.settings.daemon_url)
-                                    .spawn();
-                            }
+                            let _ = rgb_core::win_os::open_external_url(&self.settings.daemon_url);
                             std::process::exit(0);
                         } else if let Ok(exe) = std::env::current_exe() {
                             let mut cmd = std::process::Command::new(exe);
@@ -5924,6 +6011,12 @@ impl eframe::App for RgbUiApp {
         if let Some(last) = copy_texts.last() {
             let _ = rgb_core::win_os::write_clipboard_text(last);
         }
+
+        self.track_window_bounds(ui.ctx());
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.flush_window_bounds();
     }
 }
 
@@ -6255,6 +6348,9 @@ fn action_summary(act: &rgb_core::ButtonAction, is_tr: bool) -> String {
         }
         rgb_core::ButtonAction::GShiftHold => {
             if is_tr { "G-Shift (Katman 2)".into() } else { "G-Shift (Layer 2)".into() }
+        }
+        rgb_core::ButtonAction::Gesture { .. } => {
+            if is_tr { "Hareket (Gesture)".into() } else { "Gesture (Hold+Move)".into() }
         }
         rgb_core::ButtonAction::Macro { name, steps } => {
             let label = if name.is_empty() { "Macro" } else { name.as_str() };

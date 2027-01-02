@@ -1796,7 +1796,7 @@ pub const DPAPI_PREFIX: &str = "dpapi:";
 
 const B64_TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn b64_encode(input: &[u8]) -> String {
+pub fn b64_encode(input: &[u8]) -> String {
     let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
     for chunk in input.chunks(3) {
         let b0 = chunk[0] as u32;
@@ -2207,6 +2207,71 @@ pub fn send_key_event(vk: u16, is_down: bool) -> bool {
     #[cfg(not(windows))]
     {
         let _ = (vk, is_down);
+        false
+    }
+}
+
+/// Send a vertical or horizontal mouse wheel event via Win32 `SendInput` (standard notch = `120`).
+pub fn send_mouse_wheel(delta: i32, horizontal: bool) -> bool {
+    #[cfg(windows)]
+    {
+        use std::mem::size_of;
+        const INPUT_MOUSE: u32 = 0;
+        const MOUSEEVENTF_WHEEL: u32 = 0x0800;
+        const MOUSEEVENTF_HWHEEL: u32 = 0x1000;
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct MouseInput {
+            dx: i32,
+            dy: i32,
+            mouse_data: u32,
+            dw_flags: u32,
+            time: u32,
+            dw_extra_info: usize,
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct KeybdInputPad {
+            w_vk: u16,
+            w_scan: u16,
+            dw_flags: u32,
+            time: u32,
+            dw_extra_info: usize,
+        }
+        #[repr(C)]
+        union InputUnion {
+            mi: MouseInput,
+            _ki: KeybdInputPad,
+        }
+        #[repr(C)]
+        struct Input {
+            input_type: u32,
+            u: InputUnion,
+        }
+        #[link(name = "user32")]
+        extern "system" {
+            fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
+        }
+
+        let inp = Input {
+            input_type: INPUT_MOUSE,
+            u: InputUnion {
+                mi: MouseInput {
+                    dx: 0,
+                    dy: 0,
+                    mouse_data: delta as u32,
+                    dw_flags: if horizontal { MOUSEEVENTF_HWHEEL } else { MOUSEEVENTF_WHEEL },
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        };
+        unsafe { SendInput(1, &inp, size_of::<Input>() as i32) == 1 }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (delta, horizontal);
         false
     }
 }
@@ -3162,6 +3227,222 @@ pub fn stamp_export_filename(base_name: &str) -> String {
     }
 }
 
+/// Returns elapsed duration since last OS keyboard/mouse input (`GetLastInputInfo` + `GetTickCount64`).
+/// Returns `None` on non-Windows hosts or if the Win32 call fails.
+pub fn system_idle_duration() -> Option<std::time::Duration> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetTickCount64() -> u64;
+        }
+
+        let mut lii = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        let ok = unsafe { GetLastInputInfo(&mut lii) };
+        if ok == 0 {
+            return None;
+        }
+        let now_ms = unsafe { GetTickCount64() } as u32;
+        let idle_ms = now_ms.wrapping_sub(lii.dwTime);
+        Some(std::time::Duration::from_millis(u64::from(idle_ms)))
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// Validate an external URL strictly (`http://` or `https://` only, no control or whitespace chars).
+pub fn validate_external_url(url: &str) -> std::result::Result<&str, String> {
+    if url.chars().any(|c| c.is_control()) {
+        return Err("URL contains control characters".to_string());
+    }
+    let trimmed = url.trim();
+    let rest = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .ok_or_else(|| "Only http/https URLs are allowed".to_string())?;
+    if rest.is_empty() {
+        return Err("URL host is missing".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_whitespace()) {
+        return Err("URL contains whitespace".to_string());
+    }
+    Ok(trimmed)
+}
+
+/// Open a validated `http://` or `https://` URL without invoking a command shell.
+pub fn open_external_url(url: &str) -> std::result::Result<(), String> {
+    let valid = validate_external_url(url)?;
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        use std::os::windows::ffi::OsStrExt;
+        use std::ptr::{null, null_mut};
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut c_void,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+        const SW_SHOWNORMAL: i32 = 1;
+
+        let op: Vec<u16> = std::ffi::OsStr::new("open")
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let target: Vec<u16> = std::ffi::OsStr::new(valid)
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        let rc = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                op.as_ptr(),
+                target.as_ptr(),
+                null(),
+                null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if rc <= 32 {
+            return Err(format!("ShellExecuteW failed (code {rc})"));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        #[cfg(target_os = "macos")]
+        let launcher = "open";
+        #[cfg(not(target_os = "macos"))]
+        let launcher = "xdg-open";
+        std::process::Command::new(launcher)
+            .arg(valid)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonitorWorkRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub dpi: u32,
+    pub primary: bool,
+}
+
+/// Enumerate display monitor work areas (physical pixels + effective DPI), sorted primary-first.
+pub fn enumerate_monitor_work_rects() -> Vec<MonitorWorkRect> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{LPARAM, RECT};
+        use windows_sys::Win32::Graphics::Gdi::{
+            EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+        };
+
+        const MONITORINFOF_PRIMARY: u32 = 1;
+        type GetDpiForMonitorFn =
+            unsafe extern "system" fn(HMONITOR, i32, *mut u32, *mut u32) -> i32;
+
+        struct EnumCtx {
+            monitors: Vec<MonitorWorkRect>,
+            get_dpi: Option<GetDpiForMonitorFn>,
+        }
+
+        unsafe extern "system" fn enum_cb(
+            hmon: HMONITOR,
+            _hdc: HDC,
+            _rc: *mut RECT,
+            lparam: LPARAM,
+        ) -> i32 {
+            if lparam == 0 {
+                return 1;
+            }
+            let ctx = &mut *(lparam as *mut EnumCtx);
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                rcMonitor: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                rcWork: RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                },
+                dwFlags: 0,
+            };
+            if GetMonitorInfoW(hmon, &mut mi) != 0 {
+                let width = (mi.rcWork.right - mi.rcWork.left).max(0) as u32;
+                let height = (mi.rcWork.bottom - mi.rcWork.top).max(0) as u32;
+                if width > 0 && height > 0 {
+                    let mut dpi = 96u32;
+                    if let Some(get_dpi) = ctx.get_dpi {
+                        let mut dx = 0u32;
+                        let mut dy = 0u32;
+                        if get_dpi(hmon, 0, &mut dx, &mut dy) == 0 && dx > 0 {
+                            dpi = dx;
+                        }
+                    }
+                    ctx.monitors.push(MonitorWorkRect {
+                        x: mi.rcWork.left,
+                        y: mi.rcWork.top,
+                        width,
+                        height,
+                        dpi,
+                        primary: (mi.dwFlags & MONITORINFOF_PRIMARY) != 0,
+                    });
+                }
+            }
+            1
+        }
+
+        let shcore_lib = unsafe { libloading::Library::new("shcore.dll") }.ok();
+        let get_dpi: Option<GetDpiForMonitorFn> = shcore_lib.as_ref().and_then(|lib| unsafe {
+            lib.get::<GetDpiForMonitorFn>(b"GetDpiForMonitor\0")
+                .ok()
+                .map(|sym| *sym)
+        });
+
+        let mut ctx = EnumCtx {
+            monitors: Vec::new(),
+            get_dpi,
+        };
+        unsafe {
+            let _ = EnumDisplayMonitors(
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                Some(enum_cb),
+                &mut ctx as *mut EnumCtx as LPARAM,
+            );
+        }
+        drop(shcore_lib);
+        ctx.monitors.sort_by_key(|m| !m.primary);
+        ctx.monitors
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3193,5 +3474,32 @@ mod tests {
         let wav = stamp_export_filename("rgb4all-mic-Broadcaster_1.wav");
         assert!(wav.starts_with("rgb4all-mic-Broadcaster_1_"));
         assert!(wav.ends_with(".wav"));
+    }
+
+    #[test]
+    fn validate_external_url_allows_clean_http_https_and_rejects_injection() {
+        assert_eq!(
+            validate_external_url("https://github.com/Ohannesburger/rgb4all"),
+            Ok("https://github.com/Ohannesburger/rgb4all")
+        );
+        assert_eq!(
+            validate_external_url("  http://127.0.0.1:7878/  "),
+            Ok("http://127.0.0.1:7878/")
+        );
+        assert!(validate_external_url("file:///C:/Windows/win.ini").is_err());
+        assert!(validate_external_url("javascript:alert(1)").is_err());
+        assert!(validate_external_url("https://example.com & calc.exe").is_err());
+        assert!(validate_external_url("https://example.com\ncalc.exe").is_err());
+        assert!(validate_external_url("https://example.com\r\n").is_err());
+        assert!(validate_external_url("https://example.com\0").is_err());
+        assert!(validate_external_url("https://").is_err());
+        assert!(open_external_url("javascript:alert(1)").is_err());
+        assert!(open_external_url("https://example.com & calc.exe").is_err());
+    }
+
+    #[test]
+    fn b64_encode_is_public_and_roundtrips() {
+        assert_eq!(b64_encode(b"rgb4all"), "cmdiNGFsbA==");
+        assert_eq!(b64_decode("cmdiNGFsbA==").as_deref(), Some(b"rgb4all".as_slice()));
     }
 }

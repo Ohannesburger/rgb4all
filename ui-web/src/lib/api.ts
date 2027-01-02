@@ -193,19 +193,6 @@ export interface RgbDeviceGroup {
   ha_entity_ids: string[];
 }
 
-export interface MouseTuningPatch {
-  dpi?: number;
-  polling_hz?: number;
-  smartshift_mode?: number;
-  smartshift_threshold?: number;
-  hires_scroll?: boolean;
-  scroll_inverted?: boolean;
-  switch_host?: number;
-  button_remap?: [number, number | null];
-  sidetone_level?: number;
-  divert_cid?: [number, boolean];
-}
-
 export interface ExternalImportResp {
   imported_profiles: number;
   imported_macros: number;
@@ -264,6 +251,7 @@ export interface ProgrammableButtonInfo {
   flags: number;
   diverted: boolean;
   remapped_to_cid?: number | null;
+  rawxy_supported?: boolean;
 }
 
 export interface MouseTuningInfo {
@@ -286,6 +274,9 @@ export interface MouseTuningInfo {
   sidetone_level?: number | null;
   eq_supported?: boolean;
   eq_bands?: number[];
+  thumbwheel_supported?: boolean;
+  thumbwheel_diverted?: boolean;
+  thumbwheel_inverted?: boolean;
 }
 
 export interface MouseTuningPatch {
@@ -300,6 +291,9 @@ export interface MouseTuningPatch {
   sidetone_level?: number;
   eq_bands?: number[];
   divert_cid?: [number, boolean];
+  divert_cid_rawxy?: [number, boolean, boolean];
+  thumbwheel_divert?: boolean;
+  thumbwheel_inverted?: boolean;
 }
 
 export interface SystemAudioState {
@@ -375,7 +369,26 @@ export type ButtonAction =
   | { type: "preset"; id: string }
   | { type: "shortcut"; ctrl: boolean; alt: boolean; shift: boolean; win: boolean; vk: number }
   | { type: "g_shift_hold" }
-  | { type: "macro"; name: string; steps: Array<{ vk: number; down: boolean; delay_ms: number }> };
+  | { type: "macro"; name: string; steps: Array<{ vk: number; down: boolean; delay_ms: number }> }
+  | {
+      type: "gesture";
+      click: ButtonAction;
+      up: ButtonAction;
+      down: ButtonAction;
+      left: ButtonAction;
+      right: ButtonAction;
+      threshold: number;
+    };
+
+export type ThumbWheelMode = "native" | "tab_switch" | "zoom" | "volume" | "custom";
+
+export interface ThumbWheelConfig {
+  mode: ThumbWheelMode;
+  inverted: boolean;
+  up_right: ButtonAction;
+  down_left: ButtonAction;
+  step_threshold: number;
+}
 
 export interface StatusResponse {
   app: string;
@@ -602,9 +615,15 @@ export async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>
 let cachedDaemonUrl = "http://127.0.0.1:7878";
 let cachedToken: string | null = null;
 
+export function getCachedToken(): string | null {
+  return cachedToken;
+}
+
 export function setFallbackConnection(url: string, token?: string | null) {
   cachedDaemonUrl = url.replace(/\/+$/, "");
-  cachedToken = token ?? null;
+  if (token !== undefined) {
+    cachedToken = token;
+  }
 }
 
 export async function daemonRequest<T>(
@@ -634,6 +653,8 @@ export async function daemonRequest<T>(
   return (text.trim() ? JSON.parse(text) : { ok: true }) as T;
 }
 
+const WS_BACKOFF_MS = [4000, 8000, 15000, 30000];
+
 export function connectDaemonWs(
   daemonUrl: string,
   token: string | null | undefined,
@@ -642,6 +663,17 @@ export function connectDaemonWs(
   let ws: WebSocket | null = null;
   let closed = false;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryAttempt = 0;
+
+  const scheduleReconnect = () => {
+    if (closed || retryTimer !== null) return;
+    const delay = WS_BACKOFF_MS[Math.min(retryAttempt, WS_BACKOFF_MS.length - 1)];
+    retryAttempt += 1;
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      connect();
+    }, delay);
+  };
 
   const connect = () => {
     if (closed) return;
@@ -652,27 +684,32 @@ export function connectDaemonWs(
         .replace(/^http:/i, "ws:");
       const q = token ? `?token=${encodeURIComponent(token)}` : "";
       ws = new WebSocket(`${wsBase}/ws${q}`);
+      ws.onopen = () => {
+        retryAttempt = 0;
+      };
       ws.onmessage = () => onEvent();
       ws.onclose = () => {
-        if (!closed) {
-          retryTimer = setTimeout(connect, 4000);
-        }
+        ws = null;
+        scheduleReconnect();
       };
       ws.onerror = () => {
         ws?.close();
       };
     } catch {
-      if (!closed) {
-        retryTimer = setTimeout(connect, 5000);
-      }
+      ws = null;
+      scheduleReconnect();
     }
   };
 
   connect();
   return () => {
     closed = true;
-    if (retryTimer) clearTimeout(retryTimer);
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     ws?.close();
+    ws = null;
   };
 }
 
@@ -684,7 +721,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.5",
+    version: "0.8.6-beta.1",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -696,7 +733,7 @@ export async function setDaemonConnection(
   daemonUrl: string,
   apiToken?: string | null,
 ): Promise<BootstrapInfo> {
-  setFallbackConnection(daemonUrl, apiToken);
+  setFallbackConnection(daemonUrl, apiToken ?? null);
   const t = getTauri();
   if (t) {
     return t.invoke<BootstrapInfo>("set_daemon_connection", {
@@ -906,6 +943,32 @@ export const patchSystemAudio = (patch: SystemAudioPatch) =>
 
 export const getEqApoStatus = () =>
   daemonRequest<EqualizerApoStatus>("GET", "/api/audio/eq-apo");
+
+export const getMouseTuning = (deviceId: string, force = false) =>
+  daemonRequest<MouseTuningInfo>(
+    "GET",
+    `/api/devices/${encodeURIComponent(deviceId)}/mouse-tuning${force ? "?force=1" : ""}`,
+  );
+
+export const patchMouseTuning = (deviceId: string, patch: MouseTuningPatch) =>
+  daemonRequest<MouseTuningInfo>(
+    "POST",
+    `/api/devices/${encodeURIComponent(deviceId)}/mouse-tuning`,
+    patch,
+  );
+
+export const getThumbWheelConfig = (deviceId: string) =>
+  daemonRequest<ThumbWheelConfig>(
+    "GET",
+    `/api/devices/${encodeURIComponent(deviceId)}/thumbwheel`,
+  );
+
+export const setThumbWheelConfig = (deviceId: string, config: ThumbWheelConfig) =>
+  daemonRequest<ThumbWheelConfig>(
+    "POST",
+    `/api/devices/${encodeURIComponent(deviceId)}/thumbwheel`,
+    config,
+  );
 
 export const getButtonActions = (deviceId: string, layer = 0) =>
   daemonRequest<Record<string, ButtonAction>>(

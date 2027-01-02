@@ -58,10 +58,32 @@ pub struct PluginsSummary {
     pub ha_enabled: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BatterySnapshotSignature {
+    devices: Vec<(
+        String,
+        Option<u8>,
+        plugin_battery::BatteryChargeState,
+        usize,
+        bool,
+    )>,
+}
+
+fn battery_snapshot_signature(st: &BatteryPluginState) -> BatterySnapshotSignature {
+    let mut devices: Vec<_> = st
+        .devices
+        .iter()
+        .map(|d| (d.id.clone(), d.percent, d.state, d.history.len(), d.low_battery_alert))
+        .collect();
+    devices.sort_by(|a, b| a.0.cmp(&b.0));
+    BatterySnapshotSignature { devices }
+}
+
 pub struct PluginManager {
     plugins_dir: PathBuf,
     engine: Arc<RgbEngine>,
     battery: Arc<Mutex<BatteryPluginState>>,
+    battery_last_saved_sig: Mutex<Option<BatterySnapshotSignature>>,
     battery_task: Mutex<Option<tokio::task::AbortHandle>>,
     fan_cfg: Arc<RwLock<FanPluginConfig>>,
     fan_snap: Arc<RwLock<FanDashboardSnapshot>>,
@@ -95,6 +117,7 @@ impl PluginManager {
     pub fn new(engine: Arc<RgbEngine>) -> Arc<Self> {
         let plugins_dir = resolve_plugins_dir();
         let bat_state = BatteryPluginState::load_or_default(&plugins_dir.join("battery.json"));
+        let init_bat_sig = battery_snapshot_signature(&bat_state);
         let fan_cfg = FanPluginConfig::load_or_default(&plugins_dir.join("fan.json"));
         let ha_cfg = HaPluginConfig::load_or_default(&plugins_dir.join("ha.json"));
         let init_snap = FanDashboardSnapshot {
@@ -110,6 +133,7 @@ impl PluginManager {
             plugins_dir,
             engine,
             battery: Arc::new(Mutex::new(bat_state)),
+            battery_last_saved_sig: Mutex::new(Some(init_bat_sig)),
             battery_task: Mutex::new(None),
             fan_cfg: Arc::new(RwLock::new(fan_cfg)),
             fan_snap: Arc::new(RwLock::new(init_snap)),
@@ -440,7 +464,12 @@ impl PluginManager {
             let mut st = self.battery.lock().unwrap_or_else(|e| e.into_inner());
             st.config.installed = true;
             st.config.enabled = true;
-            let _ = st.save(&self.plugins_dir.join("battery.json"));
+            if st.save(&self.plugins_dir.join("battery.json")).is_ok() {
+                *self
+                    .battery_last_saved_sig
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(battery_snapshot_signature(&st));
+            }
         }
         self.spawn_battery_worker();
         self.refresh_battery().await
@@ -457,7 +486,12 @@ impl PluginManager {
         }
         let mut st = self.battery.lock().unwrap_or_else(|e| e.into_inner());
         st.config.installed = false;
-        let _ = st.save(&self.plugins_dir.join("battery.json"));
+        if st.save(&self.plugins_dir.join("battery.json")).is_ok() {
+            *self
+                .battery_last_saved_sig
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(battery_snapshot_signature(&st));
+        }
         st.snapshot()
     }
 
@@ -465,7 +499,12 @@ impl PluginManager {
         let (active, snap) = {
             let mut st = self.battery.lock().unwrap_or_else(|e| e.into_inner());
             patch.apply_to(&mut st.config);
-            let _ = st.save(&self.plugins_dir.join("battery.json"));
+            if st.save(&self.plugins_dir.join("battery.json")).is_ok() {
+                *self
+                    .battery_last_saved_sig
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) = Some(battery_snapshot_signature(&st));
+            }
             (st.config.installed && st.config.enabled, st.snapshot())
         };
         if active {
@@ -488,7 +527,16 @@ impl PluginManager {
             .unwrap_or_default();
         let mut st = self.battery.lock().unwrap_or_else(|e| e.into_inner());
         st.apply_samples(samples, now_epoch_sec());
-        let _ = st.save(&self.plugins_dir.join("battery.json"));
+        let cur_sig = battery_snapshot_signature(&st);
+        let mut last_sig = self
+            .battery_last_saved_sig
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if last_sig.as_ref() != Some(&cur_sig)
+            && st.save(&self.plugins_dir.join("battery.json")).is_ok()
+        {
+            *last_sig = Some(cur_sig);
+        }
         st.snapshot()
     }
 
@@ -1672,5 +1720,52 @@ fn start_power_and_ctrl_hooks(mgr: Arc<PluginManager>) {
     #[cfg(not(windows))]
     {
         let _ = mgr;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use plugin_battery::{BatteryChargeState, BatteryDeviceCard};
+    use rgb_core::{DeviceBrand, DeviceKind};
+
+    fn sample_card(id: &str, pct: Option<u8>, state: BatteryChargeState) -> BatteryDeviceCard {
+        BatteryDeviceCard {
+            id: id.to_string(),
+            name: id.to_string(),
+            brand: DeviceBrand::Logitech,
+            kind: DeviceKind::Mouse,
+            percent: pct,
+            voltage_mv: None,
+            state,
+            connection: "LIGHTSPEED".into(),
+            last_seen_epoch_sec: 100,
+            history: Vec::new(),
+            drain_pct_per_hr: None,
+            est_hours_left: None,
+            low_battery_alert: false,
+        }
+    }
+
+    #[test]
+    fn battery_signature_detects_state_and_percent_changes_only() {
+        let mut st1 = BatteryPluginState::default();
+        st1.devices.push(sample_card("g903", Some(80), BatteryChargeState::Discharging));
+        let sig1 = battery_snapshot_signature(&st1);
+
+        // Changing timestamp alone does not dirty the signature
+        let mut st_same = st1.clone();
+        st_same.last_poll_epoch_sec = Some(999);
+        st_same.devices[0].last_seen_epoch_sec = 999;
+        assert_eq!(sig1, battery_snapshot_signature(&st_same));
+
+        // Changing percent or sleep/charge state dirties the signature
+        let mut st_pct = st1.clone();
+        st_pct.devices[0].percent = Some(79);
+        assert_ne!(sig1, battery_snapshot_signature(&st_pct));
+
+        let mut st_sleep = st1.clone();
+        st_sleep.devices[0].state = BatteryChargeState::Sleeping;
+        assert_ne!(sig1, battery_snapshot_signature(&st_sleep));
     }
 }

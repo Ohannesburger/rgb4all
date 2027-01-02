@@ -233,6 +233,19 @@ pub fn extract_bundle_from_zip(
     })
 }
 
+pub(crate) fn check_redirect_target(
+    previous_hops: usize,
+    url: &str,
+) -> std::result::Result<(), &'static str> {
+    if previous_hops >= 10 {
+        return Err("too many redirects");
+    }
+    if !is_allowed_download_url(url) {
+        return Err("blocked untrusted redirect URL");
+    }
+    Ok(())
+}
+
 fn http_client() -> Result<&'static reqwest::Client> {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     if let Some(c) = CLIENT.get() {
@@ -241,6 +254,12 @@ fn http_client() -> Result<&'static reqwest::Client> {
     let built = reqwest::Client::builder()
         .user_agent(format!("rgb4all/{}", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            match check_redirect_target(attempt.previous().len(), attempt.url().as_str()) {
+                Ok(()) => attempt.follow(),
+                Err(msg) => attempt.error(msg),
+            }
+        }))
         .build()?;
     let _ = CLIENT.set(built);
     Ok(CLIENT.get().expect("OnceLock initialized"))
@@ -699,6 +718,27 @@ mod tests {
         assert!(!is_allowed_download_url("http://github.com/Ohannesburger/rgb4all/a.zip"));
         assert!(!is_allowed_download_url("https://evil.example/rgb4all.zip"));
         assert!(!is_allowed_download_url("https://github.com@evil.example/a.zip"));
+    }
+
+    #[test]
+    fn redirect_policy_enforces_hop_limit_and_url_allowlist() {
+        assert!(check_redirect_target(
+            0,
+            "https://objects.githubusercontent.com/github-production-release-asset-123/asset"
+        )
+        .is_ok());
+        assert!(check_redirect_target(
+            9,
+            "https://release-assets.githubusercontent.com/asset.zip"
+        )
+        .is_ok());
+        assert_eq!(
+            check_redirect_target(10, "https://github.com/Ohannesburger/rgb4all/a.zip"),
+            Err("too many redirects")
+        );
+        assert!(check_redirect_target(1, "https://evil.example/payload.zip").is_err());
+        assert!(check_redirect_target(1, "http://github.com/Ohannesburger/rgb4all/a.zip").is_err());
+        assert!(http_client().is_ok());
     }
 
     #[test]
