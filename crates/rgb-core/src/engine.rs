@@ -1979,6 +1979,10 @@ mod tests {
         assert!(!engine.snapshots()[1].offloaded);
         assert_eq!(offloads.load(Ordering::SeqCst), 0);
 
+        // Clear startup static-apply counters so assertions measure animated-loop frames only
+        ram_frames.store(0, Ordering::SeqCst);
+        sw_frames.store(0, Ordering::SeqCst);
+
         // Tick animated frame while KB still sleeps: poll_idle runs, RAM animates, KB receives 0 SW frames
         engine.tick_animated_frame(0.5, None, RgbColor::BLACK, false, true);
         assert_eq!(idle_polls.load(Ordering::SeqCst), 1);
@@ -1993,5 +1997,6 @@ mod tests {
         assert_eq!(offloads.load(Ordering::SeqCst), 1);
         assert!(engine.snapshots()[1].offloaded);
         assert_eq!(sw_frames.load(Ordering::SeqCst), 0);
+        assert_eq!(ram_frames.load(Ordering::SeqCst), 2);
     }
 }
