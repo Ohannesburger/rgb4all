@@ -870,243 +870,6 @@ impl RgbDevice for LogitechDevice {
     fn get_mouse_tuning_force(&mut self, force: bool) -> Option<rgb_core::MouseTuningInfo> {
         self.get_mouse_tuning_internal(force)
     }
-}
-
-impl LogitechDevice {
-    fn get_mouse_tuning_internal(&mut self, force: bool) -> Option<rgb_core::MouseTuningInfo> {
-        if !matches!(
-            self.info.kind,
-            DeviceKind::Mouse | DeviceKind::Keyboard | DeviceKind::Headset
-        ) {
-            return None;
-        }
-        if force {
-            self.last_wake_fail = None;
-            if self.dev_idx != 0xFF && !self.ensure_awake(true) {
-                return self.cached_tuning.clone();
-            }
-            if !self.features_probed {
-                self.init_features(true);
-            }
-        } else if self.is_wireless_inactive(45) {
-            return self.cached_tuning.clone();
-        }
-        let mut info = rgb_core::MouseTuningInfo {
-            dpi: None,
-            dpi_min: 100,
-            dpi_max: 16000,
-            dpi_step: 50,
-            polling_hz: None,
-            supported_polling_hz: Vec::new(),
-            smartshift_supported: false,
-            smartshift_mode: None,
-            smartshift_threshold: None,
-            hires_scroll_supported: false,
-            hires_scroll_enabled: false,
-            scroll_inverted: false,
-            host_count: 0,
-            current_host: None,
-            programmable_buttons: Vec::new(),
-            sidetone_supported: false,
-            sidetone_level: None,
-            eq_supported: false,
-            eq_bands: Vec::new(),
-            thumbwheel_supported: false,
-            thumbwheel_diverted: false,
-            thumbwheel_inverted: false,
-        };
-        let mut any = false;
-
-        if self.info.kind == DeviceKind::Mouse {
-            if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 350) {
-                if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 350) {
-                    let cur = u16::from_be_bytes([resp[5], resp[6]]);
-                    if cur > 0 {
-                        info.dpi = Some(cur);
-                        any = true;
-                    }
-                }
-                if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 350) {
-                    let min_v = u16::from_be_bytes([list[5], list[6]]);
-                    if min_v >= 50 {
-                        info.dpi_min = min_v;
-                    }
-                    // Extended range encoding: 0xE000 | step in slot 1, max in slot 2
-                    let w1 = u16::from_be_bytes([list[7], list[8]]);
-                    let w2 = u16::from_be_bytes([list[9], list[10]]);
-                    if (w1 & 0xE000) == 0xE000 && w2 >= info.dpi_min {
-                        let step = (w1 & 0x1FFF).max(1);
-                        info.dpi_step = step;
-                        info.dpi_max = w2;
-                    }
-                }
-            }
-
-            if let Ok(Some(rr_idx)) = self
-                .query_feature_index(FEAT_REPORT_RATE, 350)
-                .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 350))
-            {
-                if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 350) {
-                    let rates = decode_report_rate_mask(list[4]);
-                    if !rates.is_empty() {
-                        info.supported_polling_hz = rates;
-                        any = true;
-                    }
-                }
-                if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 350) {
-                    if let Some(hz) = interval_ms_to_hz(cur[4]) {
-                        info.polling_hz = Some(hz);
-                        any = true;
-                    }
-                }
-            }
-
-            // SmartShift Enhanced (0x2111, MX Master 3S) or Classic (0x2110)
-            if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 350) {
-                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x10, &[], 350) {
-                    info.smartshift_supported = true;
-                    info.smartshift_mode = Some(resp[4]);
-                    info.smartshift_threshold = Some(resp[5]);
-                    any = true;
-                }
-            } else if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT, 350) {
-                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x00, &[], 350) {
-                    info.smartshift_supported = true;
-                    info.smartshift_mode = Some(resp[4]);
-                    info.smartshift_threshold = Some(resp[5]);
-                    any = true;
-                }
-            }
-        }
-
-        // Hi-Res / Inverted Scroll Wheel (0x2121 — MX Master 3/3S/4, Anywhere, etc.)
-        if let Ok(Some(w_idx)) = self.query_feature_index(FEAT_HIRES_WHEEL, 300) {
-            if let Ok(resp) = self.hidpp_tx_timeout(w_idx, 0x10, &[], 300) {
-                info.hires_scroll_supported = true;
-                info.scroll_inverted = (resp[4] & 0x04) != 0;
-                info.hires_scroll_enabled = (resp[4] & 0x02) != 0;
-                any = true;
-            }
-        }
-
-        // Easy-Switch Multi-Host Info (0x1815 / 0x1814)
-        // 0x1815 fn 0x00 (getFeatureInfo): resp[4]=capMask, resp[5]=descriptorSize, resp[6]=numHosts, resp[7]=currentHost
-        if let Ok(Some(h_idx)) = self.query_feature_index(FEAT_HOSTS_INFO, 300) {
-            if let Ok(resp) = self.hidpp_tx_timeout(h_idx, 0x00, &[], 300) {
-                if resp.len() >= 8 {
-                    info.host_count = resp[6].min(6);
-                    info.current_host = Some(resp[7]);
-                    any = true;
-                }
-            }
-        } else if let Ok(Some(ch_idx)) = self.query_feature_index(FEAT_CHANGE_HOST, 300) {
-            if let Ok(resp) = self.hidpp_tx_timeout(ch_idx, 0x00, &[], 300) {
-                info.host_count = resp[4].min(6);
-                info.current_host = Some(resp[5]);
-                any = true;
-            }
-        }
-
-        // Programmable Controls V4 (0x1B04 — MX Master 3S, G903 Lightspeed, G915 TKL)
-        // Do NOT send a 0xBB wake ping to wireless devices when querying tuning.
-        let rc_idx_opt = self
-            .query_feature_index(FEAT_REPROG_CONTROLS_V4, 350)
-            .ok()
-            .flatten();
-        if let Some(rc_idx) = rc_idx_opt {
-            self.feat_1b04_idx = Some(rc_idx);
-            if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 350) {
-                let count = cnt_resp[4].min(24) as usize;
-                for i in 0..count {
-                    if let Ok(info_resp) = self.hidpp_tx_timeout(rc_idx, 0x10, &[i as u8], 260) {
-                        let cid = u16::from_be_bytes([info_resp[4], info_resp[5]]);
-                        let flags = if info_resp.len() > 12 {
-                            u16::from_le_bytes([info_resp[8], info_resp[12]])
-                        } else {
-                            info_resp[8] as u16
-                        };
-                        if cid == 0 {
-                            continue;
-                        }
-                        // Only include reprogrammable or divertable controls (bit 4 or bit 5)
-                        if (flags & 0x0030) != 0 || info.programmable_buttons.len() < 12 {
-                            let (diverted, remapped_to_cid) = self
-                                .hidpp_tx_timeout(rc_idx, 0x20, &[info_resp[4], info_resp[5]], 160)
-                                .ok()
-                                .map(|r| {
-                                    let div = (r[6] & 0x01) != 0;
-                                    let rm = u16::from_be_bytes([r[7], r[8]]);
-                                    (div, (rm != 0 && rm != cid).then_some(rm))
-                                })
-                                .unwrap_or((false, None));
-                            info.programmable_buttons.push(rgb_core::ProgrammableButtonInfo {
-                                cid,
-                                flags,
-                                diverted,
-                                remapped_to_cid,
-                                rawxy_supported: (flags & 0x0100) != 0,
-                            });
-                            any = true;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Left Thumbwheel (0x2150 — MX Master / 2S / 3 / 3S / 4)
-        if let Ok(Some(tw_idx)) = self.query_feature_index(FEAT_THUMB_WHEEL, 300) {
-            self.feat_2150_idx = Some(tw_idx);
-            info.thumbwheel_supported = true;
-            if let Ok(resp) = self.hidpp_tx_timeout(tw_idx, 0x10, &[], 260) {
-                info.thumbwheel_diverted = resp[4] != 0;
-                info.thumbwheel_inverted = (resp[5] & 0x01) != 0;
-            }
-            any = true;
-        }
-
-        // Headset Sidetone (0x8310) & Equalizer (0x8300 — PRO X Wireless, G733)
-        if self.info.kind == DeviceKind::Headset {
-            if let Ok(Some(st_idx)) = self.query_feature_index(FEAT_SIDETONE, 260) {
-                info.sidetone_supported = true;
-                if let Ok(resp) = self.hidpp_tx_timeout(st_idx, 0x00, &[], 260) {
-                    info.sidetone_level = Some(resp[4].min(100));
-                }
-                any = true;
-            }
-            if let Ok(Some(eq_idx)) = self.query_feature_index(FEAT_EQUALIZER, 260) {
-                info.eq_supported = true;
-                let band_count = self
-                    .hidpp_tx_timeout(eq_idx, 0x00, &[], 260)
-                    .map(|r| (r[4] as usize).clamp(3, 10))
-                    .unwrap_or(5);
-                // 0x8300 fn 0x20 = getBandGains (fn 0x10 is getBandFrequencies).
-                if let Ok(resp) = self.hidpp_tx_timeout(eq_idx, 0x20, &[0x00], 260) {
-                    let mut bands = Vec::with_capacity(band_count);
-                    for i in 0..band_count {
-                        let raw = resp.get(5 + i).copied().unwrap_or(0) as i8;
-                        bands.push(raw.clamp(-12, 12));
-                    }
-                    info.eq_bands = bands;
-                }
-                any = true;
-            }
-        }
-
-        if self.id == "logitech-g903" && info.programmable_buttons.is_empty() {
-            info.programmable_buttons = g903_default_programmable_buttons();
-            any = true;
-        }
-
-        if any {
-            self.cached_tuning = Some(info.clone());
-            Some(info)
-        } else {
-            self.cached_tuning.clone()
-        }
-    }
-}
-
-impl RgbDevice for LogitechDevice {
 
     fn set_mouse_tuning(&mut self, dpi: Option<u16>, polling_hz: Option<u16>) -> Result<()> {
         if self.info.kind != DeviceKind::Mouse {
@@ -1360,6 +1123,242 @@ impl RgbDevice for LogitechDevice {
         events
     }
 }
+
+
+impl LogitechDevice {
+    fn get_mouse_tuning_internal(&mut self, force: bool) -> Option<rgb_core::MouseTuningInfo> {
+        if !matches!(
+            self.info.kind,
+            DeviceKind::Mouse | DeviceKind::Keyboard | DeviceKind::Headset
+        ) {
+            return None;
+        }
+        if force {
+            self.last_wake_fail = None;
+            if self.dev_idx != 0xFF && !self.ensure_awake(true) {
+                return self.cached_tuning.clone();
+            }
+            if !self.features_probed {
+                self.init_features(true);
+            }
+        } else if self.is_wireless_inactive(45) {
+            return self.cached_tuning.clone();
+        }
+        let mut info = rgb_core::MouseTuningInfo {
+            dpi: None,
+            dpi_min: 100,
+            dpi_max: 16000,
+            dpi_step: 50,
+            polling_hz: None,
+            supported_polling_hz: Vec::new(),
+            smartshift_supported: false,
+            smartshift_mode: None,
+            smartshift_threshold: None,
+            hires_scroll_supported: false,
+            hires_scroll_enabled: false,
+            scroll_inverted: false,
+            host_count: 0,
+            current_host: None,
+            programmable_buttons: Vec::new(),
+            sidetone_supported: false,
+            sidetone_level: None,
+            eq_supported: false,
+            eq_bands: Vec::new(),
+            thumbwheel_supported: false,
+            thumbwheel_diverted: false,
+            thumbwheel_inverted: false,
+        };
+        let mut any = false;
+
+        if self.info.kind == DeviceKind::Mouse {
+            if let Ok(Some(dpi_idx)) = self.query_feature_index(FEAT_ADJUSTABLE_DPI, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(dpi_idx, 0x20, &[0x00], 350) {
+                    let cur = u16::from_be_bytes([resp[5], resp[6]]);
+                    if cur > 0 {
+                        info.dpi = Some(cur);
+                        any = true;
+                    }
+                }
+                if let Ok(list) = self.hidpp_tx_timeout(dpi_idx, 0x10, &[0x00], 350) {
+                    let min_v = u16::from_be_bytes([list[5], list[6]]);
+                    if min_v >= 50 {
+                        info.dpi_min = min_v;
+                    }
+                    // Extended range encoding: 0xE000 | step in slot 1, max in slot 2
+                    let w1 = u16::from_be_bytes([list[7], list[8]]);
+                    let w2 = u16::from_be_bytes([list[9], list[10]]);
+                    if (w1 & 0xE000) == 0xE000 && w2 >= info.dpi_min {
+                        let step = (w1 & 0x1FFF).max(1);
+                        info.dpi_step = step;
+                        info.dpi_max = w2;
+                    }
+                }
+            }
+
+            if let Ok(Some(rr_idx)) = self
+                .query_feature_index(FEAT_REPORT_RATE, 350)
+                .or_else(|_| self.query_feature_index(FEAT_EXTENDED_REPORT_RATE, 350))
+            {
+                if let Ok(list) = self.hidpp_tx_timeout(rr_idx, 0x00, &[], 350) {
+                    let rates = decode_report_rate_mask(list[4]);
+                    if !rates.is_empty() {
+                        info.supported_polling_hz = rates;
+                        any = true;
+                    }
+                }
+                if let Ok(cur) = self.hidpp_tx_timeout(rr_idx, 0x10, &[], 350) {
+                    if let Some(hz) = interval_ms_to_hz(cur[4]) {
+                        info.polling_hz = Some(hz);
+                        any = true;
+                    }
+                }
+            }
+
+            // SmartShift Enhanced (0x2111, MX Master 3S) or Classic (0x2110)
+            if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT_ENHANCED, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x10, &[], 350) {
+                    info.smartshift_supported = true;
+                    info.smartshift_mode = Some(resp[4]);
+                    info.smartshift_threshold = Some(resp[5]);
+                    any = true;
+                }
+            } else if let Ok(Some(ss_idx)) = self.query_feature_index(FEAT_SMARTSHIFT, 350) {
+                if let Ok(resp) = self.hidpp_tx_timeout(ss_idx, 0x00, &[], 350) {
+                    info.smartshift_supported = true;
+                    info.smartshift_mode = Some(resp[4]);
+                    info.smartshift_threshold = Some(resp[5]);
+                    any = true;
+                }
+            }
+        }
+
+        // Hi-Res / Inverted Scroll Wheel (0x2121 — MX Master 3/3S/4, Anywhere, etc.)
+        if let Ok(Some(w_idx)) = self.query_feature_index(FEAT_HIRES_WHEEL, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(w_idx, 0x10, &[], 300) {
+                info.hires_scroll_supported = true;
+                info.scroll_inverted = (resp[4] & 0x04) != 0;
+                info.hires_scroll_enabled = (resp[4] & 0x02) != 0;
+                any = true;
+            }
+        }
+
+        // Easy-Switch Multi-Host Info (0x1815 / 0x1814)
+        // 0x1815 fn 0x00 (getFeatureInfo): resp[4]=capMask, resp[5]=descriptorSize, resp[6]=numHosts, resp[7]=currentHost
+        if let Ok(Some(h_idx)) = self.query_feature_index(FEAT_HOSTS_INFO, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(h_idx, 0x00, &[], 300) {
+                if resp.len() >= 8 {
+                    info.host_count = resp[6].min(6);
+                    info.current_host = Some(resp[7]);
+                    any = true;
+                }
+            }
+        } else if let Ok(Some(ch_idx)) = self.query_feature_index(FEAT_CHANGE_HOST, 300) {
+            if let Ok(resp) = self.hidpp_tx_timeout(ch_idx, 0x00, &[], 300) {
+                info.host_count = resp[4].min(6);
+                info.current_host = Some(resp[5]);
+                any = true;
+            }
+        }
+
+        // Programmable Controls V4 (0x1B04 — MX Master 3S, G903 Lightspeed, G915 TKL)
+        // Do NOT send a 0xBB wake ping to wireless devices when querying tuning.
+        let rc_idx_opt = self
+            .query_feature_index(FEAT_REPROG_CONTROLS_V4, 350)
+            .ok()
+            .flatten();
+        if let Some(rc_idx) = rc_idx_opt {
+            self.feat_1b04_idx = Some(rc_idx);
+            if let Ok(cnt_resp) = self.hidpp_tx_timeout(rc_idx, 0x00, &[], 350) {
+                let count = cnt_resp[4].min(24) as usize;
+                for i in 0..count {
+                    if let Ok(info_resp) = self.hidpp_tx_timeout(rc_idx, 0x10, &[i as u8], 260) {
+                        let cid = u16::from_be_bytes([info_resp[4], info_resp[5]]);
+                        let flags = if info_resp.len() > 12 {
+                            u16::from_le_bytes([info_resp[8], info_resp[12]])
+                        } else {
+                            info_resp[8] as u16
+                        };
+                        if cid == 0 {
+                            continue;
+                        }
+                        // Only include reprogrammable or divertable controls (bit 4 or bit 5)
+                        if (flags & 0x0030) != 0 || info.programmable_buttons.len() < 12 {
+                            let (diverted, remapped_to_cid) = self
+                                .hidpp_tx_timeout(rc_idx, 0x20, &[info_resp[4], info_resp[5]], 160)
+                                .ok()
+                                .map(|r| {
+                                    let div = (r[6] & 0x01) != 0;
+                                    let rm = u16::from_be_bytes([r[7], r[8]]);
+                                    (div, (rm != 0 && rm != cid).then_some(rm))
+                                })
+                                .unwrap_or((false, None));
+                            info.programmable_buttons.push(rgb_core::ProgrammableButtonInfo {
+                                cid,
+                                flags,
+                                diverted,
+                                remapped_to_cid,
+                                rawxy_supported: (flags & 0x0100) != 0,
+                            });
+                            any = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Left Thumbwheel (0x2150 — MX Master / 2S / 3 / 3S / 4)
+        if let Ok(Some(tw_idx)) = self.query_feature_index(FEAT_THUMB_WHEEL, 300) {
+            self.feat_2150_idx = Some(tw_idx);
+            info.thumbwheel_supported = true;
+            if let Ok(resp) = self.hidpp_tx_timeout(tw_idx, 0x10, &[], 260) {
+                info.thumbwheel_diverted = resp[4] != 0;
+                info.thumbwheel_inverted = (resp[5] & 0x01) != 0;
+            }
+            any = true;
+        }
+
+        // Headset Sidetone (0x8310) & Equalizer (0x8300 — PRO X Wireless, G733)
+        if self.info.kind == DeviceKind::Headset {
+            if let Ok(Some(st_idx)) = self.query_feature_index(FEAT_SIDETONE, 260) {
+                info.sidetone_supported = true;
+                if let Ok(resp) = self.hidpp_tx_timeout(st_idx, 0x00, &[], 260) {
+                    info.sidetone_level = Some(resp[4].min(100));
+                }
+                any = true;
+            }
+            if let Ok(Some(eq_idx)) = self.query_feature_index(FEAT_EQUALIZER, 260) {
+                info.eq_supported = true;
+                let band_count = self
+                    .hidpp_tx_timeout(eq_idx, 0x00, &[], 260)
+                    .map(|r| (r[4] as usize).clamp(3, 10))
+                    .unwrap_or(5);
+                // 0x8300 fn 0x20 = getBandGains (fn 0x10 is getBandFrequencies).
+                if let Ok(resp) = self.hidpp_tx_timeout(eq_idx, 0x20, &[0x00], 260) {
+                    let mut bands = Vec::with_capacity(band_count);
+                    for i in 0..band_count {
+                        let raw = resp.get(5 + i).copied().unwrap_or(0) as i8;
+                        bands.push(raw.clamp(-12, 12));
+                    }
+                    info.eq_bands = bands;
+                }
+                any = true;
+            }
+        }
+
+        if self.id == "logitech-g903" && info.programmable_buttons.is_empty() {
+            info.programmable_buttons = g903_default_programmable_buttons();
+            any = true;
+        }
+
+        if any {
+            self.cached_tuning = Some(info.clone());
+            Some(info)
+        } else {
+            self.cached_tuning.clone()
+        }
+    }
+}
+
 
 fn decode_rawxy_event(buf: &[u8]) -> Option<rgb_core::DivertedInputEvent> {
     if buf.len() < 8 {
