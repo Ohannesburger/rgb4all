@@ -2143,57 +2143,72 @@ fn is_extended_vk(vk: u16) -> bool {
     )
 }
 
+#[cfg(windows)]
+mod win_send_input {
+    use std::mem::size_of;
+
+    pub const INPUT_MOUSE: u32 = 0;
+    pub const INPUT_KEYBOARD: u32 = 1;
+    pub const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
+    pub const KEYEVENTF_KEYUP: u32 = 0x0002;
+    pub const MOUSEEVENTF_WHEEL: u32 = 0x0800;
+    pub const MOUSEEVENTF_HWHEEL: u32 = 0x1000;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct KeybdInput {
+        pub w_vk: u16,
+        pub w_scan: u16,
+        pub dw_flags: u32,
+        pub time: u32,
+        pub dw_extra_info: usize,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct MouseInput {
+        pub dx: i32,
+        pub dy: i32,
+        pub mouse_data: u32,
+        pub dw_flags: u32,
+        pub time: u32,
+        pub dw_extra_info: usize,
+    }
+
+    #[repr(C)]
+    pub union InputUnion {
+        pub ki: KeybdInput,
+        pub mi: MouseInput,
+    }
+
+    #[repr(C)]
+    pub struct Input {
+        pub input_type: u32,
+        pub u: InputUnion,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
+    }
+
+    pub fn send(inp: &Input) -> bool {
+        unsafe { SendInput(1, inp, size_of::<Input>() as i32) == 1 }
+    }
+}
+
 /// Send a single keyboard down/up event via Win32 `SendInput`.
 pub fn send_key_event(vk: u16, is_down: bool) -> bool {
     #[cfg(windows)]
     {
-        use std::mem::size_of;
-        const INPUT_KEYBOARD: u32 = 1;
-        const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
-        const KEYEVENTF_KEYUP: u32 = 0x0002;
-
-        #[repr(C)]
-        #[derive(Clone, Copy)]
-        struct KeybdInput {
-            w_vk: u16,
-            w_scan: u16,
-            dw_flags: u32,
-            time: u32,
-            dw_extra_info: usize,
-        }
-        #[repr(C)]
-        #[derive(Clone, Copy)]
-        struct MouseInputPad {
-            dx: i32,
-            dy: i32,
-            mouse_data: u32,
-            dw_flags: u32,
-            time: u32,
-            dw_extra_info: usize,
-        }
-        #[repr(C)]
-        union InputUnion {
-            ki: KeybdInput,
-            _mi: MouseInputPad,
-        }
-        #[repr(C)]
-        struct Input {
-            input_type: u32,
-            u: InputUnion,
-        }
-        #[link(name = "user32")]
-        extern "system" {
-            fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
-        }
-
-        let mut flags = if is_down { 0 } else { KEYEVENTF_KEYUP };
+        let mut flags = if is_down { 0 } else { win_send_input::KEYEVENTF_KEYUP };
         if is_extended_vk(vk) {
-            flags |= KEYEVENTF_EXTENDEDKEY;
+            flags |= win_send_input::KEYEVENTF_EXTENDEDKEY;
         }
-        let inp = Input {
-            input_type: INPUT_KEYBOARD,
-            u: InputUnion {
-                ki: KeybdInput {
+        let inp = win_send_input::Input {
+            input_type: win_send_input::INPUT_KEYBOARD,
+            u: win_send_input::InputUnion {
+                ki: win_send_input::KeybdInput {
                     w_vk: vk,
                     w_scan: 0,
                     dw_flags: flags,
@@ -2202,7 +2217,7 @@ pub fn send_key_event(vk: u16, is_down: bool) -> bool {
                 },
             },
         };
-        unsafe { SendInput(1, &inp, size_of::<Input>() as i32) == 1 }
+        win_send_input::send(&inp)
     }
     #[cfg(not(windows))]
     {
@@ -2215,59 +2230,24 @@ pub fn send_key_event(vk: u16, is_down: bool) -> bool {
 pub fn send_mouse_wheel(delta: i32, horizontal: bool) -> bool {
     #[cfg(windows)]
     {
-        use std::mem::size_of;
-        const INPUT_MOUSE: u32 = 0;
-        const MOUSEEVENTF_WHEEL: u32 = 0x0800;
-        const MOUSEEVENTF_HWHEEL: u32 = 0x1000;
-
-        #[repr(C)]
-        #[derive(Clone, Copy)]
-        struct MouseInput {
-            dx: i32,
-            dy: i32,
-            mouse_data: u32,
-            dw_flags: u32,
-            time: u32,
-            dw_extra_info: usize,
-        }
-        #[repr(C)]
-        #[derive(Clone, Copy)]
-        struct KeybdInputPad {
-            w_vk: u16,
-            w_scan: u16,
-            dw_flags: u32,
-            time: u32,
-            dw_extra_info: usize,
-        }
-        #[repr(C)]
-        union InputUnion {
-            mi: MouseInput,
-            _ki: KeybdInputPad,
-        }
-        #[repr(C)]
-        struct Input {
-            input_type: u32,
-            u: InputUnion,
-        }
-        #[link(name = "user32")]
-        extern "system" {
-            fn SendInput(c_inputs: u32, p_inputs: *const Input, cb_size: i32) -> u32;
-        }
-
-        let inp = Input {
-            input_type: INPUT_MOUSE,
-            u: InputUnion {
-                mi: MouseInput {
+        let inp = win_send_input::Input {
+            input_type: win_send_input::INPUT_MOUSE,
+            u: win_send_input::InputUnion {
+                mi: win_send_input::MouseInput {
                     dx: 0,
                     dy: 0,
                     mouse_data: delta as u32,
-                    dw_flags: if horizontal { MOUSEEVENTF_HWHEEL } else { MOUSEEVENTF_WHEEL },
+                    dw_flags: if horizontal {
+                        win_send_input::MOUSEEVENTF_HWHEEL
+                    } else {
+                        win_send_input::MOUSEEVENTF_WHEEL
+                    },
                     time: 0,
                     dw_extra_info: 0,
                 },
             },
         };
-        unsafe { SendInput(1, &inp, size_of::<Input>() as i32) == 1 }
+        win_send_input::send(&inp)
     }
     #[cfg(not(windows))]
     {

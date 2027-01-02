@@ -357,7 +357,7 @@ fn compute_skip_logi_targets(engine_ids: &[&str]) -> (HashSet<u16>, HashSet<(u16
             skip_pids.extend([0x0ABAu16, 0x0B0Du16]);
         }
         if low.contains("g733") {
-            skip_pids.push(0x0AB5u16);
+            skip_pids.insert(0x0AB5u16);
         }
         if let Some(rest) = low.strip_prefix("logitech-") {
             if rest.len() == 4 {
