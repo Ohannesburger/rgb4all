@@ -3,6 +3,8 @@ import {
   Activity,
   AlertTriangle,
   Bluetooth,
+  ChevronDown,
+  ChevronRight,
   Cpu,
   Flame,
   HardDrive,
@@ -56,6 +58,7 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   const [telemetry, setTelemetry] = useState<PcTelemetrySnapshot | null>(null);
   const [pawnioFound, setPawnioFound] = useState<boolean | null>(null);
   const [lhmFound, setLhmFound] = useState<boolean | null>(null);
+  const [receiversOpen, setReceiversOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -104,7 +107,12 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
   }, [devices, category, brandFilter, initialKindFilter]);
 
   const rgbList = filtered.filter((d) => d.info.zones.length > 0);
-  const nonRgbList = filtered.filter((d) => d.info.zones.length === 0);
+  const isUsbReceiver = (d: DeviceSnapshot) => {
+    const low = `${d.info.name} ${d.info.id} ${d.info.note ?? ""}`.toLowerCase();
+    return low.includes("receiver") || low.includes("dongle") || low.includes("unifying");
+  };
+  const nonRgbList = filtered.filter((d) => d.info.zones.length === 0 && !isUsbReceiver(d));
+  const receiverList = filtered.filter((d) => d.info.zones.length === 0 && isUsbReceiver(d));
 
   async function handleRefresh() {
     setRefreshing(true);
@@ -456,6 +464,23 @@ export const DevicesPage: React.FC<DevicesPageProps> = ({
         <div className="space-y-4">
           {renderSection(t.rgbDevices, rgbList)}
           {renderSection(t.nonRgbDevices, nonRgbList)}
+          {receiverList.length > 0 && (
+            <section className="space-y-3">
+              <button
+                type="button"
+                onClick={() => setReceiversOpen((v) => !v)}
+                className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                {receiversOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <Usb size={14} />
+                <span>
+                  {lang === "tr" ? "USB Alıcılar & Dongle'lar" : "USB Receivers & Dongles"} ({receiverList.length})
+                </span>
+              </button>
+              {receiversOpen && renderSection(lang === "tr" ? "Bağlı USB Alıcılar" : "Connected USB Receivers", receiverList)}
+            </section>
+          )}
         </div>
       )}
     </div>

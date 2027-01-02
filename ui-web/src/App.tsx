@@ -249,7 +249,7 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.6-beta.1";
+  const version = status?.version || bootstrap?.version || "0.8.6-beta.2";
 
   return (
     <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>

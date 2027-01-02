@@ -296,12 +296,29 @@ export interface MouseTuningPatch {
   thumbwheel_inverted?: boolean;
 }
 
+export interface AudioFormatSpec {
+  channels: number;
+  bits_per_sample: number;
+  sample_rate_hz: number;
+  label: string;
+}
+
+export interface AudioEndpointInfo {
+  id: string;
+  name: string;
+  is_default: boolean;
+  format?: AudioFormatSpec | null;
+  available_formats: AudioFormatSpec[];
+}
+
 export interface SystemAudioState {
   system_volume?: number | null;
   system_muted?: boolean | null;
   mic_level?: number | null;
   mic_muted?: boolean | null;
   backend: string;
+  output_endpoints?: AudioEndpointInfo[];
+  input_endpoints?: AudioEndpointInfo[];
 }
 
 export interface SystemAudioPatch {
@@ -309,6 +326,10 @@ export interface SystemAudioPatch {
   system_muted?: boolean;
   mic_level?: number;
   mic_muted?: boolean;
+  default_output_id?: string;
+  default_input_id?: string;
+  output_format?: AudioFormatSpec;
+  input_format?: AudioFormatSpec;
 }
 
 export interface CustomVoicePreset {
@@ -721,7 +742,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.6-beta.1",
+    version: "0.8.6-beta.2",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -940,6 +961,15 @@ export const getSystemAudio = () => daemonRequest<SystemAudioState>("GET", "/api
 
 export const patchSystemAudio = (patch: SystemAudioPatch) =>
   daemonRequest<SystemAudioState>("POST", "/api/audio/system", patch);
+
+export const playAudioTestTone = () =>
+  daemonRequest<{ ok: boolean }>("POST", "/api/audio/test");
+
+export const getScrollLines = () =>
+  daemonRequest<{ lines: number }>("GET", "/api/mouse/scroll-lines");
+
+export const setScrollLines = (lines: number) =>
+  daemonRequest<{ lines: number }>("POST", "/api/mouse/scroll-lines", { lines });
 
 export const getEqApoStatus = () =>
   daemonRequest<EqualizerApoStatus>("GET", "/api/audio/eq-apo");

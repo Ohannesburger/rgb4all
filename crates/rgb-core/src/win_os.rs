@@ -2151,8 +2151,18 @@ mod win_send_input {
     pub const INPUT_KEYBOARD: u32 = 1;
     pub const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
     pub const KEYEVENTF_KEYUP: u32 = 0x0002;
+    pub const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
+    pub const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
+    pub const MOUSEEVENTF_RIGHTDOWN: u32 = 0x0008;
+    pub const MOUSEEVENTF_RIGHTUP: u32 = 0x0010;
+    pub const MOUSEEVENTF_MIDDLEDOWN: u32 = 0x0020;
+    pub const MOUSEEVENTF_MIDDLEUP: u32 = 0x0040;
+    pub const MOUSEEVENTF_XDOWN: u32 = 0x0080;
+    pub const MOUSEEVENTF_XUP: u32 = 0x0100;
     pub const MOUSEEVENTF_WHEEL: u32 = 0x0800;
     pub const MOUSEEVENTF_HWHEEL: u32 = 0x1000;
+    pub const XBUTTON1: u32 = 0x0001;
+    pub const XBUTTON2: u32 = 0x0002;
 
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -2252,6 +2262,114 @@ pub fn send_mouse_wheel(delta: i32, horizontal: bool) -> bool {
     #[cfg(not(windows))]
     {
         let _ = (delta, horizontal);
+        false
+    }
+}
+
+/// Send a full mouse button click (down + up) via Win32 `SendInput`.
+pub fn send_mouse_button(btn: crate::MouseButtonKind) -> bool {
+    #[cfg(windows)]
+    {
+        let (down_flag, up_flag, xdata) = match btn {
+            crate::MouseButtonKind::Left => (
+                win_send_input::MOUSEEVENTF_LEFTDOWN,
+                win_send_input::MOUSEEVENTF_LEFTUP,
+                0,
+            ),
+            crate::MouseButtonKind::Right => (
+                win_send_input::MOUSEEVENTF_RIGHTDOWN,
+                win_send_input::MOUSEEVENTF_RIGHTUP,
+                0,
+            ),
+            crate::MouseButtonKind::Middle => (
+                win_send_input::MOUSEEVENTF_MIDDLEDOWN,
+                win_send_input::MOUSEEVENTF_MIDDLEUP,
+                0,
+            ),
+            crate::MouseButtonKind::Back => (
+                win_send_input::MOUSEEVENTF_XDOWN,
+                win_send_input::MOUSEEVENTF_XUP,
+                win_send_input::XBUTTON1,
+            ),
+            crate::MouseButtonKind::Forward => (
+                win_send_input::MOUSEEVENTF_XDOWN,
+                win_send_input::MOUSEEVENTF_XUP,
+                win_send_input::XBUTTON2,
+            ),
+        };
+        let mk = |flags: u32| win_send_input::Input {
+            input_type: win_send_input::INPUT_MOUSE,
+            u: win_send_input::InputUnion {
+                mi: win_send_input::MouseInput {
+                    dx: 0,
+                    dy: 0,
+                    mouse_data: xdata,
+                    dw_flags: flags,
+                    time: 0,
+                    dw_extra_info: 0,
+                },
+            },
+        };
+        win_send_input::send(&mk(down_flag)) && win_send_input::send(&mk(up_flag))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = btn;
+        false
+    }
+}
+
+/// Read the Windows mouse wheel scroll sensitivity (lines per notch, `SPI_GETWHEELSCROLLLINES`).
+pub fn get_mouse_wheel_scroll_lines() -> u32 {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        #[link(name = "user32")]
+        extern "system" {
+            fn SystemParametersInfoW(ui_action: u32, ui_param: u32, pv_param: *mut c_void, f_win_ini: u32) -> i32;
+        }
+        const SPI_GETWHEELSCROLLLINES: u32 = 0x0068;
+        let mut lines: u32 = 3;
+        let ok = unsafe {
+            SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, (&mut lines as *mut u32).cast(), 0)
+        };
+        if ok != 0 {
+            lines
+        } else {
+            3
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        3
+    }
+}
+
+/// Set the Windows mouse wheel scroll sensitivity (lines per notch, `SPI_SETWHEELSCROLLLINES`).
+pub fn set_mouse_wheel_scroll_lines(lines: u32) -> bool {
+    #[cfg(windows)]
+    {
+        use std::ffi::c_void;
+        #[link(name = "user32")]
+        extern "system" {
+            fn SystemParametersInfoW(ui_action: u32, ui_param: u32, pv_param: *mut c_void, f_win_ini: u32) -> i32;
+        }
+        const SPI_SETWHEELSCROLLLINES: u32 = 0x0069;
+        const SPIF_UPDATEINIFILE: u32 = 0x01;
+        const SPIF_SENDCHANGE: u32 = 0x02;
+        let clamped = lines.clamp(1, 20);
+        unsafe {
+            SystemParametersInfoW(
+                SPI_SETWHEELSCROLLLINES,
+                clamped,
+                std::ptr::null_mut(),
+                SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+            ) != 0
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = lines;
         false
     }
 }
@@ -2593,24 +2711,166 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
             data3: 0x4546,
             data4: [0x97, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A],
         };
+        const CLSID_POLICY_CONFIG: Guid = Guid {
+            data1: 0x870A_F99C,
+            data2: 0x171D,
+            data3: 0x4F9E,
+            data4: [0xAF, 0x0D, 0xE6, 0x3D, 0xF4, 0x0C, 0x2B, 0xC9],
+        };
+        const IID_IPOLICY_CONFIG: Guid = Guid {
+            data1: 0xF867_9F50,
+            data2: 0x850A,
+            data3: 0x41CF,
+            data4: [0x9C, 0x72, 0x43, 0x0F, 0x29, 0x02, 0x90, 0xC8],
+        };
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct PropertyKey {
+            fmtid: Guid,
+            pid: u32,
+        }
+        const PKEY_DEVICE_FRIENDLY_NAME: PropertyKey = PropertyKey {
+            fmtid: Guid {
+                data1: 0xA45C_254E,
+                data2: 0xDF1C,
+                data3: 0x4EFD,
+                data4: [0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0],
+            },
+            pid: 14,
+        };
+        const PKEY_AUDIO_ENGINE_DEVICE_FORMAT: PropertyKey = PropertyKey {
+            fmtid: Guid {
+                data1: 0xF19F_064D,
+                data2: 0x082C,
+                data3: 0x4E27,
+                data4: [0xBC, 0x73, 0x68, 0x82, 0xA1, 0xBB, 0x8E, 0x4C],
+            },
+            pid: 0,
+        };
+
+        #[repr(C)]
+        struct PropVariant {
+            vt: u16,
+            r1: u16,
+            r2: u16,
+            r3: u16,
+            data: [u64; 2],
+        }
+        impl Default for PropVariant {
+            fn default() -> Self {
+                Self {
+                    vt: 0,
+                    r1: 0,
+                    r2: 0,
+                    r3: 0,
+                    data: [0, 0],
+                }
+            }
+        }
+
+        #[repr(C, packed)]
+        #[derive(Clone, Copy)]
+        struct WaveFormatExtensible {
+            w_format_tag: u16,
+            n_channels: u16,
+            n_samples_per_sec: u32,
+            n_avg_bytes_per_sec: u32,
+            n_block_align: u16,
+            w_bits_per_sample: u16,
+            cb_size: u16,
+            w_valid_bits_per_sample: u16,
+            dw_channel_mask: u32,
+            sub_format: Guid,
+        }
 
         type CoInitExFn = unsafe extern "system" fn(*mut c_void, u32) -> i32;
         type CoCreateInstFn =
             unsafe extern "system" fn(*const Guid, *mut c_void, u32, *const Guid, *mut *mut c_void) -> i32;
+        type CoTaskMemFreeFn = unsafe extern "system" fn(*const c_void);
+        type PropVariantClearFn = unsafe extern "system" fn(*mut PropVariant) -> i32;
         type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+        type EnumEndpointsFn =
+            unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
         type GetDefaultEndpointFn =
             unsafe extern "system" fn(*mut c_void, u32, u32, *mut *mut c_void) -> i32;
+        type GetCountFn = unsafe extern "system" fn(*mut c_void, *mut u32) -> i32;
+        type ItemFn = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32;
         type ActivateFn =
             unsafe extern "system" fn(*mut c_void, *const Guid, u32, *mut c_void, *mut *mut c_void) -> i32;
+        type OpenPropStoreFn = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32;
+        type GetIdFn = unsafe extern "system" fn(*mut c_void, *mut *mut u16) -> i32;
+        type PropGetValueFn =
+            unsafe extern "system" fn(*mut c_void, *const PropertyKey, *mut PropVariant) -> i32;
         type SetMasterScalarFn =
             unsafe extern "system" fn(*mut c_void, f32, *const Guid) -> i32;
         type GetMasterScalarFn = unsafe extern "system" fn(*mut c_void, *mut f32) -> i32;
         type SetMuteFn = unsafe extern "system" fn(*mut c_void, i32, *const Guid) -> i32;
         type GetMuteFn = unsafe extern "system" fn(*mut c_void, *mut i32) -> i32;
+        type SetDefaultEndpointFn = unsafe extern "system" fn(*mut c_void, *const u16, u32) -> i32;
+        type SetDeviceFormatFn = unsafe extern "system" fn(
+            *mut c_void,
+            *const u16,
+            *const WaveFormatExtensible,
+            *const WaveFormatExtensible,
+        ) -> i32;
 
         extern "system" {
             fn LoadLibraryA(lp_lib_file_name: *const i8) -> *mut c_void;
             fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const i8) -> *mut c_void;
+        }
+
+        fn fmt_label(ch: u16, bits: u16, rate: u32) -> String {
+            let quality = match rate {
+                16000 => " (Tape Recorder)",
+                22050 => " (AM Radio)",
+                32000 => " (FM Radio)",
+                44100 => " (CD Quality)",
+                48000 => " (DVD Quality)",
+                96000 => " (Studio Quality)",
+                _ => "",
+            };
+            format!("{ch}ch, {bits} bit, {rate} Hz{quality}")
+        }
+
+        fn default_formats_for_flow(is_capture: bool, current: Option<&crate::AudioFormatSpec>) -> Vec<crate::AudioFormatSpec> {
+            let presets: &[(u16, u16, u32)] = if is_capture {
+                &[
+                    (1, 16, 16000),
+                    (1, 16, 44100),
+                    (1, 16, 48000),
+                    (2, 16, 44100),
+                    (2, 16, 48000),
+                    (1, 24, 48000),
+                ]
+            } else {
+                &[
+                    (2, 16, 44100),
+                    (2, 16, 48000),
+                    (2, 24, 44100),
+                    (2, 24, 48000),
+                    (2, 24, 96000),
+                ]
+            };
+            let mut out: Vec<crate::AudioFormatSpec> = presets
+                .iter()
+                .map(|&(ch, bits, rate)| crate::AudioFormatSpec {
+                    channels: ch,
+                    bits_per_sample: bits,
+                    sample_rate_hz: rate,
+                    label: fmt_label(ch, bits, rate),
+                })
+                .collect();
+            if let Some(cur) = current {
+                if !out.iter().any(|f| {
+                    f.channels == cur.channels
+                        && f.bits_per_sample == cur.bits_per_sample
+                        && f.sample_rate_hz == cur.sample_rate_hz
+                }) {
+                    out.insert(0, cur.clone());
+                }
+            }
+            out
         }
 
         let mut state = crate::SystemAudioState {
@@ -2626,12 +2886,16 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
             }
             let p_init = GetProcAddress(ole32, c"CoInitializeEx".as_ptr().cast());
             let p_create = GetProcAddress(ole32, c"CoCreateInstance".as_ptr().cast());
+            let p_free = GetProcAddress(ole32, c"CoTaskMemFree".as_ptr().cast());
+            let p_pv_clear = GetProcAddress(ole32, c"PropVariantClear".as_ptr().cast());
             if p_init.is_null() || p_create.is_null() {
                 state.backend = "Unavailable".to_string();
                 return state;
             }
             let co_init = std::mem::transmute::<*mut c_void, CoInitExFn>(p_init);
             let co_create = std::mem::transmute::<*mut c_void, CoCreateInstFn>(p_create);
+            let co_free = (!p_free.is_null()).then(|| std::mem::transmute::<*mut c_void, CoTaskMemFreeFn>(p_free));
+            let pv_clear = (!p_pv_clear.is_null()).then(|| std::mem::transmute::<*mut c_void, PropVariantClearFn>(p_pv_clear));
             let _ = co_init(null_mut(), 0x2); // COINIT_APARTMENTTHREADED
 
             let mut enum_ptr: *mut c_void = null_mut();
@@ -2648,8 +2912,204 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
 
             let enum_vtbl = *(enum_ptr as *const *const *mut c_void);
             let enum_release = std::mem::transmute::<*mut c_void, ReleaseFn>(*enum_vtbl.add(2));
+            let enum_eps = std::mem::transmute::<*mut c_void, EnumEndpointsFn>(*enum_vtbl.add(3));
             let get_default =
                 std::mem::transmute::<*mut c_void, GetDefaultEndpointFn>(*enum_vtbl.add(4));
+
+            let read_pwstr = |pw: *mut u16| -> String {
+                if pw.is_null() {
+                    return String::new();
+                }
+                let mut len = 0usize;
+                while *pw.add(len) != 0 && len < 1024 {
+                    len += 1;
+                }
+                String::from_utf16_lossy(std::slice::from_raw_parts(pw, len))
+            };
+
+            let get_default_id = |flow: u32| -> String {
+                let mut d: *mut c_void = null_mut();
+                if get_default(enum_ptr, flow, 0, &mut d) < 0 || d.is_null() {
+                    return String::new();
+                }
+                let d_vtbl = *(d as *const *const *mut c_void);
+                let d_rel = std::mem::transmute::<*mut c_void, ReleaseFn>(*d_vtbl.add(2));
+                let d_id = std::mem::transmute::<*mut c_void, GetIdFn>(*d_vtbl.add(5));
+                let mut pw: *mut u16 = null_mut();
+                let mut out = String::new();
+                if d_id(d, &mut pw) >= 0 && !pw.is_null() {
+                    out = read_pwstr(pw);
+                    if let Some(f) = co_free {
+                        f(pw.cast());
+                    }
+                }
+                d_rel(d);
+                out
+            };
+
+            // Apply requested default endpoint / format changes via IPolicyConfig before reading back
+            let mut def_out_id = get_default_id(0);
+            let mut def_in_id = get_default_id(1);
+            let need_policy = patch.default_output_id.is_some()
+                || patch.default_input_id.is_some()
+                || patch.output_format.is_some()
+                || patch.input_format.is_some();
+            if need_policy {
+                let mut pol: *mut c_void = null_mut();
+                if co_create(&CLSID_POLICY_CONFIG, null_mut(), 1 | 4 | 16, &IID_IPOLICY_CONFIG, &mut pol) >= 0
+                    && !pol.is_null()
+                {
+                    let pol_vtbl = *(pol as *const *const *mut c_void);
+                    let pol_rel = std::mem::transmute::<*mut c_void, ReleaseFn>(*pol_vtbl.add(2));
+                    let set_fmt = std::mem::transmute::<*mut c_void, SetDeviceFormatFn>(*pol_vtbl.add(11));
+                    let set_def = std::mem::transmute::<*mut c_void, SetDefaultEndpointFn>(*pol_vtbl.add(13));
+
+                    if let Some(ref oid) = patch.default_output_id {
+                        let w: Vec<u16> = oid.encode_utf16().chain(Some(0)).collect();
+                        for role in [0u32, 1u32, 2u32] {
+                            let _ = set_def(pol, w.as_ptr(), role);
+                        }
+                        def_out_id = oid.clone();
+                    }
+                    if let Some(ref iid) = patch.default_input_id {
+                        let w: Vec<u16> = iid.encode_utf16().chain(Some(0)).collect();
+                        for role in [0u32, 1u32, 2u32] {
+                            let _ = set_def(pol, w.as_ptr(), role);
+                        }
+                        def_in_id = iid.clone();
+                    }
+                    let apply_fmt = |target_id: &str, spec: &crate::AudioFormatSpec| {
+                        if target_id.is_empty() || spec.channels == 0 || spec.bits_per_sample == 0 || spec.sample_rate_hz == 0 {
+                            return;
+                        }
+                        let ch = spec.channels;
+                        let bits = spec.bits_per_sample;
+                        let rate = spec.sample_rate_hz;
+                        let align = ch.saturating_mul(bits / 8);
+                        let wf = WaveFormatExtensible {
+                            w_format_tag: 0xFFFE,
+                            n_channels: ch,
+                            n_samples_per_sec: rate,
+                            n_avg_bytes_per_sec: rate.saturating_mul(align as u32),
+                            n_block_align: align,
+                            w_bits_per_sample: bits,
+                            cb_size: 22,
+                            w_valid_bits_per_sample: bits,
+                            dw_channel_mask: if ch == 1 { 4 } else { 3 },
+                            sub_format: Guid {
+                                data1: 0x0000_0001,
+                                data2: 0x0000,
+                                data3: 0x0010,
+                                data4: [0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71],
+                            },
+                        };
+                        let w: Vec<u16> = target_id.encode_utf16().chain(Some(0)).collect();
+                        let _ = set_fmt(pol, w.as_ptr(), &wf, &wf);
+                    };
+                    if let Some(ref ofmt) = patch.output_format {
+                        apply_fmt(&def_out_id, ofmt);
+                    }
+                    if let Some(ref ifmt) = patch.input_format {
+                        apply_fmt(&def_in_id, ifmt);
+                    }
+                    pol_rel(pol);
+                }
+            }
+
+            let list_flow = |flow: u32, default_id: &str| -> Vec<crate::AudioEndpointInfo> {
+                let mut col: *mut c_void = null_mut();
+                if enum_eps(enum_ptr, flow, 1, &mut col) < 0 || col.is_null() {
+                    return Vec::new();
+                }
+                let col_vtbl = *(col as *const *const *mut c_void);
+                let col_rel = std::mem::transmute::<*mut c_void, ReleaseFn>(*col_vtbl.add(2));
+                let get_cnt = std::mem::transmute::<*mut c_void, GetCountFn>(*col_vtbl.add(3));
+                let item_fn = std::mem::transmute::<*mut c_void, ItemFn>(*col_vtbl.add(4));
+                let mut cnt = 0u32;
+                let mut eps = Vec::new();
+                if get_cnt(col, &mut cnt) >= 0 {
+                    for i in 0..cnt {
+                        let mut dev: *mut c_void = null_mut();
+                        if item_fn(col, i, &mut dev) < 0 || dev.is_null() {
+                            continue;
+                        }
+                        let dev_vtbl = *(dev as *const *const *mut c_void);
+                        let dev_rel = std::mem::transmute::<*mut c_void, ReleaseFn>(*dev_vtbl.add(2));
+                        let open_ps = std::mem::transmute::<*mut c_void, OpenPropStoreFn>(*dev_vtbl.add(4));
+                        let get_id = std::mem::transmute::<*mut c_void, GetIdFn>(*dev_vtbl.add(5));
+
+                        let mut pw: *mut u16 = null_mut();
+                        let mut id = String::new();
+                        if get_id(dev, &mut pw) >= 0 && !pw.is_null() {
+                            id = read_pwstr(pw);
+                            if let Some(f) = co_free {
+                                f(pw.cast());
+                            }
+                        }
+
+                        let mut name = id.clone();
+                        let mut format: Option<crate::AudioFormatSpec> = None;
+                        let mut ps: *mut c_void = null_mut();
+                        if open_ps(dev, 0, &mut ps) >= 0 && !ps.is_null() {
+                            let ps_vtbl = *(ps as *const *const *mut c_void);
+                            let ps_rel = std::mem::transmute::<*mut c_void, ReleaseFn>(*ps_vtbl.add(2));
+                            let ps_get = std::mem::transmute::<*mut c_void, PropGetValueFn>(*ps_vtbl.add(5));
+
+                            let mut pv_name = PropVariant::default();
+                            if ps_get(ps, &PKEY_DEVICE_FRIENDLY_NAME, &mut pv_name) >= 0 && pv_name.vt == 31 {
+                                let p = pv_name.data[0] as *mut u16;
+                                let s = read_pwstr(p);
+                                if !s.is_empty() {
+                                    name = s;
+                                }
+                            }
+                            if let Some(cl) = pv_clear {
+                                let _ = cl(&mut pv_name);
+                            }
+
+                            let mut pv_fmt = PropVariant::default();
+                            if ps_get(ps, &PKEY_AUDIO_ENGINE_DEVICE_FORMAT, &mut pv_fmt) >= 0 && pv_fmt.vt == 65 {
+                                let sz = (pv_fmt.data[0] & 0xFFFF_FFFF) as usize;
+                                let ptr = pv_fmt.data[1] as *const u8;
+                                if sz >= 16 && !ptr.is_null() {
+                                    let bytes = std::slice::from_raw_parts(ptr, 16);
+                                    let ch = u16::from_le_bytes([bytes[2], bytes[3]]);
+                                    let rate = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+                                    let bits = u16::from_le_bytes([bytes[14], bytes[15]]);
+                                    if ch > 0 && rate > 0 && bits > 0 {
+                                        format = Some(crate::AudioFormatSpec {
+                                            channels: ch,
+                                            bits_per_sample: bits,
+                                            sample_rate_hz: rate,
+                                            label: fmt_label(ch, bits, rate),
+                                        });
+                                    }
+                                }
+                            }
+                            if let Some(cl) = pv_clear {
+                                let _ = cl(&mut pv_fmt);
+                            }
+                            ps_rel(ps);
+                        }
+                        dev_rel(dev);
+                        if !id.is_empty() {
+                            let available_formats = default_formats_for_flow(flow == 1, format.as_ref());
+                            eps.push(crate::AudioEndpointInfo {
+                                is_default: id == default_id,
+                                id,
+                                name,
+                                format,
+                                available_formats,
+                            });
+                        }
+                    }
+                }
+                col_rel(col);
+                eps
+            };
+
+            state.output_endpoints = list_flow(0, &def_out_id);
+            state.input_endpoints = list_flow(1, &def_in_id);
 
             let handle_flow = |data_flow: u32,
                                set_vol: Option<u8>,
@@ -2724,6 +3184,48 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
     {
         let _ = patch;
         crate::SystemAudioState::default()
+    }
+}
+
+/// Play a short pleasant chime on the current default Windows output device (`winmm!PlaySoundW`).
+pub fn play_audio_test_tone() -> Result<()> {
+    #[cfg(windows)]
+    {
+        #[link(name = "winmm")]
+        extern "system" {
+            fn PlaySoundW(psz_sound: *const u8, hmod: *mut std::ffi::c_void, fdw_sound: u32) -> i32;
+        }
+        const SND_SYNC: u32 = 0x0000;
+        const SND_NODEFAULT: u32 = 0x0002;
+        const SND_MEMORY: u32 = 0x0004;
+
+        let sample_rate = 44100u32;
+        let total_samples = (sample_rate / 2) as usize; // 0.50s
+        let mut samples = Vec::with_capacity(total_samples);
+        for i in 0..total_samples {
+            let t = i as f32 / sample_rate as f32;
+            let freq = if t < 0.22 { 523.25 } else { 659.25 }; // C5 -> E5 chime
+            let seg_t = if t < 0.22 { t } else { t - 0.22 };
+            let env = (seg_t / 0.015).min(1.0) * ((-seg_t * 8.0).exp());
+            let v = (2.0 * std::f32::consts::PI * freq * t).sin() * env * 0.28;
+            samples.push((v * 32767.0) as i16);
+        }
+        let wav = encode_pcm16_mono_wav(&samples, sample_rate);
+        let ok = unsafe {
+            PlaySoundW(
+                wav.as_ptr(),
+                std::ptr::null_mut(),
+                SND_MEMORY | SND_SYNC | SND_NODEFAULT,
+            )
+        };
+        if ok == 0 {
+            anyhow::bail!("PlaySoundW failed");
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        anyhow::bail!("Audio test tone is only supported on Windows")
     }
 }
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.8.6-beta.2] - 2027-01-02
+
+### Controls & Pointer Consolidation, Scroll/Thumbwheel Sensitivity, Gesture Mouse Clicks, Page Nav & Live Windows Audio Output/Input Settings
+- **Unified Mouse Controls & Pointer (`DeviceDetailPage.tsx`):** Merged `Buttons` and `Pointer` into a single `Controls & Pointer` tab for mice, and deduplicated `Standard Action` vs `Gesture (rawXY)` editing with a clean mode switcher.
+- **Mouse Clicks & Page Back/Forward (`actions.rs`, `win_os.rs`, `DeviceDetailPage.tsx`):** Added `Left/Right/Middle/Back/Forward` mouse click presets (available in Gesture Click & slots) via Win32 `SendInput`, plus `Page Back (Alt+←)` and `Page Forward (Alt+→)` browser/Explorer navigation presets.
+- **Scroll Wheel & Thumbwheel Sensitivity (`win_os.rs`, `server.rs`, `actions.rs`, `DeviceDetailPage.tsx`):** Added Windows `Scroll Wheel Sensitivity` slider (`SPI_SETWHEELSCROLLLINES`, 1–20 lines), exposed `Thumbwheel Sensitivity` slider across all active modes (`Volume`, `TabSwitch`, `Zoom`, `Custom`), and doubled `Thumbwheel Volume` step responsiveness.
+- **USB Receivers Placement (`BatteryPage.tsx`, `DevicesPage.tsx`):** Filtered USB receivers/dongles out of the Battery page and placed them in a collapsible `USB Receivers & Dongles` section under Hardware → Peripherals.
+- **Windows Output & Input Audio Settings (`win_os.rs`, `server.rs`, `DeviceDetailPage.tsx`):** Added live default device selection, Windows audio format switching (`IPolicyConfig::SetDeviceFormat`), output **Test** chime (`PlaySoundW`), and Output/Input volume controls.
+
 ## [v0.8.6-beta.1] - 2027-01-02
 
 ### Security & Performance Audit, Wireless Battery Fix, Zero-Flash Startup, Universal `0x1B04` Gesture & `0x2150` Thumbwheel, Unified Settings Card

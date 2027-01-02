@@ -79,7 +79,17 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
   const activeDevices: BatteryDeviceCard[] = [];
   const passiveDevices: BatteryDeviceCard[] = [];
 
+  const isUsbReceiverCard = (dev: BatteryDeviceCard) => {
+    const low = `${dev.name} ${dev.id}`.toLowerCase();
+    return (
+      low.includes("receiver") ||
+      low.includes("dongle") ||
+      low.includes("unifying")
+    );
+  };
+
   for (const dev of snapshot.devices) {
+    if (isUsbReceiverCard(dev)) continue;
     const isRecent = dev.last_seen_epoch_sec > 0 && nowSec - dev.last_seen_epoch_sec <= DAY_SEC;
     const isLiveState = dev.state === "Charging" || dev.state === "Full" || dev.state === "Discharging" || dev.state === "Wired";
     if (isRecent || (isLiveState && dev.state !== "Offline")) {

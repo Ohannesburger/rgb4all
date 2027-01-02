@@ -414,6 +414,35 @@ impl Default for ThumbWheelConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButtonKind {
+    Left,
+    Right,
+    Middle,
+    Back,
+    Forward,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioFormatSpec {
+    pub channels: u16,
+    pub bits_per_sample: u16,
+    pub sample_rate_hz: u32,
+    #[serde(default)]
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AudioEndpointInfo {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub format: Option<AudioFormatSpec>,
+    #[serde(default)]
+    pub available_formats: Vec<AudioFormatSpec>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SystemAudioState {
     pub system_volume: Option<u8>,
@@ -422,6 +451,10 @@ pub struct SystemAudioState {
     pub mic_muted: Option<bool>,
     #[serde(default)]
     pub backend: String,
+    #[serde(default)]
+    pub output_endpoints: Vec<AudioEndpointInfo>,
+    #[serde(default)]
+    pub input_endpoints: Vec<AudioEndpointInfo>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -430,6 +463,14 @@ pub struct SystemAudioPatch {
     pub system_muted: Option<bool>,
     pub mic_level: Option<u8>,
     pub mic_muted: Option<bool>,
+    #[serde(default)]
+    pub default_output_id: Option<String>,
+    #[serde(default)]
+    pub default_input_id: Option<String>,
+    #[serde(default)]
+    pub output_format: Option<AudioFormatSpec>,
+    #[serde(default)]
+    pub input_format: Option<AudioFormatSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

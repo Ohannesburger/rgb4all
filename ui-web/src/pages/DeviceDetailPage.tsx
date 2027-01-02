@@ -38,6 +38,7 @@ import {
   getButtonActions,
   getEqApoStatus,
   getMouseTuning,
+  getScrollLines,
   getSystemAudio,
   getThumbWheelConfig,
   hexToRgb,
@@ -45,9 +46,11 @@ import {
   openExternalUrl,
   patchSystemAudio,
   pickFile,
+  playAudioTestTone,
   rgbToHex,
   saveDownloadFile,
   setButtonActionApi,
+  setScrollLines,
   setThumbWheelConfig,
   startNativeMicTest,
   stopNativeMicTest,
@@ -62,7 +65,7 @@ interface DeviceDetailPageProps {
   onRefresh: () => void;
 }
 
-type SubTab = "lighting" | "buttons" | "pointer" | "audio" | "device";
+type SubTab = "lighting" | "buttons" | "audio" | "device";
 
 type AudioCardKey = "headphone_eq" | "blue_voice" | "onboard_hw" | "system_audio";
 
@@ -92,14 +95,25 @@ const COMMAND_GROUPS: Array<{
   items: Array<{ id: string; en: string; tr: string }>;
 }> = [
   {
+    titleEn: "Mouse Clicks",
+    titleTr: "Fare Tıklamaları",
+    items: [
+      { id: "mouse_left", en: "Left Click", tr: "Sol Tık" },
+      { id: "mouse_right", en: "Right Click", tr: "Sağ Tık" },
+      { id: "mouse_middle", en: "Middle Click", tr: "Orta Tık" },
+      { id: "mouse_back", en: "Mouse Back", tr: "Fare Geri" },
+      { id: "mouse_forward", en: "Mouse Forward", tr: "Fare İleri" },
+    ],
+  },
+  {
     titleEn: "Clipboard & Edit",
     titleTr: "Pano & Düzenle",
     items: [
       { id: "copy", en: "Copy", tr: "Kopyala" },
       { id: "cut", en: "Cut", tr: "Kes" },
       { id: "paste", en: "Paste", tr: "Yapıştır" },
-      { id: "undo", en: "Undo", tr: "Geri Al" },
-      { id: "redo", en: "Redo", tr: "Yinele" },
+      { id: "undo", en: "Undo (Ctrl+Z)", tr: "Geri Al (Ctrl+Z)" },
+      { id: "redo", en: "Redo (Ctrl+Y)", tr: "Yinele (Ctrl+Y)" },
       { id: "select_all", en: "Select All", tr: "Tümünü Seç" },
       { id: "find", en: "Find", tr: "Bul" },
     ],
@@ -108,6 +122,8 @@ const COMMAND_GROUPS: Array<{
     titleEn: "Browser & System",
     titleTr: "Tarayıcı & Sistem",
     items: [
+      { id: "browser_back", en: "Page Back (Alt+←)", tr: "Sayfa Geri (Alt+←)" },
+      { id: "browser_forward", en: "Page Forward (Alt+→)", tr: "Sayfa İleri (Alt+→)" },
       { id: "refresh_f5", en: "Refresh (F5)", tr: "Yenile (F5)" },
       { id: "new_tab", en: "New Tab", tr: "Yeni Sekme" },
       { id: "close_tab", en: "Close Tab", tr: "Sekmeyi Kapat" },
@@ -276,6 +292,9 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   const [macroSteps, setMacroSteps] = useState<MacroStepDraft[]>([]);
   const macroLastTsRef = useRef<number | null>(null);
   const [selectedCid, setSelectedCid] = useState<number | null>(null);
+  const [actionEditMode, setActionEditMode] = useState<"standard" | "gesture">("standard");
+  const [scrollLinesVal, setScrollLinesVal] = useState<number>(3);
+  const [testingTone, setTestingTone] = useState(false);
   const [thumbwheel, setThumbwheel] = useState<ThumbWheelConfig>(DEFAULT_THUMB_WHEEL);
   const [detecting, setDetecting] = useState(false);
   const [detectStatus, setDetectStatus] = useState<string | null>(null);
@@ -302,7 +321,16 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
       void getSystemAudio().then(setSysAudio).catch(() => {});
       void getEqApoStatus().then(setEqApo).catch(() => {});
     }
+    if (device.info.kind === "Mouse") {
+      void getScrollLines().then((r) => setScrollLinesVal(r.lines)).catch(() => {});
+    }
   }, [device.info.id, device.info.kind]);
+
+  useEffect(() => {
+    if (selectedCid == null) return;
+    const act = actions[String(selectedCid)];
+    setActionEditMode(act?.type === "gesture" ? "gesture" : "standard");
+  }, [selectedCid, actions]);
 
   async function saveEqApo(nextProfile: EqualizerApoProfile) {
     setEqApo((prev) => (prev ? { ...prev, profile: nextProfile } : prev));
@@ -512,18 +540,12 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
     { id: "lighting", label: t.tabLighting, icon: <Lightbulb size={15} strokeWidth={1.75} />, show: hasRgb },
     {
       id: "buttons",
-      label: t.tabButtons,
-      icon: <MousePointerClick size={15} strokeWidth={1.75} />,
+      label: device.info.kind === "Mouse" ? (lang === "tr" ? "Tuşlar & İşaretçi" : "Controls & Pointer") : t.tabButtons,
+      icon: device.info.kind === "Mouse" ? <Gauge size={15} strokeWidth={1.75} /> : <MousePointerClick size={15} strokeWidth={1.75} />,
       show:
         device.info.kind === "Mouse" ||
         device.info.kind === "Keyboard" ||
         (tuning?.programmable_buttons.length ?? 0) > 0,
-    },
-    {
-      id: "pointer",
-      label: t.tabPointer,
-      icon: <Gauge size={15} strokeWidth={1.75} />,
-      show: device.info.kind === "Mouse",
     },
     {
       id: "audio",
@@ -690,6 +712,154 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
 
           {subTab === "buttons" && (
             <div className="space-y-3">
+              {device.info.kind === "Mouse" && tuning && (
+                <div className="pb-4 border-b space-y-4" style={{ borderColor: "var(--border-hairline)" }}>
+                  <h3 className="text-sm font-bold">{t.tabPointer}</h3>
+                  {tuning.dpi != null && (
+                    <div>
+                      <div className="flex justify-between text-xs mb-1.5">
+                        <span style={{ color: "var(--text-secondary)" }}>{t.dpiLabel}</span>
+                        <span className="font-mono font-semibold">{tuning.dpi} DPI</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={tuning.dpi_min || 200}
+                        max={tuning.dpi_max || 16000}
+                        step={tuning.dpi_step || 50}
+                        value={tuning.dpi}
+                        onChange={(e) => setTuning({ ...tuning, dpi: Number(e.target.value) })}
+                        onMouseUp={() => void patchTuning({ dpi: tuning.dpi ?? undefined })}
+                        onTouchEnd={() => void patchTuning({ dpi: tuning.dpi ?? undefined })}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                  )}
+
+                  {tuning.supported_polling_hz.length > 0 && (
+                    <div>
+                      <div className="text-xs mb-1.5" style={{ color: "var(--text-secondary)" }}>
+                        {t.pollingRate}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {tuning.supported_polling_hz.map((hz) => (
+                          <button
+                            key={hz}
+                            type="button"
+                            onClick={() => void patchTuning({ polling_hz: hz })}
+                            className="min-h-[36px] px-3 rounded-xl text-xs font-mono border cursor-pointer"
+                            style={{
+                              backgroundColor: tuning.polling_hz === hz ? "var(--accent)" : "var(--bg-elevated)",
+                              color: tuning.polling_hz === hz ? "var(--accent-fg)" : "var(--text-primary)",
+                              borderColor: "var(--border-hairline)",
+                            }}
+                          >
+                            {hz} Hz
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <div className="flex justify-between text-xs mb-1.5">
+                      <span style={{ color: "var(--text-secondary)" }}>
+                        {lang === "tr" ? "Scroll Tekerlek Hassasiyeti" : "Scroll Wheel Sensitivity"}
+                      </span>
+                      <span className="font-mono font-semibold">
+                        {scrollLinesVal} {lang === "tr" ? "satır" : "lines"}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={20}
+                      step={1}
+                      value={scrollLinesVal}
+                      onChange={(e) => setScrollLinesVal(Number(e.target.value))}
+                      onMouseUp={() => void setScrollLines(scrollLinesVal)}
+                      onTouchEnd={() => void setScrollLines(scrollLinesVal)}
+                      className="w-full rgb-slider"
+                    />
+                  </div>
+
+                  {tuning.smartshift_supported && (
+                    <div>
+                      <div className="text-xs mb-1.5" style={{ color: "var(--text-secondary)" }}>
+                        {t.smartShift}
+                      </div>
+                      <div className="flex gap-2">
+                        {[
+                          { label: "Free spin", mode: 1 },
+                          { label: "Ratchet", mode: 2 },
+                        ].map((m) => (
+                          <button
+                            key={m.mode}
+                            type="button"
+                            onClick={() => void patchTuning({ smartshift_mode: m.mode })}
+                            className="flex-1 min-h-[38px] rounded-xl text-xs font-semibold border cursor-pointer"
+                            style={{
+                              backgroundColor: tuning.smartshift_mode === m.mode ? "var(--accent)" : "var(--bg-elevated)",
+                              color: tuning.smartshift_mode === m.mode ? "var(--accent-fg)" : "var(--text-primary)",
+                              borderColor: "var(--border-hairline)",
+                            }}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {tuning.hires_scroll_supported && (
+                    <div className="space-y-1.5 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                      <div className="flex items-center justify-between text-xs min-h-[36px]">
+                        <span>{t.hiresScroll}</span>
+                        <button
+                          type="button"
+                          className="pill-toggle"
+                          data-on={tuning.hires_scroll_enabled ? "true" : "false"}
+                          onClick={() => void patchTuning({ hires_scroll: !tuning.hires_scroll_enabled })}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-xs min-h-[36px]">
+                        <span>{t.scrollInverted}</span>
+                        <button
+                          type="button"
+                          className="pill-toggle"
+                          data-on={tuning.scroll_inverted ? "true" : "false"}
+                          onClick={() => void patchTuning({ scroll_inverted: !tuning.scroll_inverted })}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {tuning.host_count > 1 && (
+                    <div className="pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                      <div className="text-xs mb-1.5" style={{ color: "var(--text-secondary)" }}>
+                        {t.easySwitchHost}
+                      </div>
+                      <div className="flex gap-1.5">
+                        {Array.from({ length: tuning.host_count }).map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => void patchTuning({ switch_host: idx })}
+                            className="flex-1 min-h-[38px] rounded-xl text-xs font-bold border cursor-pointer"
+                            style={{
+                              backgroundColor: tuning.current_host === idx ? "var(--accent)" : "var(--bg-elevated)",
+                              color: tuning.current_host === idx ? "var(--accent-fg)" : "var(--text-primary)",
+                              borderColor: "var(--border-hairline)",
+                            }}
+                          >
+                            Host {idx + 1}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold">{t.buttonInspector}</h3>
                 <div className="flex gap-1">
@@ -763,6 +933,28 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
               {selectedCid !== null && (() => {
                 const isTr = lang === "tr";
                 const curAct = actions[String(selectedCid)];
+                const selInfo = (tuning?.programmable_buttons ?? []).find((b) => b.cid === selectedCid);
+                const supportsRawXy = Boolean(selInfo?.rawxy_supported) || curAct?.type === "gesture";
+                const showGestureOnly = supportsRawXy && actionEditMode === "gesture";
+                const gAct =
+                  curAct?.type === "gesture"
+                    ? curAct
+                    : {
+                        type: "gesture" as const,
+                        click: { type: "default" as const },
+                        up: { type: "default" as const },
+                        down: { type: "default" as const },
+                        left: { type: "default" as const },
+                        right: { type: "default" as const },
+                        threshold: 50,
+                      };
+                const slots: Array<{ key: "click" | "up" | "down" | "left" | "right"; label: string }> = [
+                  { key: "click", label: t.gestureClick },
+                  { key: "up", label: t.gestureUp },
+                  { key: "down", label: t.gestureDown },
+                  { key: "left", label: t.gestureLeft },
+                  { key: "right", label: t.gestureRight },
+                ];
                 return (
                   <div className="pt-3 border-t space-y-3" style={{ borderColor: "var(--border-hairline)" }}>
                     <div className="flex items-center justify-between text-xs font-semibold">
@@ -772,6 +964,37 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       </span>
                     </div>
 
+                    {supportsRawXy && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setActionEditMode("standard")}
+                          className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold border cursor-pointer"
+                          style={{
+                            backgroundColor: !showGestureOnly ? "var(--accent)" : "var(--bg-elevated)",
+                            color: !showGestureOnly ? "var(--accent-fg)" : "var(--text-primary)",
+                            borderColor: "var(--border-hairline)",
+                          }}
+                        >
+                          {isTr ? "Tekil Aksiyon" : "Standard Action"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActionEditMode("gesture")}
+                          className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold border cursor-pointer"
+                          style={{
+                            backgroundColor: showGestureOnly ? "var(--accent)" : "var(--bg-elevated)",
+                            color: showGestureOnly ? "var(--accent-fg)" : "var(--text-primary)",
+                            borderColor: "var(--border-hairline)",
+                          }}
+                        >
+                          {t.gestureTitle}
+                        </button>
+                      </div>
+                    )}
+
+                    {!showGestureOnly && (
+                      <>
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         type="button"
@@ -978,36 +1201,11 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                         </button>
                       </div>
                     </div>
+                      </>
+                    )}
 
-                    {(() => {
-                      const selInfo = (tuning?.programmable_buttons ?? []).find((b) => b.cid === selectedCid);
-                      const supportsRawXy = Boolean(selInfo?.rawxy_supported) || curAct?.type === "gesture";
-                      if (!supportsRawXy) return null;
-                      const gAct =
-                        curAct?.type === "gesture"
-                          ? curAct
-                          : {
-                              type: "gesture" as const,
-                              click: { type: "default" as const },
-                              up: { type: "default" as const },
-                              down: { type: "default" as const },
-                              left: { type: "default" as const },
-                              right: { type: "default" as const },
-                              threshold: 50,
-                            };
-                      const allPresets = COMMAND_GROUPS.flatMap((g) => g.items);
-                      const slots: Array<{ key: "click" | "up" | "down" | "left" | "right"; label: string }> = [
-                        { key: "click", label: t.gestureClick },
-                        { key: "up", label: t.gestureUp },
-                        { key: "down", label: t.gestureDown },
-                        { key: "left", label: t.gestureLeft },
-                        { key: "right", label: t.gestureRight },
-                      ];
-                      return (
-                        <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border-hairline)" }}>
-                          <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-                            {t.gestureTitle}
-                          </div>
+                    {showGestureOnly && (
+                        <div className="space-y-2">
                           <div className="space-y-1.5">
                             {slots.map((s) => (
                               <div key={s.key} className="flex items-center justify-between gap-2 text-[11px]">
@@ -1023,10 +1221,14 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                                   className="hero-ctrl flex-1 min-h-[32px] px-2 text-[11px] outline-none"
                                 >
                                   <option value="default">{isTr ? "Varsayılan" : "Default"}</option>
-                                  {allPresets.map((p) => (
-                                    <option key={p.id} value={`preset:${p.id}`}>
-                                      {isTr ? p.tr : p.en}
-                                    </option>
+                                  {COMMAND_GROUPS.map((grp) => (
+                                    <optgroup key={grp.titleEn} label={isTr ? grp.titleTr : grp.titleEn}>
+                                      {grp.items.map((p) => (
+                                        <option key={p.id} value={`preset:${p.id}`}>
+                                          {isTr ? p.tr : p.en}
+                                        </option>
+                                      ))}
+                                    </optgroup>
                                   ))}
                                 </select>
                               </div>
@@ -1048,8 +1250,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                             </div>
                           </div>
                         </div>
-                      );
-                    })()}
+                    )}
                   </div>
                 );
               })()}
@@ -1094,6 +1295,43 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       </button>
                     ))}
                   </div>
+                  {thumbwheel.mode !== "native" && (
+                    <div className="space-y-1.5 pt-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span style={{ color: "var(--text-secondary)" }}>
+                          {lang === "tr" ? "Thumbwheel Hassasiyeti" : "Thumbwheel Sensitivity"}
+                        </span>
+                        <span className="font-mono font-semibold">
+                          {thumbwheel.step_threshold <= 8
+                            ? lang === "tr"
+                              ? "Yüksek"
+                              : "High"
+                            : thumbwheel.step_threshold <= 20
+                              ? lang === "tr"
+                                ? "Orta"
+                                : "Medium"
+                              : lang === "tr"
+                                ? "Düşük"
+                                : "Low"}{" "}
+                          ({thumbwheel.step_threshold})
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={3}
+                        max={50}
+                        step={1}
+                        value={53 - Math.min(50, Math.max(3, thumbwheel.step_threshold))}
+                        onChange={(e) => {
+                          const nextStep = 53 - Number(e.target.value);
+                          setThumbwheel({ ...thumbwheel, step_threshold: nextStep });
+                        }}
+                        onMouseUp={() => void saveThumbwheel(thumbwheel)}
+                        onTouchEnd={() => void saveThumbwheel(thumbwheel)}
+                        className="w-full rgb-slider"
+                      />
+                    </div>
+                  )}
                   {thumbwheel.mode === "custom" && (
                     <div className="space-y-1.5 pt-1">
                       {(
@@ -1117,186 +1355,20 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                             className="hero-ctrl flex-1 min-h-[32px] px-2 text-[11px] outline-none"
                           >
                             <option value="default">{lang === "tr" ? "Varsayılan" : "Default"}</option>
-                            {COMMAND_GROUPS.flatMap((g) => g.items).map((p) => (
-                              <option key={p.id} value={`preset:${p.id}`}>
-                                {lang === "tr" ? p.tr : p.en}
-                              </option>
+                            {COMMAND_GROUPS.map((grp) => (
+                              <optgroup key={grp.titleEn} label={lang === "tr" ? grp.titleTr : grp.titleEn}>
+                                {grp.items.map((p) => (
+                                  <option key={p.id} value={`preset:${p.id}`}>
+                                    {lang === "tr" ? p.tr : p.en}
+                                  </option>
+                                ))}
+                              </optgroup>
                             ))}
                           </select>
                         </div>
                       ))}
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span style={{ color: "var(--text-secondary)" }}>{t.twStep}</span>
-                        <input
-                          type="number"
-                          min={1}
-                          max={200}
-                          value={thumbwheel.step_threshold}
-                          onChange={(e) =>
-                            void saveThumbwheel({
-                              ...thumbwheel,
-                              step_threshold: Math.max(1, Math.min(200, Number(e.target.value) || 15)),
-                            })
-                          }
-                          className="hero-ctrl w-20 min-h-[32px] px-2 text-[11px] font-mono outline-none"
-                        />
-                      </div>
                     </div>
                   )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {subTab === "pointer" && !tuning && (
-            <div className="space-y-3">
-              <h3 className="text-sm font-bold">{t.tabPointer}</h3>
-              <button
-                type="button"
-                disabled={detecting}
-                onClick={() => void loadTuning(true)}
-                className="w-full min-h-[40px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-2 cursor-pointer"
-                style={{ backgroundColor: "var(--bg-elevated)", borderColor: "var(--border-hairline)" }}
-              >
-                <RefreshCw size={13} className={detecting ? "animate-spin" : ""} />
-                <span>{t.detectControls}</span>
-              </button>
-            </div>
-          )}
-
-          {subTab === "pointer" && tuning && (
-            <div className="space-y-4">
-              <h3 className="text-sm font-bold">{t.tabPointer}</h3>
-              {tuning.dpi != null && (
-                <div>
-                  <div className="flex justify-between text-xs mb-2">
-                    <span style={{ color: "var(--text-secondary)" }}>{t.dpiLabel}</span>
-                    <span className="font-mono font-semibold">{tuning.dpi} DPI</span>
-                  </div>
-                  <div className="min-h-[44px] flex items-center">
-                    <input
-                      type="range"
-                      min={tuning.dpi_min || 200}
-                      max={tuning.dpi_max || 16000}
-                      step={tuning.dpi_step || 50}
-                      value={tuning.dpi}
-                      onChange={(e) => setTuning({ ...tuning, dpi: Number(e.target.value) })}
-                      onMouseUp={() => void patchTuning({ dpi: tuning.dpi ?? undefined })}
-                      onTouchEnd={() => void patchTuning({ dpi: tuning.dpi ?? undefined })}
-                      className="w-full rgb-slider"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {tuning.supported_polling_hz.length > 0 && (
-                <div>
-                  <div className="text-xs mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                    {t.pollingRate}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {tuning.supported_polling_hz.map((hz) => (
-                      <button
-                        key={hz}
-                        type="button"
-                        onClick={() => void patchTuning({ polling_hz: hz })}
-                        className="min-h-[44px] px-3 rounded-xl text-xs font-mono border cursor-pointer"
-                        style={{
-                          backgroundColor:
-                            tuning.polling_hz === hz ? "var(--accent)" : "var(--bg-elevated)",
-                          color:
-                            tuning.polling_hz === hz ? "var(--accent-fg)" : "var(--text-primary)",
-                          borderColor: "var(--border-hairline)",
-                        }}
-                      >
-                        {hz} Hz
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {tuning.smartshift_supported && (
-                <div>
-                  <div className="text-xs mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                    {t.smartShift}
-                  </div>
-                  <div className="flex gap-2">
-                    {[
-                      { label: "Free spin", mode: 1 },
-                      { label: "Ratchet", mode: 2 },
-                    ].map((m) => (
-                      <button
-                        key={m.mode}
-                        type="button"
-                        onClick={() => void patchTuning({ smartshift_mode: m.mode })}
-                        className="flex-1 min-h-[44px] rounded-xl text-xs font-semibold border cursor-pointer"
-                        style={{
-                          backgroundColor:
-                            tuning.smartshift_mode === m.mode
-                              ? "var(--accent)"
-                              : "var(--bg-elevated)",
-                          color:
-                            tuning.smartshift_mode === m.mode
-                              ? "var(--accent-fg)"
-                              : "var(--text-primary)",
-                          borderColor: "var(--border-hairline)",
-                        }}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {tuning.hires_scroll_supported && (
-                <div className="space-y-2 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
-                  <div className="flex items-center justify-between text-xs min-h-[44px]">
-                    <span>{t.hiresScroll}</span>
-                    <button
-                      type="button"
-                      className="pill-toggle"
-                      data-on={tuning.hires_scroll_enabled ? "true" : "false"}
-                      onClick={() => void patchTuning({ hires_scroll: !tuning.hires_scroll_enabled })}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-xs min-h-[44px]">
-                    <span>{t.scrollInverted}</span>
-                    <button
-                      type="button"
-                      className="pill-toggle"
-                      data-on={tuning.scroll_inverted ? "true" : "false"}
-                      onClick={() => void patchTuning({ scroll_inverted: !tuning.scroll_inverted })}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {tuning.host_count > 1 && (
-                <div className="pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
-                  <div className="text-xs mb-1.5" style={{ color: "var(--text-secondary)" }}>
-                    {t.easySwitchHost}
-                  </div>
-                  <div className="flex gap-1.5">
-                    {Array.from({ length: tuning.host_count }).map((_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => void patchTuning({ switch_host: idx })}
-                        className="flex-1 min-h-[44px] rounded-xl text-xs font-bold border cursor-pointer"
-                        style={{
-                          backgroundColor:
-                            tuning.current_host === idx ? "var(--accent)" : "var(--bg-elevated)",
-                          color:
-                            tuning.current_host === idx ? "var(--accent-fg)" : "var(--text-primary)",
-                          borderColor: "var(--border-hairline)",
-                        }}
-                      >
-                        Host {idx + 1}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               )}
             </div>
@@ -1336,9 +1408,72 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                 {openAudioCard === "system_audio" && (
                   <div className="px-3.5 pb-3.5 space-y-3 border-t pt-3" style={{ borderColor: "var(--border-hairline)" }}>
 
+                {/* Output Settings */}
                 <div className="space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                    {lang === "tr" ? "Çıkış Ayarları (Output)" : "Output Settings"}
+                  </div>
+                  {(sysAudio?.output_endpoints?.length ?? 0) > 0 && (() => {
+                    const outEps = sysAudio?.output_endpoints ?? [];
+                    const defOut = outEps.find((e) => e.is_default) ?? outEps[0];
+                    const curFmt = defOut?.format;
+                    const curFmtVal = curFmt ? `${curFmt.channels}:${curFmt.bits_per_sample}:${curFmt.sample_rate_hz}` : "";
+                    return (
+                      <>
+                        <select
+                          value={defOut?.id ?? ""}
+                          onChange={(e) => void applySysAudio({ default_output_id: e.target.value })}
+                          className="hero-ctrl w-full min-h-[34px] px-2 text-xs outline-none"
+                        >
+                          {outEps.map((ep) => (
+                            <option key={ep.id} value={ep.id}>
+                              {ep.name}{ep.is_default ? " ★" : ""}
+                            </option>
+                          ))}
+                        </select>
+                        {defOut && defOut.available_formats.length > 0 && (
+                          <div className="flex items-center gap-1.5">
+                            <select
+                              value={curFmtVal}
+                              onChange={(e) => {
+                                const [ch, bits, rate] = e.target.value.split(":").map(Number);
+                                const found = defOut.available_formats.find(
+                                  (f) => f.channels === ch && f.bits_per_sample === bits && f.sample_rate_hz === rate,
+                                );
+                                if (found) void applySysAudio({ output_format: found });
+                              }}
+                              className="hero-ctrl flex-1 min-h-[34px] px-2 text-[11px] outline-none"
+                            >
+                              {defOut.available_formats.map((f) => {
+                                const key = `${f.channels}:${f.bits_per_sample}:${f.sample_rate_hz}`;
+                                return (
+                                  <option key={key} value={key}>
+                                    {f.label}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={testingTone}
+                              onClick={() => {
+                                setTestingTone(true);
+                                void playAudioTestTone().finally(() => setTestingTone(false));
+                              }}
+                              className="hero-ctrl px-3 min-h-[34px] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <Play size={12} />
+                              <span>{lang === "tr" ? "Test" : "Test"}</span>
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                   <div className="flex items-center justify-between text-xs">
-                    <span style={{ color: "var(--text-secondary)" }}>System Volume</span>
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      {lang === "tr" ? "Ses Düzeyi" : "Volume"}
+                    </span>
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold">
                         {sysAudio?.system_volume != null ? `${sysAudio.system_volume}%` : "--"}
@@ -1376,9 +1511,58 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                   />
                 </div>
 
+                {/* Input Settings (Microphone) */}
                 <div className="space-y-2 pt-2 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+                  <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                    {lang === "tr" ? "Giriş Ayarları (Mikrofon)" : "Input Settings (Microphone)"}
+                  </div>
+                  {(sysAudio?.input_endpoints?.length ?? 0) > 0 && (() => {
+                    const inEps = sysAudio?.input_endpoints ?? [];
+                    const defIn = inEps.find((e) => e.is_default) ?? inEps[0];
+                    const curFmt = defIn?.format;
+                    const curFmtVal = curFmt ? `${curFmt.channels}:${curFmt.bits_per_sample}:${curFmt.sample_rate_hz}` : "";
+                    return (
+                      <>
+                        <select
+                          value={defIn?.id ?? ""}
+                          onChange={(e) => void applySysAudio({ default_input_id: e.target.value })}
+                          className="hero-ctrl w-full min-h-[34px] px-2 text-xs outline-none"
+                        >
+                          {inEps.map((ep) => (
+                            <option key={ep.id} value={ep.id}>
+                              {ep.name}{ep.is_default ? " ★" : ""}
+                            </option>
+                          ))}
+                        </select>
+                        {defIn && defIn.available_formats.length > 0 && (
+                          <select
+                            value={curFmtVal}
+                            onChange={(e) => {
+                              const [ch, bits, rate] = e.target.value.split(":").map(Number);
+                              const found = defIn.available_formats.find(
+                                (f) => f.channels === ch && f.bits_per_sample === bits && f.sample_rate_hz === rate,
+                              );
+                              if (found) void applySysAudio({ input_format: found });
+                            }}
+                            className="hero-ctrl w-full min-h-[34px] px-2 text-[11px] outline-none"
+                          >
+                            {defIn.available_formats.map((f) => {
+                              const key = `${f.channels}:${f.bits_per_sample}:${f.sample_rate_hz}`;
+                              return (
+                                <option key={key} value={key}>
+                                  {f.label}
+                                </option>
+                              );
+                            })}
+                          </select>
+                        )}
+                      </>
+                    );
+                  })()}
                   <div className="flex items-center justify-between text-xs">
-                    <span style={{ color: "var(--text-secondary)" }}>Mic Level (Input Gain)</span>
+                    <span style={{ color: "var(--text-secondary)" }}>
+                      {lang === "tr" ? "Giriş Ses Düzeyi" : "Input Volume"}
+                    </span>
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-bold">
                         {sysAudio?.mic_level != null ? `${sysAudio.mic_level}%` : "--"}

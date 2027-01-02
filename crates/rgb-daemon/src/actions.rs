@@ -506,7 +506,9 @@ fn execute_thumbwheel_step(cfg: &ThumbWheelConfig, positive: bool, engine: &RgbE
             let _ = send_key_event(VK_CONTROL, false);
         }
         ThumbWheelMode::Volume => {
-            let _ = send_key_chord(&[], if positive { VK_VOLUME_UP } else { VK_VOLUME_DOWN });
+            let vk = if positive { VK_VOLUME_UP } else { VK_VOLUME_DOWN };
+            let _ = send_key_chord(&[], vk);
+            let _ = send_key_chord(&[], vk);
         }
         ThumbWheelMode::Custom => {
             let act = if positive { &cfg.up_right } else { &cfg.down_left };
@@ -518,11 +520,19 @@ fn execute_thumbwheel_step(cfg: &ThumbWheelConfig, positive: bool, engine: &RgbE
 pub fn execute_action(action: &ButtonAction, engine: &RgbEngine) {
     use rgb_core::win_os::{
         cycle_default_audio_output, lock_workstation, send_key_chord, send_key_event,
-        send_mouse_wheel,
+        send_mouse_button, send_mouse_wheel,
     };
+    use rgb_core::MouseButtonKind;
     match action {
         ButtonAction::Default | ButtonAction::HardwareRemap { .. } | ButtonAction::GShiftHold => {}
         ButtonAction::Preset { id } => match id.as_str() {
+            "mouse_left" => { let _ = send_mouse_button(MouseButtonKind::Left); }
+            "mouse_right" => { let _ = send_mouse_button(MouseButtonKind::Right); }
+            "mouse_middle" => { let _ = send_mouse_button(MouseButtonKind::Middle); }
+            "mouse_back" => { let _ = send_mouse_button(MouseButtonKind::Back); }
+            "mouse_forward" => { let _ = send_mouse_button(MouseButtonKind::Forward); }
+            "browser_back" => { let _ = send_key_chord(&[VK_MENU], 0x25); }
+            "browser_forward" => { let _ = send_key_chord(&[VK_MENU], 0x27); }
             "copy" => { send_key_chord(&[VK_CONTROL], b'C' as u16); }
             "cut" => { send_key_chord(&[VK_CONTROL], b'X' as u16); }
             "paste" => { send_key_chord(&[VK_CONTROL], b'V' as u16); }

@@ -355,6 +355,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/devices/:id/thumbwheel", get(get_thumbwheel).post(post_thumbwheel))
         .route("/api/devices/:id/button-actions", get(get_button_actions).post(post_button_action))
         .route("/api/audio/system", get(get_system_audio).post(post_system_audio))
+        .route("/api/audio/test", post(post_audio_test))
+        .route("/api/mouse/scroll-lines", get(get_scroll_lines).post(post_scroll_lines))
         .route("/api/audio/eq-apo", get(get_eq_apo).post(post_eq_apo))
         .route("/api/audio/eq-apo/configurator", post(post_eq_apo_configurator))
         .route("/api/automation", post(post_automation))
@@ -668,6 +670,32 @@ async fn post_system_audio(
     .await
     .unwrap_or_default();
     Json(state)
+}
+
+async fn post_audio_test() -> Result<Json<serde_json::Value>, StatusCode> {
+    tokio::task::spawn_blocking(rgb_core::win_os::play_audio_test_tone)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Deserialize, Serialize)]
+struct ScrollLinesDto {
+    lines: u32,
+}
+
+async fn get_scroll_lines() -> Json<ScrollLinesDto> {
+    let lines = tokio::task::spawn_blocking(rgb_core::win_os::get_mouse_wheel_scroll_lines)
+        .await
+        .unwrap_or(3);
+    Json(ScrollLinesDto { lines })
+}
+
+async fn post_scroll_lines(Json(req): Json<ScrollLinesDto>) -> Json<ScrollLinesDto> {
+    let lines = req.lines.clamp(1, 20);
+    let _ = tokio::task::spawn_blocking(move || rgb_core::win_os::set_mouse_wheel_scroll_lines(lines)).await;
+    Json(ScrollLinesDto { lines })
 }
 
 async fn get_eq_apo(State(st): State<AppState>) -> Json<rgb_core::EqualizerApoStatus> {
