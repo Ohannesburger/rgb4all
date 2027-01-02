@@ -2809,11 +2809,13 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
         type SetMuteFn = unsafe extern "system" fn(*mut c_void, i32, *const Guid) -> i32;
         type GetMuteFn = unsafe extern "system" fn(*mut c_void, *mut i32) -> i32;
         type SetDefaultEndpointFn = unsafe extern "system" fn(*mut c_void, *const u16, u32) -> i32;
+        type GetMixFormatFn =
+            unsafe extern "system" fn(*mut c_void, *const u16, *mut *mut c_void) -> i32;
         type SetDeviceFormatFn = unsafe extern "system" fn(
             *mut c_void,
             *const u16,
             *const WaveFormatExtensible,
-            *const WaveFormatExtensible,
+            *const c_void,
         ) -> i32;
 
         extern "system" {
@@ -2962,7 +2964,9 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
                 {
                     let pol_vtbl = *(pol as *const *const *mut c_void);
                     let pol_rel = std::mem::transmute::<*mut c_void, ReleaseFn>(*pol_vtbl.add(2));
-                    let set_fmt = std::mem::transmute::<*mut c_void, SetDeviceFormatFn>(*pol_vtbl.add(11));
+                    // IPolicyConfig vtbl: 3=GetMixFormat, 6=SetDeviceFormat, 13=SetDefaultEndpoint
+                    let get_mix = std::mem::transmute::<*mut c_void, GetMixFormatFn>(*pol_vtbl.add(3));
+                    let set_fmt = std::mem::transmute::<*mut c_void, SetDeviceFormatFn>(*pol_vtbl.add(6));
                     let set_def = std::mem::transmute::<*mut c_void, SetDefaultEndpointFn>(*pol_vtbl.add(13));
 
                     if let Some(ref oid) = patch.default_output_id {
@@ -3005,7 +3009,35 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
                             },
                         };
                         let w: Vec<u16> = target_id.encode_utf16().chain(Some(0)).collect();
-                        let _ = set_fmt(pol, w.as_ptr(), &wf, &wf);
+                        let mut mix_ptr: *mut c_void = null_mut();
+                        let mix_hr = get_mix(pol, w.as_ptr(), &mut mix_ptr);
+                        let mix_arg: *const c_void = if mix_hr >= 0 && !mix_ptr.is_null() {
+                            // Update mix format sample rate & avg bytes/sec to match requested rate
+                            let raw_mix = mix_ptr as *mut u8;
+                            let mix_align = u16::from_le_bytes([*raw_mix.add(12), *raw_mix.add(13)]);
+                            let rate_bytes = rate.to_le_bytes();
+                            std::ptr::copy_nonoverlapping(rate_bytes.as_ptr(), raw_mix.add(4), 4);
+                            let avg_bytes = rate.saturating_mul(mix_align as u32).to_le_bytes();
+                            std::ptr::copy_nonoverlapping(avg_bytes.as_ptr(), raw_mix.add(8), 4);
+                            mix_ptr as *const c_void
+                        } else {
+                            (&wf as *const WaveFormatExtensible).cast()
+                        };
+                        let fmt_hr = set_fmt(pol, w.as_ptr(), &wf, mix_arg);
+                        if fmt_hr < 0 {
+                            tracing::warn!(
+                                "IPolicyConfig::SetDeviceFormat failed (0x{:08X}) for {}ch/{}bit/{}Hz",
+                                fmt_hr as u32,
+                                ch,
+                                bits,
+                                rate
+                            );
+                        }
+                        if !mix_ptr.is_null() {
+                            if let Some(f) = co_free {
+                                f(mix_ptr.cast());
+                            }
+                        }
                     };
                     if let Some(ref ofmt) = patch.output_format {
                         apply_fmt(&def_out_id, ofmt);
