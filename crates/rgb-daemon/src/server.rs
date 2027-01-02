@@ -14,7 +14,7 @@ use axum::{
     Json, Router,
 };
 use rgb_core::{
-    BoxedDevice, DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot,
+    AppConfig, BoxedDevice, DeviceSnapshot, DeviceState, Effect, HistoryEntry, LhmSnapshot,
     PcTelemetrySnapshot, ProcessRule, Profile, RgbColor, RgbEngine, TrayIconStyle, UiMode,
 };
 use serde::{Deserialize, Serialize};
@@ -70,6 +70,8 @@ struct StatusResponse {
     language: Option<String>,
     preferred_ui: UiMode,
     tray_icon_style: TrayIconStyle,
+    corsair_safe_mode: bool,
+    amd_safe_mode: bool,
     lan_enabled: bool,
     auth_required: bool,
     plugins: PluginsSummary,
@@ -347,6 +349,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/status", get(get_status))
         .route("/api/devices", get(get_devices))
         .route("/api/devices/refresh", post(post_refresh_devices))
+        .route("/api/drivers/smbus", post(post_drivers_smbus))
         .route("/api/power", post(post_power))
         .route("/api/all/color", post(post_all_color))
         .route("/api/all/effect", post(post_all_effect))
@@ -499,6 +502,7 @@ async fn get_logo_full() -> impl IntoResponse {
 
 fn build_status(st: &AppState) -> StatusResponse {
     let engine = &st.engine;
+    let (corsair_safe_mode, amd_safe_mode) = engine.smbus_safe_modes();
     StatusResponse {
         app: "rgb4all",
         version: concat!("v", env!("CARGO_PKG_VERSION")),
@@ -523,6 +527,8 @@ fn build_status(st: &AppState) -> StatusResponse {
         language: engine.language(),
         preferred_ui: engine.preferred_ui(),
         tray_icon_style: engine.tray_icon_style(),
+        corsair_safe_mode,
+        amd_safe_mode,
         lan_enabled: st.lan_enabled,
         auth_required: st.api_token.is_some(),
         plugins: st.plugins.summary(),
@@ -539,6 +545,35 @@ async fn get_telemetry(State(st): State<AppState>) -> Json<PcTelemetrySnapshot> 
 
 async fn get_devices(State(st): State<AppState>) -> Json<Vec<DeviceSnapshot>> {
     Json(st.engine.snapshots())
+}
+
+#[derive(Deserialize)]
+struct SmbusSafeModeReq {
+    corsair_safe_mode: Option<bool>,
+    amd_safe_mode: Option<bool>,
+}
+
+async fn post_drivers_smbus(
+    State(st): State<AppState>,
+    Json(req): Json<SmbusSafeModeReq>,
+) -> Result<Json<StatusResponse>, StatusCode> {
+    let mut cfg = AppConfig::load_or_default(&st.config_path);
+    if let Some(v) = req.corsair_safe_mode {
+        cfg.drivers.corsair.safe_mode = v;
+    }
+    if let Some(v) = req.amd_safe_mode {
+        cfg.drivers.amd.safe_mode = v;
+    }
+    let _ = st
+        .engine
+        .set_smbus_safe_modes(req.corsair_safe_mode, req.amd_safe_mode);
+    let _ = cfg.save(&st.config_path);
+    let discover_fn = Arc::clone(&st.discover_fn);
+    let new_devices = tokio::task::spawn_blocking(move || (discover_fn)())
+        .await
+        .unwrap_or_default();
+    st.engine.replace_devices(new_devices);
+    Ok(Json(build_status(&st)))
 }
 
 async fn post_refresh_devices(State(st): State<AppState>) -> Json<StatusResponse> {
@@ -1292,6 +1327,8 @@ struct HaControlReq {
     turn_on: bool,
     rgb_color: Option<[u8; 3]>,
     brightness: Option<u8>,
+    #[serde(default)]
+    effect: Option<String>,
 }
 
 async fn get_ha_plugin(State(st): State<AppState>) -> Json<plugin_ha::HaDashboardSnapshot> {
@@ -1329,6 +1366,7 @@ async fn post_ha_entity_control(
             req.turn_on,
             req.rgb_color,
             req.brightness,
+            req.effect.as_deref(),
         )
         .await;
     if res.is_ok() {

@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.8.6-beta.5] - 2027-01-02
+
+### Deep Home Assistant Sync, RAM SMBus Activation & Logitech Wireless Reliability
+- **End-to-End Home Assistant & MQTT Sync (`plugin-ha`, `plugins.rs`, `HomePage.tsx`, `RgbPage.tsx`):**
+  - Eliminated hollow UI controls in `HomePage.tsx`: wired `Sync Room Lights` to `snapshot.config.sync_lights_enabled`, persisted `mqtt_enabled` and `ha_url`/`mqtt_user` hydration, migrated `localStorage` rules into real backend `profile_rules` (with entity `<datalist>` and optional color), added live 8s HA state refresh, inline entity color picker, Ambilight `TV Video` restore action, and `last_error` banner.
+  - Added `hs_color` → `rgb_color` fallback, `supports_brightness`/`supports_transition` capability flags, self-published `rgb4all` entity filtering, and sibling `switch.*_screen_state` (`TV Screen Off`) detection in `parse_ha_states`.
+  - Unified `control_single_ha_entity` across PC Sync, Direct Card Control, RGB Groups, and Profile Rules so Philips Ambilight (`Mode: manual` + `hs_color`, no `transition`), Matter `hs` lights, and `onoff`-only lights never receive invalid payloads.
+  - Fixed MQTT `rgb/set` brightness-only commands (`SetRgbBrightness`), real-time `EngineEvent` state publishing with `"color_mode": "rgb"`, and `RgbPage.tsx` `ha_entity_ids` group support.
+- **RAM RGB SMBus Control (`engine.rs`, `server.rs`, `main.rs`, `DeviceDetailPage.tsx`, `SettingsPage.tsx`, `RgbPage.tsx`):** Added `POST /api/drivers/smbus` runtime toggle (`corsair_safe_mode` / `amd_safe_mode`) with atomic `config.toml` persistence + live device re-discovery, `SAFE MODE` badge on RAM cards, and one-click **"Enable RAM RGB Writes"** in `DeviceDetailPage.tsx` & `SettingsPage.tsx`.
+- **Logitech G915 TKL & G903 Lightspeed Reliability (`driver-logitech`):** Bypassed `last_wake_fail` cooldown on explicit `allow_wake` actions, added mouse wake retry + `0x8100` Onboard Memory → Host Mode unlock on mice, stopped swallowing `send_mouse_static` HID++ errors with 1x immediate retry, prevented 2.7s mutex stall on sleeping mice in `init_features`, and used `set_color_immediate` in `poll_idle` wakeup restore.
+- **Colorful GPU I2C Recovery (`driver-colorful`):** Cleared `cached_port` on NVAPI I2C write failure to automatically re-probe ports after GPU sleep/driver reset.
+
 ## [v0.8.6-beta.4] - 2027-01-02
 
 ### Live Home Assistant RGB Sync (Govee & Philips Ambilight) & Logitech Power-Off Fix

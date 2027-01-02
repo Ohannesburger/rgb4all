@@ -11,6 +11,7 @@ import {
   DeviceKind,
   DeviceSnapshot,
   Effect,
+  HaEntityCard,
   HistoryEntry,
   Profile,
   RgbColor,
@@ -36,6 +37,7 @@ interface RgbPageProps {
   masterPower: boolean;
   history: HistoryEntry[];
   deviceGroups: RgbDeviceGroup[];
+  haEntities?: HaEntityCard[];
   previewStyle?: PreviewStyle;
   onSaveGroups: (groups: RgbDeviceGroup[]) => Promise<void>;
   onTogglePower: () => void;
@@ -72,6 +74,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
   masterPower,
   history,
   deviceGroups,
+  haEntities = [],
   previewStyle = "isometric",
   onSaveGroups,
   onTogglePower,
@@ -90,6 +93,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupIds, setNewGroupIds] = useState<string[]>([]);
+  const [newGroupHaIds, setNewGroupHaIds] = useState<string[]>([]);
   const [externalOpen, setExternalOpen] = useState(false);
   const [externalText, setExternalText] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -264,11 +268,12 @@ export const RgbPage: React.FC<RgbPageProps> = ({
 
   async function handleCreateGroup() {
     const name = newGroupName.trim();
-    if (!name || newGroupIds.length === 0) return;
-    const next = [...deviceGroups, { name, device_ids: newGroupIds, ha_entity_ids: [] }];
+    if (!name || (newGroupIds.length === 0 && newGroupHaIds.length === 0)) return;
+    const next = [...deviceGroups, { name, device_ids: newGroupIds, ha_entity_ids: newGroupHaIds }];
     await onSaveGroups(next);
     setNewGroupName("");
     setNewGroupIds([]);
+    setNewGroupHaIds([]);
     setNewGroupOpen(false);
   }
 
@@ -278,15 +283,25 @@ export const RgbPage: React.FC<RgbPageProps> = ({
 
   async function applyGroupColor(g: RgbDeviceGroup) {
     const eff = buildEffect(effectType, color, speed);
-    await Promise.all(
-      g.device_ids.map((id) =>
+    const turnOn = effectType !== "Off" && masterPower;
+    await Promise.all([
+      ...g.device_ids.map((id) =>
         daemonRequest("POST", `/api/devices/${encodeURIComponent(id)}/state`, {
           enabled: true,
           brightness,
           effect: eff,
         }),
       ),
-    );
+      ...(g.ha_entity_ids ?? []).map((eid) =>
+        daemonRequest("POST", "/api/plugins/ha/entity/control", {
+          entity_id: eid,
+          domain: eid.split(".")[0] || "light",
+          turn_on: turnOn,
+          rgb_color: turnOn ? [color.r, color.g, color.b] : null,
+          brightness: turnOn ? brightness : null,
+        }).catch(() => {}),
+      ),
+    ]);
     onRefresh();
   }
 
@@ -647,7 +662,7 @@ export const RgbPage: React.FC<RgbPageProps> = ({
                         onClick={() => void applyGroupColor(g)}
                         className="min-h-[44px] px-3 text-xs font-medium cursor-pointer"
                       >
-                        {g.name} ({g.device_ids.length})
+                        {g.name} ({g.device_ids.length + (g.ha_entity_ids?.length ?? 0)})
                       </button>
                       <button
                         type="button"
@@ -698,6 +713,29 @@ export const RgbPage: React.FC<RgbPageProps> = ({
                       </button>
                     );
                   })}
+                  {haEntities
+                    .filter((e) => e.domain === "light" && e.supports_rgb)
+                    .map((e) => {
+                      const checked = newGroupHaIds.includes(e.entity_id);
+                      return (
+                        <button
+                          key={e.entity_id}
+                          type="button"
+                          onClick={() =>
+                            setNewGroupHaIds((prev) =>
+                              checked ? prev.filter((x) => x !== e.entity_id) : [...prev, e.entity_id],
+                            )
+                          }
+                          className="min-h-[44px] px-3 rounded-xl text-xs border cursor-pointer"
+                          style={{
+                            backgroundColor: checked ? "var(--accent-soft)" : "var(--bg-surface)",
+                            borderColor: checked ? "var(--accent)" : "var(--border-hairline)",
+                          }}
+                        >
+                          HA: {e.friendly_name}
+                        </button>
+                      );
+                    })}
                 </div>
                 <div className="flex gap-2 justify-end">
                   <button
@@ -776,7 +814,20 @@ export const RgbPage: React.FC<RgbPageProps> = ({
               className="hero-card p-4 flex items-center justify-between text-left cursor-pointer hover:border-[var(--accent)] transition-colors"
             >
               <div className="min-w-0 pr-3">
-                <div className="text-xs font-semibold truncate">{dev.info.name}</div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-xs font-semibold truncate">{dev.info.name}</span>
+                  {dev.info.note?.includes("safe_mode=true") && (
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase shrink-0"
+                      style={{
+                        backgroundColor: "var(--warning-soft, rgba(245,196,0,0.16))",
+                        color: "var(--warning, #f5c400)",
+                      }}
+                    >
+                      SAFE MODE
+                    </span>
+                  )}
+                </div>
                 <div className="text-[11px] mt-0.5" style={{ color: "var(--text-secondary)" }}>
                   {dev.info.brand} · {dev.info.kind} · {dev.state.brightness}%
                 </div>

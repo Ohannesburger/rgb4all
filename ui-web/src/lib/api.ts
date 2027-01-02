@@ -435,6 +435,8 @@ export interface StatusResponse {
   language?: string | null;
   preferred_ui: UiMode;
   tray_icon_style: TrayIconStyle;
+  corsair_safe_mode?: boolean;
+  amd_safe_mode?: boolean;
   lan_enabled: boolean;
   auth_required: boolean;
   plugins: PluginsSummary;
@@ -561,12 +563,26 @@ export interface FanDashboardSnapshot {
   } | null;
 }
 
+export interface HaProfileRule {
+  rgb_profile: string;
+  entity_id: string;
+  action: "turn_on" | "turn_off" | "activate_scene";
+  rgb_color?: [number, number, number] | null;
+  brightness?: number | null;
+}
+
 export interface HaEntityCard {
   entity_id: string;
   friendly_name: string;
   domain: string;
   state: string;
   supports_rgb: boolean;
+  color_modes?: string[];
+  has_manual_effect?: boolean;
+  supports_brightness?: boolean;
+  supports_transition?: boolean;
+  effect?: string | null;
+  sub_status?: string | null;
   rgb_color?: [number, number, number] | null;
   brightness?: number | null;
   synced: boolean;
@@ -577,15 +593,23 @@ export interface HaDashboardSnapshot {
     installed: boolean;
     enabled: boolean;
     ha_url: string;
+    sync_lights_enabled: boolean;
     favorite_entity_ids: string[];
     synced_entity_ids: string[];
+    rgb_light_entity_ids: string[];
+    switch_fan_entity_ids: string[];
+    mqtt_enabled: boolean;
     mqtt_host: string;
     mqtt_port: number;
-    poll_interval_sec: number;
+    mqtt_user: string;
+    node_id: string;
+    device_name: string;
+    publish_interval_sec: number;
     expose_rgb: boolean;
     expose_fan: boolean;
     expose_temps: boolean;
     expose_battery: boolean;
+    profile_rules: HaProfileRule[];
   };
   has_token: boolean;
   has_mqtt_pass: boolean;
@@ -593,6 +617,7 @@ export interface HaDashboardSnapshot {
   mqtt_connected: boolean;
   last_error?: string | null;
   entities: HaEntityCard[];
+  last_sync_epoch_sec?: number | null;
 }
 
 export interface BootstrapInfo {
@@ -742,7 +767,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.6-beta.4",
+    version: "0.8.6-beta.5",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,
@@ -1059,6 +1084,11 @@ export const stopFanTest = () =>
   daemonRequest<FanDashboardSnapshot>("POST", "/api/plugins/fan/test", {
     mode: "stop",
   });
+
+export const setSmbusSafeMode = (patch: {
+  corsair_safe_mode?: boolean;
+  amd_safe_mode?: boolean;
+}) => daemonRequest<StatusResponse>("POST", "/api/drivers/smbus", patch);
 
 export function rgbToCss(c: RgbColor): string {
   return `rgb(${c.r}, ${c.g}, ${c.b})`;

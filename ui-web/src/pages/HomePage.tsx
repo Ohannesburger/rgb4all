@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -12,9 +12,13 @@ import {
 import {
   HaDashboardSnapshot,
   HaEntityCard,
+  HaProfileRule,
   Profile,
   daemonRequest,
   deriveMqttHost,
+  hexToRgb,
+  rgbToCss,
+  rgbToHex,
   saveDownloadFile,
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
@@ -28,35 +32,67 @@ interface HomePageProps {
 
 type HaFilter = "favorites" | "lights" | "switches" | "scenes" | "all";
 
-interface HaRule {
-  profile: string;
-  action: "turn_on" | "turn_off";
-  entity_id: string;
-}
-
 export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, onRefresh }) => {
   const t = strings[lang];
   const [bridgeOpen, setBridgeOpen] = useState(false);
   const [haUrl, setHaUrl] = useState(snapshot?.config.ha_url ?? "http://homeassistant.local:8123");
   const [haToken, setHaToken] = useState("");
-  const [mqttEnabled, setMqttEnabled] = useState(true);
-  const [mqttUser, setMqttUser] = useState("");
+  const [mqttEnabled, setMqttEnabled] = useState(snapshot?.config.mqtt_enabled ?? true);
+  const [mqttUser, setMqttUser] = useState(snapshot?.config.mqtt_user ?? "");
   const [mqttPass, setMqttPass] = useState("");
-  const [syncRoomLights, setSyncRoomLights] = useState(true);
   const [optimistic, setOptimistic] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<HaFilter>("favorites");
   const [showUnavailable, setShowUnavailable] = useState(false);
-  const [rules, setRules] = useState<HaRule[]>(() => {
+  const [ruleProfile, setRuleProfile] = useState(profiles[0]?.name ?? "Cinema");
+  const [ruleAction, setRuleAction] = useState<"turn_on" | "turn_off" | "activate_scene">("turn_off");
+  const [ruleEntity, setRuleEntity] = useState("");
+  const [ruleColor, setRuleColor] = useState("#00A9CE");
+  const [ruleUseColor, setRuleUseColor] = useState(false);
+  const hydratedRef = useRef(false);
+  const migratedRulesRef = useRef(false);
+
+  useEffect(() => {
+    if (!snapshot || hydratedRef.current) return;
+    hydratedRef.current = true;
+    setHaUrl(snapshot.config.ha_url || "http://homeassistant.local:8123");
+    setMqttEnabled(Boolean(snapshot.config.mqtt_enabled));
+    setMqttUser(snapshot.config.mqtt_user || "");
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (!snapshot?.config.installed || !snapshot.has_token) return;
+    const id = setInterval(() => {
+      void daemonRequest("POST", "/api/plugins/ha/refresh")
+        .then(onRefresh)
+        .catch(() => {});
+    }, 8000);
+    return () => clearInterval(id);
+  }, [snapshot?.config.installed, snapshot?.has_token, onRefresh]);
+
+  useEffect(() => {
+    if (!snapshot?.config.installed || migratedRulesRef.current) return;
+    migratedRulesRef.current = true;
     try {
       const raw = localStorage.getItem("rgb4all_ha_rules");
-      return raw ? (JSON.parse(raw) as HaRule[]) : [];
+      if (!raw) return;
+      const legacy = JSON.parse(raw) as Array<{ profile?: string; action?: string; entity_id?: string }>;
+      localStorage.removeItem("rgb4all_ha_rules");
+      if (Array.isArray(legacy) && legacy.length > 0 && (snapshot.config.profile_rules?.length ?? 0) === 0) {
+        const converted: HaProfileRule[] = legacy
+          .filter((r) => r.profile && r.entity_id)
+          .map((r) => ({
+            rgb_profile: r.profile!,
+            entity_id: r.entity_id!,
+            action: r.action === "turn_on" ? "turn_on" : "turn_off",
+          }));
+        if (converted.length > 0) {
+          void daemonRequest("POST", "/api/plugins/ha/config", { profile_rules: converted }).then(onRefresh);
+        }
+      }
     } catch {
-      return [];
+      // Ignore malformed legacy rules
     }
-  });
-  const [ruleProfile, setRuleProfile] = useState(profiles[0]?.name ?? "Cinema");
-  const [ruleAction, setRuleAction] = useState<"turn_on" | "turn_off">("turn_off");
-  const [ruleEntity, setRuleEntity] = useState("");
+  }, [snapshot, onRefresh]);
 
   async function install() {
     await daemonRequest("POST", "/api/plugins/ha/install");
@@ -73,6 +109,8 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
     const patch: Record<string, unknown> = {
       ha_url: haUrl,
       enabled: true,
+      sync_lights_enabled: snapshot?.config.sync_lights_enabled ?? true,
+      mqtt_enabled: mqttEnabled,
       mqtt_host: mqttEnabled ? derivedHost : "",
       mqtt_port: snapshot?.config.mqtt_port || 1883,
     };
@@ -114,7 +152,7 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
 
   async function toggleEntity(ent: HaEntityCard) {
     const current = optimistic[ent.entity_id] ?? ent.state;
-    const nextState = current === "on" ? "off" : "on";
+    const nextState = ent.domain === "scene" ? "on" : current === "on" ? "off" : "on";
     setOptimistic((prev) => ({ ...prev, [ent.entity_id]: nextState }));
     try {
       await daemonRequest("POST", "/api/plugins/ha/entity/control", {
@@ -124,14 +162,56 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
       });
     } finally {
       setTimeout(() => {
-        onRefresh();
-        setOptimistic((prev) => {
-          const copy = { ...prev };
-          delete copy[ent.entity_id];
-          return copy;
-        });
-      }, 650);
+        void daemonRequest("POST", "/api/plugins/ha/refresh")
+          .then(onRefresh)
+          .catch(onRefresh)
+          .finally(() => {
+            setOptimistic((prev) => {
+              const copy = { ...prev };
+              delete copy[ent.entity_id];
+              return copy;
+            });
+          });
+      }, 750);
     }
+  }
+
+  async function setEntityColor(ent: HaEntityCard, hex: string) {
+    const c = hexToRgb(hex);
+    setOptimistic((prev) => ({ ...prev, [ent.entity_id]: "on" }));
+    try {
+      await daemonRequest("POST", "/api/plugins/ha/entity/control", {
+        entity_id: ent.entity_id,
+        domain: ent.domain,
+        turn_on: true,
+        rgb_color: [c.r, c.g, c.b],
+      });
+    } finally {
+      setTimeout(() => {
+        void daemonRequest("POST", "/api/plugins/ha/refresh")
+          .then(onRefresh)
+          .catch(onRefresh)
+          .finally(() => {
+            setOptimistic((prev) => {
+              const copy = { ...prev };
+              delete copy[ent.entity_id];
+              return copy;
+            });
+          });
+      }, 750);
+    }
+  }
+
+  async function restoreAmbilightVideo(ent: HaEntityCard) {
+    await daemonRequest("POST", "/api/plugins/ha/entity/control", {
+      entity_id: ent.entity_id,
+      domain: "light",
+      turn_on: true,
+      effect: "FOLLOW_VIDEO: STANDARD",
+    });
+    setTimeout(() => {
+      void daemonRequest("POST", "/api/plugins/ha/refresh").then(onRefresh);
+    }, 650);
   }
 
   async function pasteInto(setter: (v: string) => void) {
@@ -143,12 +223,20 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
     }
   }
 
-  function addRule() {
+  async function addRule() {
     const ent = ruleEntity.trim();
-    if (!ent) return;
-    const next = [...rules, { profile: ruleProfile, action: ruleAction, entity_id: ent }];
-    setRules(next);
-    localStorage.setItem("rgb4all_ha_rules", JSON.stringify(next));
+    if (!ent || !snapshot) return;
+    const c = hexToRgb(ruleColor);
+    const next: HaProfileRule[] = [
+      ...(snapshot.config.profile_rules ?? []),
+      {
+        rgb_profile: ruleProfile,
+        action: ruleAction,
+        entity_id: ent,
+        rgb_color: ruleAction === "turn_on" && ruleUseColor ? [c.r, c.g, c.b] : null,
+      },
+    ];
+    await patchConfig({ profile_rules: next });
     setRuleEntity("");
   }
 
@@ -298,13 +386,35 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
               </div>
             </div>
 
+            {snapshot.last_error && (
+              <div
+                className="px-3 py-2 rounded-xl border text-xs"
+                style={{
+                  backgroundColor: "var(--danger-soft)",
+                  borderColor: "var(--danger)",
+                  color: "var(--danger)",
+                }}
+              >
+                {snapshot.last_error}
+              </div>
+            )}
+
             {/* MQTT Auto-Discovery (derived host, NO duplicate Broker/Port inputs, wide User/Pass) */}
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer min-h-[44px]">
                 <input
                   type="checkbox"
                   checked={mqttEnabled}
-                  onChange={(e) => setMqttEnabled(e.target.checked)}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setMqttEnabled(next);
+                    if (snapshot.config.installed) {
+                      void patchConfig({
+                        mqtt_enabled: next,
+                        mqtt_host: next ? deriveMqttHost(haUrl) : "",
+                      });
+                    }
+                  }}
                 />
                 <span>{t.mqttAutoDiscovery}</span>
               </label>
@@ -333,8 +443,10 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
                 <label className="flex items-center gap-1.5 cursor-pointer min-h-[38px]">
                   <input
                     type="checkbox"
-                    checked={syncRoomLights}
-                    onChange={(e) => setSyncRoomLights(e.target.checked)}
+                    checked={snapshot.config.sync_lights_enabled}
+                    onChange={() =>
+                      void patchConfig({ sync_lights_enabled: !snapshot.config.sync_lights_enabled })
+                    }
                   />
                   <span>{t.syncRoomLights}</span>
                 </label>
@@ -495,21 +607,66 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
                 />
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t text-xs" style={{ borderColor: "var(--border-hairline)" }}>
-                <span
-                  className="font-mono font-bold uppercase text-[11px]"
-                  style={{ color: isOn ? "var(--accent-hover)" : "var(--text-muted)" }}
-                >
-                  {effectiveState}
-                </span>
-                <label className="flex items-center gap-1.5 cursor-pointer text-[11px]" style={{ color: "var(--text-secondary)" }}>
-                  <input
-                    type="checkbox"
-                    checked={isSynced}
-                    onChange={() => void toggleSynced(ent.entity_id)}
-                  />
-                  <span>{t.haSyncPc}</span>
-                </label>
+              <div className="flex items-center justify-between pt-2 border-t text-xs gap-2" style={{ borderColor: "var(--border-hairline)" }}>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="font-mono font-bold uppercase text-[11px] shrink-0"
+                    style={{ color: isOn ? "var(--accent-hover)" : "var(--text-muted)" }}
+                  >
+                    {effectiveState}
+                  </span>
+                  {(ent.sub_status || ent.effect) && (
+                    <span
+                      className="text-[10px] font-mono px-1.5 py-0.5 rounded truncate"
+                      style={{ backgroundColor: "var(--bg-elevated)", color: "var(--text-secondary)" }}
+                      title={ent.sub_status ?? ent.effect ?? ""}
+                    >
+                      {ent.sub_status ?? ent.effect}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {ent.has_manual_effect && ent.effect === "Mode: manual" && (
+                    <button
+                      type="button"
+                      onClick={() => void restoreAmbilightVideo(ent)}
+                      className="px-2 py-0.5 rounded-lg border text-[10px] font-semibold cursor-pointer"
+                      style={{ borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
+                      title="Restore Ambilight Video Mode"
+                    >
+                      TV Video
+                    </button>
+                  )}
+                  {ent.domain === "light" && ent.supports_rgb && (
+                    <input
+                      type="color"
+                      aria-label={`${ent.friendly_name} color`}
+                      value={
+                        ent.rgb_color
+                          ? rgbToHex({ r: ent.rgb_color[0], g: ent.rgb_color[1], b: ent.rgb_color[2] })
+                          : "#00A9CE"
+                      }
+                      onChange={(e) => void setEntityColor(ent, e.target.value)}
+                      className="w-6 h-6 rounded cursor-pointer border bg-transparent p-0"
+                      style={{
+                        borderColor: "var(--border-strong)",
+                        backgroundColor: ent.rgb_color
+                          ? rgbToCss({ r: ent.rgb_color[0], g: ent.rgb_color[1], b: ent.rgb_color[2] })
+                          : undefined,
+                      }}
+                    />
+                  )}
+                  {matchesDomainSync(ent.domain) && (
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[11px]" style={{ color: "var(--text-secondary)" }}>
+                      <input
+                        type="checkbox"
+                        checked={isSynced}
+                        onChange={() => void toggleSynced(ent.entity_id)}
+                      />
+                      <span>{t.haSyncPc}</span>
+                    </label>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -535,22 +692,47 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
           </select>
           <select
             value={ruleAction}
-            onChange={(e) => setRuleAction(e.target.value as "turn_on" | "turn_off")}
+            onChange={(e) => setRuleAction(e.target.value as "turn_on" | "turn_off" | "activate_scene")}
             className="hero-ctrl px-3 text-xs outline-none"
           >
             <option value="turn_off">turn_off</option>
             <option value="turn_on">turn_on</option>
+            <option value="activate_scene">activate_scene</option>
           </select>
           <input
             type="text"
-            placeholder="light.bedroom_fan"
+            list="ha-rule-entities"
+            placeholder="light.h60b0_253e"
             value={ruleEntity}
             onChange={(e) => setRuleEntity(e.target.value)}
             className="hero-ctrl flex-1 min-w-[180px] px-3 font-mono text-xs outline-none"
           />
+          <datalist id="ha-rule-entities">
+            {snapshot.entities.map((e) => (
+              <option key={e.entity_id} value={e.entity_id}>
+                {e.friendly_name}
+              </option>
+            ))}
+          </datalist>
+          {ruleAction === "turn_on" && (
+            <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={ruleUseColor}
+                onChange={(e) => setRuleUseColor(e.target.checked)}
+              />
+              <input
+                type="color"
+                value={ruleColor}
+                disabled={!ruleUseColor}
+                onChange={(e) => setRuleColor(e.target.value)}
+                className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent disabled:opacity-40"
+              />
+            </label>
+          )}
           <button
             type="button"
-            onClick={addRule}
+            onClick={() => void addRule()}
             className="min-h-[44px] px-4 rounded-xl text-xs font-bold cursor-pointer"
             style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
           >
@@ -558,23 +740,37 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
           </button>
         </div>
 
-        {rules.length > 0 && (
+        {(snapshot.config.profile_rules ?? []).length > 0 && (
           <div className="space-y-1.5 pt-2">
-            {rules.map((r, idx) => (
+            {(snapshot.config.profile_rules ?? []).map((r, idx) => (
               <div
-                key={`${r.profile}-${r.entity_id}-${idx}`}
+                key={`${r.rgb_profile}-${r.entity_id}-${idx}`}
                 className="px-3 py-2 rounded-xl border flex items-center justify-between text-xs"
                 style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
               >
-                <span className="font-mono">
-                  <strong>{r.profile}</strong> → {r.action} ({r.entity_id})
+                <span className="font-mono flex items-center gap-2">
+                  <span>
+                    <strong>{r.rgb_profile}</strong> → {r.action} ({r.entity_id})
+                  </span>
+                  {r.rgb_color && (
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border inline-block"
+                      style={{
+                        backgroundColor: rgbToCss({
+                          r: r.rgb_color[0],
+                          g: r.rgb_color[1],
+                          b: r.rgb_color[2],
+                        }),
+                        borderColor: "var(--border-strong)",
+                      }}
+                    />
+                  )}
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    const next = rules.filter((_, i) => i !== idx);
-                    setRules(next);
-                    localStorage.setItem("rgb4all_ha_rules", JSON.stringify(next));
+                    const next = (snapshot.config.profile_rules ?? []).filter((_, i) => i !== idx);
+                    void patchConfig({ profile_rules: next });
                   }}
                   className="ui-target-44 cursor-pointer"
                   style={{ color: "var(--danger)" }}
@@ -589,3 +785,7 @@ export const HomePage: React.FC<HomePageProps> = ({ lang, snapshot, profiles, on
     </div>
   );
 };
+
+function matchesDomainSync(domain: string): boolean {
+  return domain === "light" || domain === "switch";
+}

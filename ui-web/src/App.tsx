@@ -249,7 +249,7 @@ export const App: React.FC = () => {
   }
 
   const selectedDevice = status?.devices.find((d) => d.info.id === selectedDeviceId) ?? null;
-  const version = status?.version || bootstrap?.version || "0.8.6-beta.4";
+  const version = status?.version || bootstrap?.version || "0.8.6-beta.5";
 
   return (
     <div className="h-screen flex flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-canvas)" }}>
@@ -323,6 +323,7 @@ export const App: React.FC = () => {
               masterPower={status?.master_power ?? true}
               history={status?.history ?? []}
               deviceGroups={deviceGroups}
+              haEntities={ha?.entities ?? []}
               previewStyle={previewStyle}
               onSaveGroups={handleSaveGroups}
               onTogglePower={() => void togglePower()}

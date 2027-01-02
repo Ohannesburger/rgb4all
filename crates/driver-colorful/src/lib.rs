@@ -82,7 +82,10 @@ impl ColorfulGpuDevice {
         Self::finalize_crc(pkt);
         let addr = COLORFUL_GPU_I2C_ADDR << 1;
         if let Some(port) = self.cached_port {
-            return self.nvapi.i2c_write_raw(addr, pkt, port);
+            if self.nvapi.i2c_write_raw(addr, pkt, port).is_ok() {
+                return Ok(());
+            }
+            self.cached_port = None;
         }
         for &port in &[None, Some(0u8), Some(1u8), Some(2u8)] {
             if self.nvapi.i2c_write_raw(addr, pkt, port).is_ok() {

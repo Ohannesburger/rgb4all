@@ -436,9 +436,11 @@ fn cmd_serve(
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("state.json")))
         .unwrap_or_else(|| PathBuf::from("state.json"));
-    let cfg_for_discover = cfg.clone();
-    let discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync> =
-        Arc::new(move || discover_all(&cfg_for_discover));
+    let cfg_path_for_discover = cfg_path.clone();
+    let discover_fn: Arc<dyn Fn() -> Vec<BoxedDevice> + Send + Sync> = Arc::new(move || {
+        let latest_cfg = AppConfig::load_or_default(&cfg_path_for_discover);
+        discover_all(&latest_cfg)
+    });
 
     let engine = RgbEngine::new(devices, cfg, Some(state_path));
     let conflicts = automation::detect_vendor_conflicts();

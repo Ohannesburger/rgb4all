@@ -14,7 +14,7 @@ use plugin_fan::{
     FanTestStatus, HardwareBackendStatus, TempSensorSnap,
 };
 use plugin_ha::{
-    apply_profile_rules, build_discovery_payloads, call_ha_service, fetch_ha_entities,
+    apply_profile_rules, build_discovery_payloads, control_single_ha_entity, fetch_ha_entities,
     mqtt::parse_inbound_command, push_rgb_to_synced_lights, restore_ambilight_video_mode,
     HaDashboardSnapshot, HaInboundCommand, HaPluginConfig, HaPluginConfigPatch,
 };
@@ -326,28 +326,35 @@ impl PluginManager {
         turn_on: bool,
         rgb_color: Option<[u8; 3]>,
         brightness: Option<u8>,
+        effect: Option<&str>,
     ) -> Result<HaDashboardSnapshot> {
         let cfg = self.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let ent_meta = self
+            .ha_snap
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .entities
+            .iter()
+            .find(|e| e.entity_id == entity_id)
+            .cloned();
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(4))
             .build()
             .unwrap_or_default();
-        let service = if domain == "scene" || turn_on {
-            "turn_on"
-        } else {
-            "turn_off"
-        };
-        let mut payload = serde_json::json!({ "entity_id": entity_id });
-        if domain == "light" && turn_on {
-            if let Some(rgb) = rgb_color {
-                payload["rgb_color"] = serde_json::json!([rgb[0], rgb[1], rgb[2]]);
-            }
-            if let Some(bri) = brightness {
-                payload["brightness"] =
-                    serde_json::json!(((bri.min(100) as f32 / 100.0) * 255.0).round() as u8);
-            }
-        }
-        call_ha_service(&client, &cfg.ha_url, &cfg.ha_token, domain, service, payload).await?;
+        control_single_ha_entity(
+            &client,
+            &cfg,
+            ent_meta.as_ref(),
+            entity_id,
+            domain,
+            turn_on,
+            rgb_color,
+            brightness,
+            effect,
+            true,
+            None,
+        )
+        .await?;
         let next_state = if domain == "scene" || turn_on {
             "on"
         } else {
@@ -358,11 +365,19 @@ impl PluginManager {
             if let Some(ent) = snap.entities.iter_mut().find(|e| e.entity_id == entity_id) {
                 ent.state = next_state.to_string();
                 if domain == "light" && turn_on {
+                    if let Some(eff) = effect {
+                        ent.effect = Some(eff.to_string());
+                        if ent.sub_status.as_deref() != Some("TV Screen Off") {
+                            ent.sub_status = Some(eff.to_string());
+                        }
+                    } else if ent.has_manual_effect {
+                        ent.effect = Some("Mode: manual".to_string());
+                    }
                     if let Some(rgb) = rgb_color {
                         ent.rgb_color = Some(rgb);
                     }
                     if let Some(bri) = brightness {
-                        ent.brightness = Some(((bri.min(100) as f32 / 100.0) * 255.0).round() as u8);
+                        ent.brightness = Some(bri.min(100));
                     }
                 }
             }
@@ -408,7 +423,7 @@ impl PluginManager {
             let mut last_profile: Option<String> = mgr_evt.engine.active_profile();
             let mut last_push = std::time::Instant::now() - Duration::from_secs(5);
             let mut last_sent: Option<(bool, rgb_core::RgbColor, u8)> = None;
-            let mut refresh_tick = tokio::time::interval(Duration::from_secs(15));
+            let mut refresh_tick = tokio::time::interval(Duration::from_secs(10));
             refresh_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             refresh_tick.tick().await;
             let mut anim_tick = tokio::time::interval(Duration::from_millis(500));
@@ -468,25 +483,28 @@ impl PluginManager {
                         }
                         let power_on = mgr_evt.engine.master_power();
                         let power_changed = last_sent.is_none_or(|(pp, _, _)| power_on != pp);
-                        if !power_changed && last_push.elapsed() < Duration::from_millis(200) {
+                        let cur_profile = mgr_evt.engine.active_profile();
+                        let profile_changed = cur_profile != last_profile;
+                        if !power_changed && !profile_changed && last_push.elapsed() < Duration::from_millis(200) {
                             continue;
                         }
                         last_push = std::time::Instant::now();
-                        let cur_profile = mgr_evt.engine.active_profile();
-                        if cur_profile != last_profile {
-                            if let Some(ref p) = cur_profile {
-                                let _ = apply_profile_rules(&client, &cfg, p).await;
-                            }
-                            last_profile = cur_profile;
-                        }
-                        let (color, bri) = pick_sync_rgb(&mgr_evt.engine);
-                        last_sent = Some((power_on, color, bri));
                         let entities = mgr_evt
                             .ha_snap
                             .read()
                             .unwrap_or_else(|e| e.into_inner())
                             .entities
                             .clone();
+                        if profile_changed {
+                            if let Some(ref p) = cur_profile {
+                                if let Err(e) = apply_profile_rules(&client, &cfg, &entities, p).await {
+                                    tracing::warn!("HA profile rules failed: {e}");
+                                }
+                            }
+                            last_profile = cur_profile;
+                        }
+                        let (color, bri) = pick_sync_rgb(&mgr_evt.engine);
+                        last_sent = Some((power_on, color, bri));
                         if let Err(e) = push_rgb_to_synced_lights(
                             &client, &cfg, &entities, power_on, color, bri, true, None,
                         )
@@ -1466,6 +1484,8 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
     let client_pub = client.clone();
     let node_pub = node.clone();
     let _pub_task = tokio::spawn(async move {
+        let mut rx_pub = mgr_pub.engine.subscribe();
+        let mut last_evt_pub = std::time::Instant::now() - Duration::from_secs(5);
         loop {
             let cur_cfg = mgr_pub.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
             if !cur_cfg.installed || !cur_cfg.enabled || !cur_cfg.mqtt_enabled {
@@ -1473,36 +1493,7 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
             }
             let interval = cur_cfg.publish_interval_sec.clamp(2, 60) as u64;
             if cur_cfg.expose_rgb {
-                let on = mgr_pub.engine.master_power();
-                let (col, bri) = mgr_pub
-                    .engine
-                    .snapshots()
-                    .first()
-                    .map(|d| (d.current_color, d.state.brightness))
-                    .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
-                let rgb_json = serde_json::json!({
-                    "state": if on { "ON" } else { "OFF" },
-                    "brightness": ((bri.min(100) as f32 / 100.0) * 255.0).round() as u8,
-                    "color": { "r": col.r, "g": col.g, "b": col.b },
-                });
-                let _ = client_pub
-                    .publish(
-                        format!("rgb4all/{node_pub}/rgb/state"),
-                        QoS::AtMostOnce,
-                        false,
-                        rgb_json.to_string(),
-                    )
-                    .await;
-                if let Some(p) = mgr_pub.engine.active_profile() {
-                    let _ = client_pub
-                        .publish(
-                            format!("rgb4all/{node_pub}/profile/state"),
-                            QoS::AtMostOnce,
-                            false,
-                            p,
-                        )
-                        .await;
-                }
+                publish_ha_rgb_state(&client_pub, &node_pub, &mgr_pub.engine).await;
             }
             if cur_cfg.expose_temps {
                 let lhm = mgr_pub.engine.lhm();
@@ -1631,7 +1622,17 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
                     }
                 }
             }
-            tokio::time::sleep(Duration::from_secs(interval)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(interval)) => {}
+                ev = rx_pub.recv() => {
+                    if ev.is_ok() && last_evt_pub.elapsed() >= Duration::from_millis(200) {
+                        last_evt_pub = std::time::Instant::now();
+                        if cur_cfg.expose_rgb {
+                            publish_ha_rgb_state(&client_pub, &node_pub, &mgr_pub.engine).await;
+                        }
+                    }
+                }
+            }
         }
     });
 
@@ -1648,16 +1649,22 @@ async fn run_ha_mqtt_loop(mgr: Arc<PluginManager>) {
                     match cmd {
                         HaInboundCommand::SetRgbPower(on) => {
                             mgr.engine.set_master_power(on);
+                            publish_ha_rgb_state(&client, &node, &mgr.engine).await;
                         }
                         HaInboundCommand::SetRgbColor { r, g, b, brightness } => {
-                            let bri = brightness.unwrap_or(100);
                             mgr.engine.set_all(
                                 rgb_core::Effect::Static { color: rgb_core::RgbColor::new(r, g, b) },
-                                Some(bri),
+                                brightness,
                             );
+                            publish_ha_rgb_state(&client, &node, &mgr.engine).await;
+                        }
+                        HaInboundCommand::SetRgbBrightness(bri) => {
+                            mgr.engine.set_global_brightness(bri);
+                            publish_ha_rgb_state(&client, &node, &mgr.engine).await;
                         }
                         HaInboundCommand::ApplyProfile(name) => {
                             let _ = mgr.engine.apply_profile(&name);
+                            publish_ha_rgb_state(&client, &node, &mgr.engine).await;
                         }
                         HaInboundCommand::ApplyFanPreset(name) => match name.as_str() {
                             "Extra Silent" => { mgr.apply_fan_preset(FanPreset::ExtraSilent); }
@@ -1783,6 +1790,40 @@ fn start_power_and_ctrl_hooks(mgr: Arc<PluginManager>) {
     #[cfg(not(windows))]
     {
         let _ = mgr;
+    }
+}
+
+async fn publish_ha_rgb_state(
+    client: &rumqttc::AsyncClient,
+    node: &str,
+    engine: &RgbEngine,
+) {
+    use rumqttc::QoS;
+    let on = engine.master_power();
+    let (col, bri) = pick_sync_rgb(engine);
+    let rgb_json = serde_json::json!({
+        "state": if on { "ON" } else { "OFF" },
+        "color_mode": "rgb",
+        "brightness": ((bri.min(100) as f32 / 100.0) * 255.0).round() as u8,
+        "color": { "r": col.r, "g": col.g, "b": col.b },
+    });
+    let _ = client
+        .publish(
+            format!("rgb4all/{node}/rgb/state"),
+            QoS::AtMostOnce,
+            false,
+            rgb_json.to_string(),
+        )
+        .await;
+    if let Some(p) = engine.active_profile() {
+        let _ = client
+            .publish(
+                format!("rgb4all/{node}/profile/state"),
+                QoS::AtMostOnce,
+                false,
+                p,
+            )
+            .await;
     }
 }
 

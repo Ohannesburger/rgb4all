@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 pub enum HaInboundCommand {
     SetRgbPower(bool),
     SetRgbColor { r: u8, g: u8, b: u8, brightness: Option<u8> },
+    SetRgbBrightness(u8),
     ApplyProfile(String),
     ApplyFanPreset(String),
     SetFanActive(bool),
@@ -218,11 +219,17 @@ pub fn parse_inbound_command(node: &str, topic: &str, payload: &[u8]) -> Option<
                 .get("brightness")
                 .and_then(|b| b.as_u64())
                 .map(|b| ((b.min(255) as f32 / 255.0) * 100.0).round() as u8);
+            if on == Some(false) {
+                return Some(HaInboundCommand::SetRgbPower(false));
+            }
             if let Some(col) = v.get("color") {
                 let r = col.get("r")?.as_u64()? as u8;
                 let g = col.get("g")?.as_u64()? as u8;
                 let b = col.get("b")?.as_u64()? as u8;
                 return Some(HaInboundCommand::SetRgbColor { r, g, b, brightness: bri });
+            }
+            if let Some(b) = bri {
+                return Some(HaInboundCommand::SetRgbBrightness(b));
             }
             on.map(HaInboundCommand::SetRgbPower)
         }
@@ -281,6 +288,12 @@ mod tests {
             br#"{"state":"ON","color":{"r":255,"g":0,"b":120},"brightness":128}"#,
         );
         assert!(matches!(cmd, Some(HaInboundCommand::SetRgbColor { r: 255, g: 0, b: 120, brightness: Some(50) })));
+        let bri_cmd = parse_inbound_command(
+            "hangzhou",
+            "rgb4all/hangzhou/rgb/set",
+            br#"{"state":"ON","brightness":128}"#,
+        );
+        assert!(matches!(bri_cmd, Some(HaInboundCommand::SetRgbBrightness(50))));
         assert!(matches!(
             parse_inbound_command("hangzhou", "rgb4all/hangzhou/fan_active/set", b"ON"),
             Some(HaInboundCommand::SetFanActive(true))

@@ -51,6 +51,7 @@ import {
   saveDownloadFile,
   setButtonActionApi,
   setScrollLines,
+  setSmbusSafeMode,
   setThumbWheelConfig,
   startNativeMicTest,
   stopNativeMicTest,
@@ -664,6 +665,36 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
           {subTab === "lighting" && hasRgb && (
             <div className="space-y-4">
               <h3 className="text-sm font-bold">{t.tabLighting}</h3>
+              {device.info.kind === "Memory" && device.info.note?.includes("safe_mode=true") && (
+                <div
+                  className="p-3 rounded-xl border space-y-2 text-xs"
+                  style={{
+                    backgroundColor: "var(--warning-soft, rgba(245,196,0,0.12))",
+                    borderColor: "var(--warning, #f5c400)",
+                  }}
+                >
+                  <div className="font-bold" style={{ color: "var(--warning, #f5c400)" }}>
+                    {lang === "tr" ? "RAM SMBus Güvenli Mod Aktif (Salt Okunur)" : "RAM SMBus Safe Mode Active (Read-Only)"}
+                  </div>
+                  <p className="text-[11px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+                    {lang === "tr"
+                      ? "Güvenli mod açık olduğu için RAM LED'lerine renk yazılmıyor. RAM RGB kontrolünü aktifleştirmek için SMBus yazmayı açın."
+                      : "Safe mode blocks SMBus LED writes so RAM colors are not applied. Enable SMBus writes to control RAM RGB."}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void setSmbusSafeMode({ corsair_safe_mode: false, amd_safe_mode: false }).then(
+                        onRefresh,
+                      )
+                    }
+                    className="min-h-[36px] px-3 rounded-lg text-xs font-bold cursor-pointer"
+                    style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+                  >
+                    {lang === "tr" ? "RAM RGB Kontrolünü Aktifleştir" : "Enable RAM RGB Writes"}
+                  </button>
+                </div>
+              )}
               <div className="flex items-center justify-between text-xs min-h-[44px]">
                 <span>{t.deviceEnabled}</span>
                 <button
@@ -2590,6 +2621,25 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                 >
                   {device.info.note}
                 </p>
+              )}
+              {device.info.kind === "Memory" && (
+                <div className="pt-2 border-t flex items-center justify-between gap-2" style={{ borderColor: "var(--border-hairline)" }}>
+                  <span>
+                    {lang === "tr" ? "RAM SMBus Yazma (Safe Mode Kapalı)" : "RAM SMBus Writes (Safe Mode Off)"}
+                  </span>
+                  <button
+                    type="button"
+                    className="pill-toggle shrink-0"
+                    data-on={!device.info.note?.includes("safe_mode=true") ? "true" : "false"}
+                    onClick={() => {
+                      const nextSafe = !device.info.note?.includes("safe_mode=true");
+                      void setSmbusSafeMode({
+                        corsair_safe_mode: nextSafe,
+                        amd_safe_mode: nextSafe,
+                      }).then(onRefresh);
+                    }}
+                  />
+                </div>
               )}
             </div>
           )}

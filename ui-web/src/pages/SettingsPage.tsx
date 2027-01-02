@@ -33,6 +33,7 @@ import {
   setAutostart,
   setDaemonConnection,
   setRunAsAdmin,
+  setSmbusSafeMode,
   setTrayIconStyle,
   startLocalDaemon,
   stopLocalDaemon,
@@ -281,7 +282,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   }
 
-  const versionStr = status?.version || bootstrap?.version || "0.8.6-beta.4";
+  const versionStr = status?.version || bootstrap?.version || "0.8.6-beta.5";
 
   return (
     <div className="page-fluid space-y-3.5">
@@ -808,6 +809,35 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               className="pill-toggle shrink-0"
               data-on={status?.hardware_offload ? "true" : "false"}
               onClick={() => void patchAuto({ hardware_offload: !status?.hardware_offload })}
+            />
+          </div>
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] sm:col-span-2 rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
+            <div className="space-y-0.5 pr-2">
+              <div>
+                {lang === "tr"
+                  ? "RAM SMBus Doğrudan RGB Kontrolü (Corsair / AMD)"
+                  : "RAM SMBus Direct RGB Control (Corsair / AMD)"}
+              </div>
+              <div className="text-[11px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                {lang === "tr"
+                  ? "Kapalıyken (Safe Mode) bellek modüllerine SMBus yazılmaz. RAM RGB ışıklarının yanması için açık olmalıdır."
+                  : "When off (Safe Mode), SMBus writes to RAM DIMMs are skipped. Enable to control RAM RGB lighting."}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="pill-toggle shrink-0"
+              data-on={!(status?.corsair_safe_mode ?? false) ? "true" : "false"}
+              onClick={() => {
+                const nextSafe = !(status?.corsair_safe_mode ?? false);
+                void setSmbusSafeMode({
+                  corsair_safe_mode: nextSafe,
+                  amd_safe_mode: nextSafe,
+                }).then(onRefreshStatus);
+              }}
             />
           </div>
           <div

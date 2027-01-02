@@ -894,6 +894,42 @@ impl RgbEngine {
         let _ = self.events_tx.send(EngineEvent::StateUpdated);
     }
 
+    pub fn set_global_brightness(&self, brightness: u8) {
+        let bri = brightness.min(100);
+        *lock_unpoisoned(&self.master_power) = true;
+        {
+            let mut guard = lock_unpoisoned(&self.devices);
+            for m in guard.iter_mut() {
+                m.state.brightness = bri;
+            }
+        }
+        self.apply_static_now(true);
+        self.persist_state();
+        self.record_history(
+            "effect",
+            format!("Brightness set to {bri}%"),
+            format!("Parlaklık %{bri} olarak ayarlandı"),
+        );
+        self.notify.notify_one();
+        let _ = self.events_tx.send(EngineEvent::StateUpdated);
+    }
+
+    pub fn smbus_safe_modes(&self) -> (bool, bool) {
+        let cfg = lock_unpoisoned(&self.config);
+        (cfg.drivers.corsair.safe_mode, cfg.drivers.amd.safe_mode)
+    }
+
+    pub fn set_smbus_safe_modes(&self, corsair: Option<bool>, amd: Option<bool>) -> AppConfig {
+        let mut cfg = lock_unpoisoned(&self.config);
+        if let Some(v) = corsair {
+            cfg.drivers.corsair.safe_mode = v;
+        }
+        if let Some(v) = amd {
+            cfg.drivers.amd.safe_mode = v;
+        }
+        cfg.clone()
+    }
+
     pub fn set_device_state(&self, device_id: &str, state: DeviceState) -> bool {
         let mut dev_name: Option<String> = None;
         let (eff_en, eff_tr) = describe_effect(&state.effect);

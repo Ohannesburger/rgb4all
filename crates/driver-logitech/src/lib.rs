@@ -238,20 +238,32 @@ impl LogitechDevice {
         } else {
             Duration::from_secs(10)
         };
-        if self.last_wake_fail.is_some_and(|t| t.elapsed() < cooldown) {
+        if should_skip_wake_cooldown(allow_wake, self.last_wake_fail, cooldown) {
             return false;
         }
 
         let was_stale = self.wireless_sleeping
             || self.last_ok.is_none_or(|t| t.elapsed() >= Duration::from_secs(45));
-        let fast_ms = if self.is_g915 { 250 } else { 150 };
+        let fast_ms = if self.is_g915 { 220 } else { 250 };
         if self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], fast_ms).is_ok() {
             if was_stale {
                 self.host_initialized = false;
+                self.last_sent_color = None;
             }
             self.wireless_sleeping = false;
             self.last_wake_fail = None;
             return true;
+        }
+
+        if allow_wake && !self.is_g915 {
+            std::thread::sleep(Duration::from_millis(50));
+            if self.hidpp_tx_timeout(0x00, 0x10, &[0x00, 0x00, 0xA5], 380).is_ok() {
+                self.wireless_sleeping = false;
+                self.host_initialized = false;
+                self.last_sent_color = None;
+                self.last_wake_fail = None;
+                return true;
+            }
         }
 
         if allow_wake
@@ -262,6 +274,7 @@ impl LogitechDevice {
             self.drain_input(25);
             self.wireless_sleeping = false;
             self.host_initialized = false;
+            self.last_sent_color = None;
             self.last_wake_fail = None;
             return true;
         }
@@ -353,21 +366,39 @@ impl LogitechDevice {
             tracing::debug!("{}: mouse asleep at startup; will probe on wake", self.info.name);
             return;
         }
-        if !wired {
-            self.feat_1d4b_idx = self.query_feature_index(FEAT_WIRELESS_STATUS, 300).ok().flatten();
-        }
-        if let Ok(Some(idx)) = self.query_feature_index(FEAT_RGB_EFFECTS, 350) {
-            self.rgb_feature_idx = Some(idx);
-            self.rgb_feature_id = FEAT_RGB_EFFECTS;
-            self.features_probed = true;
-            tracing::info!("{}: found HID++ 0x8071 at feature_idx={}", self.info.name, idx);
-            return;
+        match self.query_feature_index(FEAT_RGB_EFFECTS, 350) {
+            Ok(Some(idx)) => {
+                self.rgb_feature_idx = Some(idx);
+                self.rgb_feature_id = FEAT_RGB_EFFECTS;
+                self.features_probed = true;
+                self.feat_8100_idx = self.query_feature_index(FEAT_ONBOARD_PROFILES, 300).ok().flatten();
+                if !wired {
+                    self.feat_1d4b_idx = self.query_feature_index(FEAT_WIRELESS_STATUS, 300).ok().flatten();
+                }
+                tracing::info!("{}: found HID++ 0x8071 at feature_idx={}", self.info.name, idx);
+                return;
+            }
+            Ok(None) => {}
+            Err(_) => {
+                self.wireless_sleeping = true;
+                self.last_wake_fail = Some(Instant::now());
+                return;
+            }
         }
         if let Ok(Some(idx)) = self.query_feature_index(FEAT_COLOR_LED_EFFECTS, 350) {
             self.rgb_feature_idx = Some(idx);
             self.rgb_feature_id = FEAT_COLOR_LED_EFFECTS;
             self.features_probed = true;
-            tracing::info!("{}: found HID++ 0x8070 at feature_idx={}", self.info.name, idx);
+            self.feat_8100_idx = self.query_feature_index(FEAT_ONBOARD_PROFILES, 300).ok().flatten();
+            if !wired {
+                self.feat_1d4b_idx = self.query_feature_index(FEAT_WIRELESS_STATUS, 300).ok().flatten();
+            }
+            tracing::info!(
+                "{}: found HID++ 0x8070 at feature_idx={} (0x8100={:?})",
+                self.info.name,
+                idx,
+                self.feat_8100_idx
+            );
         }
     }
 
@@ -463,77 +494,92 @@ impl LogitechDevice {
         }
 
         if !self.ensure_awake(immediate) {
+            if immediate || self.last_sent_color != Some(color) {
+                self.pending_wakeup_restore = true;
+            }
             return Ok(());
         }
 
-        let did_init = !self.host_initialized;
-        if !self.host_initialized {
-            // 1. Unlock Onboard Memory Mode (0x01) -> Host Mode (0x02) on 0x8100 so firmware accepts 0x8071 RGB
-            if let Some(f8100) = self.feat_8100_idx {
-                if let Err(e) = self.hidpp_tx(f8100, 0x10, &[0x02]) {
-                    tracing::debug!("{}: 0x8100 setMode(HOST) note: {}", self.info.name, e);
-                }
-            }
-            // 2. Ensure hardware brightness dimmer (0x8040) is at 100% when lighting is active.
-            // NOTE: Do NOT send 0x8071 func 0x80 [0x01, 0x00] — it disables G915 TKL auto-sleep.
-            if color != RgbColor::BLACK {
-                if let Some(f8040) = self.feat_8040_idx {
-                    let _ = self.hidpp_tx(f8040, 0x20, &[0x00, 0x64]);
-                }
-            }
-            // 4. InitializeModeSet (software RGB & power control)
-            if let Err(e) = self.hidpp_tx(feat_8071, 0x50, &[0x01, 0x03, 0x07]) {
-                tracing::debug!("{}: InitializeModeSet note: {}", self.info.name, e);
-            }
-            self.host_initialized = true;
-        }
-
-        // 5. BeginModeSet (0x4522) before applying colors (0x30/0x10)
-        if did_init || !is_rapid {
-            if let Some(f4522) = self.feat_4522_idx {
-                let _ = self.hidpp_tx(f4522, 0x30, &[]);
-                let _ = self.hidpp_tx(f4522, 0x10, &[]);
-            }
-        }
-
-        // 6. SendMode for KEYBOARD (0x01) and LOGO (0x00).
-        // NOTE: On G915 TKL firmware, params[12] MUST be 0x01 for SendMode to take effect.
         let mode = if color == RgbColor::BLACK { 0x00u8 } else { 0x01u8 };
         let tx_timeout = if is_rapid { 220 } else { HIDPP_TIMEOUT_MS };
-        for zone in [0x01u8, 0x00u8] {
-            let mut params = [0u8; 16];
-            params[0] = zone;
-            params[1] = mode;
-            params[2] = color.r;
-            params[3] = color.g;
-            params[4] = color.b;
-            if mode == 0x01 {
-                params[5] = 0x02;
-            }
-            params[12] = 0x01;
-            if let Err(e) = self.hidpp_tx_timeout(feat_8071, 0x10, &params, tx_timeout) {
-                self.tx_err_count = self.tx_err_count.saturating_add(1);
-                tracing::debug!(
-                    "{}: SendMode(zone={}) err #{}: {}",
-                    self.info.name,
-                    zone,
-                    self.tx_err_count,
-                    e
-                );
-                if self.tx_err_count >= 3 || !is_rapid {
-                    self.host_initialized = false;
-                    self.last_ok = None;
-                    self.tx_err_count = 0;
+        let max_attempts = if immediate { 2 } else { 1 };
+        let mut last_err: Option<anyhow::Error> = None;
+
+        for attempt in 1..=max_attempts {
+            let did_init = !self.host_initialized;
+            if !self.host_initialized {
+                // 1. Unlock Onboard Memory Mode (0x01) -> Host Mode (0x02) on 0x8100 so firmware accepts 0x8071 RGB
+                if let Some(f8100) = self.feat_8100_idx {
+                    if let Err(e) = self.hidpp_tx(f8100, 0x10, &[0x02]) {
+                        tracing::debug!("{}: 0x8100 setMode(HOST) note: {}", self.info.name, e);
+                    }
                 }
-                self.last_tx = Some(Instant::now());
-                return Err(e);
+                // 2. Ensure hardware brightness dimmer (0x8040) is at 100% when lighting is active.
+                // NOTE: Do NOT send 0x8071 func 0x80 [0x01, 0x00] — it disables G915 TKL auto-sleep.
+                if color != RgbColor::BLACK {
+                    if let Some(f8040) = self.feat_8040_idx {
+                        let _ = self.hidpp_tx(f8040, 0x20, &[0x00, 0x64]);
+                    }
+                }
+                // 4. InitializeModeSet (software RGB & power control)
+                if let Err(e) = self.hidpp_tx(feat_8071, 0x50, &[0x01, 0x03, 0x07]) {
+                    tracing::debug!("{}: InitializeModeSet note: {}", self.info.name, e);
+                }
+                self.host_initialized = true;
             }
+
+            // 5. BeginModeSet (0x4522) before applying colors (0x30/0x10)
+            if did_init || !is_rapid {
+                if let Some(f4522) = self.feat_4522_idx {
+                    let _ = self.hidpp_tx(f4522, 0x30, &[]);
+                    let _ = self.hidpp_tx(f4522, 0x10, &[]);
+                }
+            }
+
+            // 6. SendMode for KEYBOARD (0x01) and LOGO (0x00).
+            // NOTE: On G915 TKL firmware, params[12] MUST be 0x01 for SendMode to take effect.
+            let mut failed_err: Option<anyhow::Error> = None;
+            for zone in [0x01u8, 0x00u8] {
+                let mut params = [0u8; 16];
+                params[0] = zone;
+                params[1] = mode;
+                params[2] = color.r;
+                params[3] = color.g;
+                params[4] = color.b;
+                if mode == 0x01 {
+                    params[5] = 0x02;
+                }
+                params[12] = 0x01;
+                if let Err(e) = self.hidpp_tx_timeout(feat_8071, 0x10, &params, tx_timeout) {
+                    self.tx_err_count = self.tx_err_count.saturating_add(1);
+                    if self.tx_err_count >= 3 || !is_rapid || attempt < max_attempts {
+                        self.host_initialized = false;
+                        self.last_ok = None;
+                        self.tx_err_count = 0;
+                    }
+                    failed_err = Some(e);
+                    break;
+                }
+            }
+            if let Some(e) = failed_err {
+                last_err = Some(e);
+                if attempt < max_attempts {
+                    std::thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+                self.pending_wakeup_restore = true;
+                self.last_tx = Some(Instant::now());
+                let err = last_err.unwrap();
+                tracing::warn!("{}: G915 RGB write failed: {}", self.info.name, err);
+                return Err(err);
+            }
+            self.tx_err_count = 0;
+            self.last_tx = Some(Instant::now());
+            self.last_sent_color = Some(color);
+            self.pending_wakeup_restore = false;
+            return Ok(());
         }
-        self.tx_err_count = 0;
-        self.last_tx = Some(Instant::now());
-        self.last_sent_color = Some(color);
-        self.pending_wakeup_restore = false;
-        Ok(())
+        Err(last_err.unwrap_or_else(|| anyhow::anyhow!("G915 RGB write failed")))
     }
 
     fn send_mouse_static(&mut self, feat_idx: u8, color: RgbColor, immediate: bool) -> Result<()> {
@@ -560,16 +606,31 @@ impl LogitechDevice {
         }
 
         if !self.ensure_awake(immediate) {
+            if immediate || self.last_sent_color != Some(color) {
+                self.pending_wakeup_restore = true;
+            }
             return Ok(());
         }
 
         let mode = if color == RgbColor::BLACK { 0x00u8 } else { 0x01u8 };
         let tx_timeout = if is_rapid { 200 } else { HIDPP_TIMEOUT_MS };
-        if self.rgb_feature_id == FEAT_RGB_EFFECTS {
+        let max_attempts = if immediate { 2 } else { 1 };
+        let mut last_err: Option<anyhow::Error> = None;
+
+        for attempt in 1..=max_attempts {
             if !self.host_initialized {
-                let _ = self.hidpp_tx(feat_idx, 0x50, &[0x01, 0x03, 0x01]);
+                if let Some(f8100) = self.feat_8100_idx {
+                    let _ = self.hidpp_tx_timeout(f8100, 0x10, &[0x02], 250);
+                }
+                if self.rgb_feature_id == FEAT_RGB_EFFECTS {
+                    let _ = self.hidpp_tx_timeout(feat_idx, 0x50, &[0x01, 0x03, 0x01], 250);
+                } else {
+                    let _ = self.hidpp_tx_timeout(feat_idx, 0x80, &[0x01, 0x01], 250);
+                }
                 self.host_initialized = true;
             }
+
+            let mut failed_err: Option<anyhow::Error> = None;
             for zone in [0x00u8, 0x01u8] {
                 let mut params = [0u8; 16];
                 params[0] = zone;
@@ -577,34 +638,38 @@ impl LogitechDevice {
                 params[2] = color.r;
                 params[3] = color.g;
                 params[4] = color.b;
-                params[12] = 0x01;
-                if let Err(e) = self.hidpp_tx_timeout(feat_idx, 0x10, &params, tx_timeout) {
-                    tracing::debug!("{}: 0x8071 zone {} note: {}", self.info.name, zone, e);
+                let res = if self.rgb_feature_id == FEAT_RGB_EFFECTS {
+                    params[12] = 0x01;
+                    self.hidpp_tx_timeout(feat_idx, 0x10, &params, tx_timeout)
+                } else {
+                    self.hidpp_tx_timeout(feat_idx, 0x30, &params, tx_timeout)
+                };
+                if let Err(e) = res {
                     self.host_initialized = false;
+                    failed_err = Some(e);
+                    break;
                 }
             }
-        } else {
-            if !self.host_initialized {
-                let _ = self.hidpp_tx(feat_idx, 0x80, &[0x01, 0x01]);
-                self.host_initialized = true;
-            }
-            for zone in [0x00u8, 0x01u8] {
-                let mut params = [0u8; 16];
-                params[0] = zone;
-                params[1] = mode;
-                params[2] = color.r;
-                params[3] = color.g;
-                params[4] = color.b;
-                if let Err(e) = self.hidpp_tx(feat_idx, 0x30, &params) {
-                    tracing::debug!("{}: 0x8070 zone {} note: {}", self.info.name, zone, e);
-                    self.host_initialized = false;
+
+            if let Some(e) = failed_err {
+                last_err = Some(e);
+                if attempt < max_attempts {
+                    std::thread::sleep(Duration::from_millis(40));
+                    continue;
                 }
+                self.pending_wakeup_restore = true;
+                self.last_tx = Some(Instant::now());
+                let err = last_err.unwrap();
+                tracing::warn!("{}: mouse RGB write failed: {}", self.info.name, err);
+                return Err(err);
             }
+
+            self.last_tx = Some(Instant::now());
+            self.last_sent_color = Some(color);
+            self.pending_wakeup_restore = false;
+            return Ok(());
         }
-        self.last_tx = Some(Instant::now());
-        self.last_sent_color = Some(color);
-        self.pending_wakeup_restore = false;
-        Ok(())
+        Err(last_err.unwrap_or_else(|| anyhow::anyhow!("mouse RGB write failed")))
     }
 }
 
@@ -738,12 +803,20 @@ impl RgbDevice for LogitechDevice {
             }
         }
         if saw_wakeup || self.pending_wakeup_restore {
-            self.pending_wakeup_restore = false;
+            self.wireless_sleeping = false;
+            self.last_wake_fail = None;
+            self.host_initialized = false;
+            self.last_sent_color = None;
             tracing::info!("{}: wireless wake event received, restoring RGB", self.info.name);
-            if let Some((eff, bri)) = self.pending_offload.clone().or_else(|| self.last_offloaded.clone()) {
-                let _ = self.offload_effect(&eff, bri);
+            let restored = if let Some((eff, bri)) = self.pending_offload.clone().or_else(|| self.last_offloaded.clone()) {
+                self.offload_effect(&eff, bri).is_ok()
+            } else if desired_color == RgbColor::BLACK {
+                self.set_off().is_ok()
             } else {
-                let _ = self.set_color(desired_color);
+                self.set_color_immediate(desired_color).is_ok()
+            };
+            if restored {
+                self.pending_wakeup_restore = false;
             }
             let diverts: Vec<(u16, (bool, bool))> = self
                 .desired_diverts
@@ -1357,6 +1430,14 @@ impl LogitechDevice {
     }
 }
 
+
+fn should_skip_wake_cooldown(
+    allow_wake: bool,
+    last_wake_fail: Option<Instant>,
+    cooldown: Duration,
+) -> bool {
+    !allow_wake && last_wake_fail.is_some_and(|t| t.elapsed() < cooldown)
+}
 
 fn decode_rawxy_event(buf: &[u8]) -> Option<rgb_core::DivertedInputEvent> {
     if buf.len() < 8 {
@@ -2517,5 +2598,14 @@ mod tests {
         assert!((flags & 0x0100) != 0);
         assert_eq!(guess_generic_logitech_kind(0xB012, None), DeviceKind::Mouse);
         assert_eq!(guess_generic_logitech_kind(0xB037, None), DeviceKind::Mouse);
+    }
+
+    #[test]
+    fn allow_wake_bypasses_last_wake_fail_cooldown() {
+        let recent_fail = Some(Instant::now());
+        let cooldown = Duration::from_secs(10);
+        assert!(should_skip_wake_cooldown(false, recent_fail, cooldown));
+        assert!(!should_skip_wake_cooldown(true, recent_fail, cooldown));
+        assert!(!should_skip_wake_cooldown(false, None, cooldown));
     }
 }

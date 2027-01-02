@@ -8,8 +8,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub use mqtt::{build_discovery_payloads, HaInboundCommand};
 pub use rest::{
-    apply_profile_rules, call_ha_service, fetch_ha_entities, push_rgb_to_synced_lights,
-    restore_ambilight_video_mode,
+    apply_profile_rules, call_ha_service, control_single_ha_entity, fetch_ha_entities,
+    push_rgb_to_synced_lights, restore_ambilight_video_mode,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -326,6 +326,14 @@ pub struct HaEntityCard {
     pub color_modes: Vec<String>,
     #[serde(default)]
     pub has_manual_effect: bool,
+    #[serde(default)]
+    pub supports_brightness: bool,
+    #[serde(default)]
+    pub supports_transition: bool,
+    #[serde(default)]
+    pub effect: Option<String>,
+    #[serde(default)]
+    pub sub_status: Option<String>,
     pub rgb_color: Option<[u8; 3]>,
     pub brightness: Option<u8>,
     pub synced: bool,
