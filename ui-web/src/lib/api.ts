@@ -742,7 +742,7 @@ export async function getBootstrap(): Promise<BootstrapInfo> {
     return info;
   }
   return {
-    version: "0.8.6-beta.3",
+    version: "0.8.6-beta.4",
     launch_mode: "normal",
     daemon_url: cachedDaemonUrl,
     autostart: false,

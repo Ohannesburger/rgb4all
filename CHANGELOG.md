@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.8.6-beta.4] - 2027-01-02
+
+### Live Home Assistant RGB Sync (Govee & Philips Ambilight) & Logitech Power-Off Fix
+- **Live Animated HA RGB Sync (`plugins.rs`, `plugin-ha/src/rest.rs`):** Fixed `pick_sync_rgb()` skipping non-RGB (`zones: []`) and `0x8071` offloaded devices (like `logitech-g903` frozen at `t=0`) so HA follows actively animating RGB devices (`Rainbow`, `Breathing`, `ScreenAmbience`, etc.) via a `500 ms` delta-filtered stream (`transition: 0.4s`), pushes immediately when Sync is toggled ON, sends Philips Ambilight `Mode: manual` only on initial entry/power-on, and logs HA service errors via `tracing::warn!`.
+- **Logitech Power-Off Fix (`driver-logitech`):** Updated `LogitechDevice::set_off` to call `self.set_color_immediate(RgbColor::BLACK)` directly without clearing `last_offloaded` prematurely, ensuring hardware-offloaded or idle wireless Logitech devices properly exit offload and turn LEDs off on Master Power Off.
+
 ## [v0.8.6-beta.3] - 2027-01-02
 
 ### Audio Crash Fix, Gesture Deadzone & Quick-Click Guard, Smooth Inputs/Sliders, `unslop-dashboard` UI Audit & Helper Credits

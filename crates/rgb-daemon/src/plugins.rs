@@ -254,7 +254,28 @@ impl PluginManager {
         }
         if active {
             self.spawn_ha_workers();
-            self.refresh_ha_entities().await
+            let snap = self.refresh_ha_entities().await;
+            let cfg_now = self.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+            if cfg_now.sync_lights_enabled
+                && !cfg_now.synced_entity_ids.is_empty()
+                && !cfg_now.ha_token.trim().is_empty()
+            {
+                let power_on = self.engine.master_power();
+                let (color, bri) = pick_sync_rgb(&self.engine);
+                let entities = snap.entities.clone();
+                let client = reqwest::Client::builder()
+                    .timeout(Duration::from_secs(4))
+                    .build()
+                    .unwrap_or_default();
+                if let Err(e) = push_rgb_to_synced_lights(
+                    &client, &cfg_now, &entities, power_on, color, bri, true, None,
+                )
+                .await
+                {
+                    tracing::warn!("HA initial light sync failed: {e}");
+                }
+            }
+            snap
         } else {
             self.stop_ha_workers();
             self.ha_snapshot()
@@ -386,9 +407,13 @@ impl PluginManager {
                 .unwrap_or_default();
             let mut last_profile: Option<String> = mgr_evt.engine.active_profile();
             let mut last_push = std::time::Instant::now() - Duration::from_secs(5);
+            let mut last_sent: Option<(bool, rgb_core::RgbColor, u8)> = None;
             let mut refresh_tick = tokio::time::interval(Duration::from_secs(15));
             refresh_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             refresh_tick.tick().await;
+            let mut anim_tick = tokio::time::interval(Duration::from_millis(500));
+            anim_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            anim_tick.tick().await;
             loop {
                 tokio::select! {
                     _ = refresh_tick.tick() => {
@@ -397,20 +422,56 @@ impl PluginManager {
                             let _ = mgr_evt.refresh_ha_entities().await;
                         }
                     }
+                    _ = anim_tick.tick() => {
+                        let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
+                        if !cfg.installed || !cfg.enabled || !cfg.sync_lights_enabled || cfg.synced_entity_ids.is_empty() || cfg.ha_token.is_empty() {
+                            continue;
+                        }
+                        let power_on = mgr_evt.engine.master_power();
+                        let (color, bri) = pick_sync_rgb(&mgr_evt.engine);
+                        let changed = match last_sent {
+                            None => true,
+                            Some((pp, pc, pb)) => {
+                                power_on != pp
+                                    || bri.abs_diff(pb) >= 3
+                                    || color_delta(color, pc) >= 12
+                            }
+                        };
+                        if !changed {
+                            continue;
+                        }
+                        let enter_manual = last_sent.is_none_or(|(pp, _, _)| power_on && !pp);
+                        let entities = mgr_evt
+                            .ha_snap
+                            .read()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .entities
+                            .clone();
+                        last_push = std::time::Instant::now();
+                        last_sent = Some((power_on, color, bri));
+                        if let Err(e) = push_rgb_to_synced_lights(
+                            &client, &cfg, &entities, power_on, color, bri, enter_manual, Some(0.4),
+                        )
+                        .await
+                        {
+                            tracing::warn!("HA animated light sync failed: {e}");
+                        }
+                    }
                     ev = rx.recv() => {
                         if ev.is_err() {
                             tokio::time::sleep(Duration::from_secs(1)).await;
                             continue;
                         }
-                        if last_push.elapsed() < Duration::from_millis(300) {
-                            continue;
-                        }
-                        last_push = std::time::Instant::now();
                         let cfg = mgr_evt.ha_cfg.read().unwrap_or_else(|e| e.into_inner()).clone();
                         if !cfg.installed || !cfg.enabled || cfg.ha_token.is_empty() {
                             continue;
                         }
                         let power_on = mgr_evt.engine.master_power();
+                        let power_changed = last_sent.is_none_or(|(pp, _, _)| power_on != pp);
+                        if !power_changed && last_push.elapsed() < Duration::from_millis(200) {
+                            continue;
+                        }
+                        last_push = std::time::Instant::now();
                         let cur_profile = mgr_evt.engine.active_profile();
                         if cur_profile != last_profile {
                             if let Some(ref p) = cur_profile {
@@ -418,19 +479,21 @@ impl PluginManager {
                             }
                             last_profile = cur_profile;
                         }
-                        let (color, bri) = mgr_evt
-                            .engine
-                            .snapshots()
-                            .first()
-                            .map(|d| (d.current_color, d.state.brightness))
-                            .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80));
+                        let (color, bri) = pick_sync_rgb(&mgr_evt.engine);
+                        last_sent = Some((power_on, color, bri));
                         let entities = mgr_evt
                             .ha_snap
                             .read()
                             .unwrap_or_else(|e| e.into_inner())
                             .entities
                             .clone();
-                        let _ = push_rgb_to_synced_lights(&client, &cfg, &entities, power_on, color, bri).await;
+                        if let Err(e) = push_rgb_to_synced_lights(
+                            &client, &cfg, &entities, power_on, color, bri, true, None,
+                        )
+                        .await
+                        {
+                            tracing::warn!("HA light sync failed: {e}");
+                        }
                     }
                 }
             }
@@ -1721,6 +1784,20 @@ fn start_power_and_ctrl_hooks(mgr: Arc<PluginManager>) {
     {
         let _ = mgr;
     }
+}
+
+fn pick_sync_rgb(engine: &RgbEngine) -> (rgb_core::RgbColor, u8) {
+    let snaps = engine.snapshots();
+    snaps
+        .iter()
+        .find(|d| !d.info.zones.is_empty() && d.state.enabled && !d.offloaded)
+        .or_else(|| snaps.iter().find(|d| !d.info.zones.is_empty() && d.state.enabled))
+        .map(|d| (d.current_color, d.state.brightness))
+        .unwrap_or((rgb_core::RgbColor::new(0, 180, 255), 80))
+}
+
+fn color_delta(a: rgb_core::RgbColor, b: rgb_core::RgbColor) -> u16 {
+    (a.r.abs_diff(b.r) as u16) + (a.g.abs_diff(b.g) as u16) + (a.b.abs_diff(b.b) as u16)
 }
 
 #[cfg(test)]

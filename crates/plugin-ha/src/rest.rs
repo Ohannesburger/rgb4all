@@ -160,6 +160,8 @@ pub async fn push_rgb_to_synced_lights(
     power_on: bool,
     color: RgbColor,
     brightness_pct: u8,
+    enter_manual_mode: bool,
+    transition_sec: Option<f32>,
 ) -> Result<()> {
     if !cfg.sync_lights_enabled || cfg.synced_entity_ids.is_empty() || cfg.ha_token.is_empty() {
         return Ok(());
@@ -167,6 +169,7 @@ pub async fn push_rgb_to_synced_lights(
     let off = !power_on || (color.r == 0 && color.g == 0 && color.b == 0);
     let bri_255 = ((brightness_pct.min(100) as f32 / 100.0) * 255.0).round() as u8;
     let (h, s) = rgb_to_hs(color.r, color.g, color.b);
+    let mut first_err: Option<anyhow::Error> = None;
 
     for entity_id in &cfg.synced_entity_ids {
         // Avoid self-looping rgb4all's own MQTT-discovered light back into HA
@@ -178,7 +181,7 @@ pub async fn push_rgb_to_synced_lights(
             continue;
         }
         if off {
-            let _ = call_ha_service(
+            if let Err(e) = call_ha_service(
                 client,
                 &cfg.ha_url,
                 &cfg.ha_token,
@@ -186,42 +189,52 @@ pub async fn push_rgb_to_synced_lights(
                 "turn_off",
                 json!({ "entity_id": entity_id }),
             )
-            .await;
+            .await
+            {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
             continue;
         }
         let ent_meta = entities.iter().find(|e| e.entity_id == *entity_id);
         if domain == "light" && ent_meta.is_some_and(|m| m.has_manual_effect) {
             // Philips TV Ambilight requires two-stage override when in FOLLOW_VIDEO mode:
-            // 1) switch effect to "Mode: manual", 2) wait briefly, 3) send hs_color + brightness.
-            let _ = call_ha_service(
-                client,
-                &cfg.ha_url,
-                &cfg.ha_token,
-                domain,
-                "turn_on",
-                json!({
-                    "entity_id": entity_id,
-                    "effect": "Mode: manual"
-                }),
-            )
-            .await;
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            let _ = call_ha_service(
-                client,
-                &cfg.ha_url,
-                &cfg.ha_token,
-                domain,
-                "turn_on",
-                json!({
-                    "entity_id": entity_id,
-                    "hs_color": [h, s],
-                    "brightness": bri_255.max(1)
-                }),
-            )
-            .await;
+            // 1) switch effect to "Mode: manual" (only on initial sync/power-on), 2) send hs_color + brightness.
+            if enter_manual_mode {
+                let _ = call_ha_service(
+                    client,
+                    &cfg.ha_url,
+                    &cfg.ha_token,
+                    domain,
+                    "turn_on",
+                    json!({
+                        "entity_id": entity_id,
+                        "effect": "Mode: manual"
+                    }),
+                )
+                .await;
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            }
+            let mut payload = json!({
+                "entity_id": entity_id,
+                "hs_color": [h, s],
+                "brightness": bri_255.max(1)
+            });
+            if let Some(tr) = transition_sec {
+                payload["transition"] = json!(tr);
+            }
+            if let Err(e) =
+                call_ha_service(client, &cfg.ha_url, &cfg.ha_token, domain, "turn_on", payload)
+                    .await
+            {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
             continue;
         }
-        let payload = if domain == "switch" {
+        let mut payload = if domain == "switch" {
             json!({ "entity_id": entity_id })
         } else if let Some(meta) = ent_meta {
             let has_rgb = meta
@@ -251,10 +264,24 @@ pub async fn push_rgb_to_synced_lights(
                 "brightness": bri_255.max(1)
             })
         };
-        let _ = call_ha_service(client, &cfg.ha_url, &cfg.ha_token, domain, "turn_on", payload)
-            .await;
+        if domain == "light" {
+            if let Some(tr) = transition_sec {
+                payload["transition"] = json!(tr);
+            }
+        }
+        if let Err(e) =
+            call_ha_service(client, &cfg.ha_url, &cfg.ha_token, domain, "turn_on", payload).await
+        {
+            if first_err.is_none() {
+                first_err = Some(e);
+            }
+        }
     }
-    Ok(())
+    if let Some(e) = first_err {
+        Err(e)
+    } else {
+        Ok(())
+    }
 }
 
 /// Restore a Philips TV Ambilight entity back to screen-following video mode.

@@ -665,9 +665,7 @@ impl RgbDevice for LogitechDevice {
     }
 
     fn set_off(&mut self) -> Result<()> {
-        self.pending_offload = None;
-        self.last_offloaded = None;
-        self.set_color(RgbColor::BLACK)
+        self.set_color_immediate(RgbColor::BLACK)
     }
 
     fn offload_effect(&mut self, effect: &Effect, brightness: u8) -> Result<bool> {
