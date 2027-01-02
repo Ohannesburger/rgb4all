@@ -2686,6 +2686,7 @@ pub fn apply_system_audio_patch(patch: &crate::SystemAudioPatch) -> crate::Syste
         use std::ptr::null_mut;
 
         #[repr(C)]
+        #[derive(Clone, Copy)]
         struct Guid {
             data1: u32,
             data2: u16,
@@ -3201,16 +3202,29 @@ pub fn play_audio_test_tone() -> Result<()> {
 
         let sample_rate = 44100u32;
         let total_samples = (sample_rate / 2) as usize; // 0.50s
-        let mut samples = Vec::with_capacity(total_samples);
+        let data_len = (total_samples * 2) as u32;
+        let riff_len = 36u32.saturating_add(data_len);
+        let mut wav = Vec::with_capacity(44 + data_len as usize);
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&riff_len.to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+        wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+        wav.extend_from_slice(&sample_rate.to_le_bytes());
+        wav.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes()); // block align
+        wav.extend_from_slice(&16u16.to_le_bytes()); // bits per sample
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&data_len.to_le_bytes());
         for i in 0..total_samples {
             let t = i as f32 / sample_rate as f32;
             let freq = if t < 0.22 { 523.25 } else { 659.25 }; // C5 -> E5 chime
             let seg_t = if t < 0.22 { t } else { t - 0.22 };
             let env = (seg_t / 0.015).min(1.0) * ((-seg_t * 8.0).exp());
             let v = (2.0 * std::f32::consts::PI * freq * t).sin() * env * 0.28;
-            samples.push((v * 32767.0) as i16);
+            wav.extend_from_slice(&((v * 32767.0) as i16).to_le_bytes());
         }
-        let wav = encode_pcm16_mono_wav(&samples, sample_rate);
         let ok = unsafe {
             PlaySoundW(
                 wav.as_ptr(),
