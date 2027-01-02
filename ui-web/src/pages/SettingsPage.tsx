@@ -795,7 +795,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             className="flex items-center justify-between gap-3 min-h-[44px] rounded-xl border px-3.5 py-2"
             style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
           >
-            <span>{t.hardwareOffload}</span>
+            <div className="space-y-0.5 pr-2">
+              <div>{t.hardwareOffload}</div>
+              <div className="text-[11px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                {lang === "tr"
+                  ? "Bunu aktif etmeniz RGB cihazlar arası senkron çalışmayı engelleyebilir veya yavaş tepkimeye sebep olabilir."
+                  : "Enabling this may prevent synchronized effects across RGB devices or cause slower response."}
+              </div>
+            </div>
             <button
               type="button"
               className="pill-toggle shrink-0"

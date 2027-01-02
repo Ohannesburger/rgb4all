@@ -200,9 +200,9 @@ pub fn tr(lang: Lang, key: &str) -> &'static str {
         (Lang::En, "lbl_hw_offload") => "Hardware Offload (0% RF / CPU)",
         (Lang::Tr, "lbl_hw_offload") => "Donanım İçi Efektler (%0 RF / CPU)",
 
-        (Lang::En, "desc_hw_offload") => "Upload Breathing & Rainbow to Logitech 0x8071 chip",
+        (Lang::En, "desc_hw_offload") => "Upload Breathing & Rainbow to Logitech 0x8071 chip (may prevent multi-device RGB sync or cause slower response)",
         (Lang::Tr, "desc_hw_offload") => {
-            "Breathing & Rainbow efektlerini Logitech 0x8071 çipine yükle"
+            "Breathing & Rainbow efektlerini çipe yükle (RGB cihazlar arası senkron çalışmayı engelleyebilir veya yavaş tepkimeye sebep olabilir)"
         }
 
         (Lang::En, "hw_offload_badge") => "HW Chip",
