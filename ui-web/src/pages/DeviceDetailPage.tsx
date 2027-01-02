@@ -487,6 +487,12 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
   }, [device.info.id]);
 
   useEffect(() => {
+    if (subTab === "buttons" && !tuning && !detecting) {
+      void loadTuning(true);
+    }
+  }, [subTab]);
+
+  useEffect(() => {
     void getButtonActions(device.info.id, buttonLayer)
       .then(setActions)
       .catch(() => setActions({}));

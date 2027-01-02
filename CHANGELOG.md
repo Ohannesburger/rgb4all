@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.8.6-beta.6] - 2027-01-02
+
+### Animated Loop Anti-Freeze, SMBus/NVAPI Throttling & MX Master 3S Controls/Shortcuts Fix
+- **Zero-Starvation Animated RGB Loop (`engine.rs`, `driver-corsair`, `driver-colorful`):** Moved `tick_animated_frame` into `tokio::task::spawn_blocking` with a guaranteed `10 ms` unlocked breathing window between slow frames, and throttled animated SMBus (`CorsairDdr5Device`) and NVAPI I2C (`ColorfulGpuDevice`) writes to `80 ms` (`~12.5 Hz`, `set_color_immediate` still bypasses) so animated effects (`Rainbow`, `Breathing`, etc.) never freeze the UI or starve button/shortcut polling or cause multi-device sync drift.
+- **MX Master 3S Controls & Diverted Shortcuts Persistence (`driver-logitech`, `DeviceDetailPage.tsx`):** Persisted `desired_diverts` and `desired_thumbwheel` on `LogitechDevice` before HID++ transmission (setting `pending_wakeup_restore = true` if asleep at startup so `poll_idle` re-arms shortcuts on wake), allowed `get_mouse_tuning_internal` to wake/probe when `cached_tuning` is empty, and auto-triggered `loadTuning(true)` when opening the `Controls & Pointer` tab.
+
 ## [v0.8.6-beta.5] - 2027-01-02
 
 ### Deep Home Assistant Sync, RAM SMBus Activation & Logitech Wireless Reliability

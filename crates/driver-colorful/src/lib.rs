@@ -4,6 +4,9 @@ use anyhow::Result;
 use nvapi::NvApiContext;
 use rgb_core::{ColorfulDriverConfig, DeviceBrand, DeviceInfo, DeviceKind, RgbColor, RgbDevice, ZoneInfo};
 use rgb_hid::{HidDevice, HidDeviceInfo};
+use std::time::{Duration, Instant};
+
+const ANIMATED_NVAPI_MIN_INTERVAL: Duration = Duration::from_millis(80);
 
 const COLORFUL_VID: u16 = 0x2F4C;
 const COLORFUL_MB_PID: u16 = 0x1000;
@@ -66,6 +69,8 @@ pub struct ColorfulGpuDevice {
     info: DeviceInfo,
     nvapi: NvApiContext,
     cached_port: Option<Option<u8>>,
+    last_tx: Option<Instant>,
+    last_color: Option<RgbColor>,
 }
 
 impl ColorfulGpuDevice {
@@ -98,6 +103,35 @@ impl ColorfulGpuDevice {
     }
 }
 
+impl ColorfulGpuDevice {
+    fn write_color(&mut self, color: RgbColor, immediate: bool) -> Result<()> {
+        if color == RgbColor::BLACK {
+            self.last_tx = Some(Instant::now());
+            self.last_color = Some(RgbColor::BLACK);
+            return self.set_off();
+        }
+        if !immediate {
+            if self.last_color == Some(color) {
+                return Ok(());
+            }
+            if self
+                .last_tx
+                .is_some_and(|t| t.elapsed() < ANIMATED_NVAPI_MIN_INTERVAL)
+            {
+                return Ok(());
+            }
+        }
+        // Colorful RTX 4080 (20007377 = GCard_2020_AD = V1 11-byte protocol)
+        let mut pkt_v1 = [0xAA, 0xEF, 0x12, 0x03, 0x01, 0xFF, color.r, color.g, color.b, 0x00, 0x00];
+        if let Err(e) = self.send_packet(&mut pkt_v1) {
+            tracing::warn!("Colorful RTX 4080 NVAPI I2C V1 write failed: {}", e);
+        }
+        self.last_tx = Some(Instant::now());
+        self.last_color = Some(color);
+        Ok(())
+    }
+}
+
 impl RgbDevice for ColorfulGpuDevice {
     fn id(&self) -> &str {
         &self.id
@@ -108,15 +142,11 @@ impl RgbDevice for ColorfulGpuDevice {
     }
 
     fn set_color(&mut self, color: RgbColor) -> Result<()> {
-        if color == RgbColor::BLACK {
-            return self.set_off();
-        }
-        // Colorful RTX 4080 (20007377 = GCard_2020_AD = V1 11-byte protocol)
-        let mut pkt_v1 = [0xAA, 0xEF, 0x12, 0x03, 0x01, 0xFF, color.r, color.g, color.b, 0x00, 0x00];
-        if let Err(e) = self.send_packet(&mut pkt_v1) {
-            tracing::warn!("Colorful RTX 4080 NVAPI I2C V1 write failed: {}", e);
-        }
-        Ok(())
+        self.write_color(color, false)
+    }
+
+    fn set_color_immediate(&mut self, color: RgbColor) -> Result<()> {
+        self.write_color(color, true)
     }
 
     fn set_off(&mut self) -> Result<()> {
@@ -124,6 +154,8 @@ impl RgbDevice for ColorfulGpuDevice {
         if let Err(e) = self.send_packet(&mut pkt) {
             tracing::warn!("Colorful RTX 4080 NVAPI I2C off failed: {}", e);
         }
+        self.last_tx = Some(Instant::now());
+        self.last_color = Some(RgbColor::BLACK);
         Ok(())
     }
 }
@@ -204,6 +236,8 @@ pub fn discover(hid_devices: &[HidDeviceInfo], cfg: &ColorfulDriverConfig) -> Ve
                     },
                     nvapi,
                     cached_port: None,
+                    last_tx: None,
+                    last_color: None,
                 }));
             }
             Ok(nvapi) => {

@@ -1051,24 +1051,46 @@ impl RgbDevice for LogitechDevice {
             self.hidpp_tx_timeout(rc_idx, 0x30, &[s_hi, s_lo, flags, d_hi, d_lo], 250)?;
         }
         if let Some((cid, divert)) = patch.divert_cid {
-            let rc_idx = self
-                .query_feature_index(FEAT_REPROG_CONTROLS_V4, 250)?
-                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1B04 Programmable Controls"))?;
-            self.feat_1b04_idx = Some(rc_idx);
-            let [c_hi, c_lo] = cid.to_be_bytes();
-            // 0x03 = dvalid | divert; 0x02 = dvalid | !divert
-            let flags = if divert { 0x03 } else { 0x02 };
-            self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, flags, 0x00, 0x00], 250)?;
             if divert {
                 self.desired_diverts.insert(cid, (true, false));
             } else {
                 self.desired_diverts.remove(&cid);
             }
+            let rc_idx = match self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 250) {
+                Ok(Some(idx)) => idx,
+                Ok(None) => {
+                    anyhow::bail!("Device does not expose HID++ 0x1B04 Programmable Controls");
+                }
+                Err(e) => {
+                    self.pending_wakeup_restore = true;
+                    return Err(e);
+                }
+            };
+            self.feat_1b04_idx = Some(rc_idx);
+            let [c_hi, c_lo] = cid.to_be_bytes();
+            // 0x03 = dvalid | divert; 0x02 = dvalid | !divert
+            let flags = if divert { 0x03 } else { 0x02 };
+            if let Err(e) = self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, flags, 0x00, 0x00], 250) {
+                self.pending_wakeup_restore = true;
+                return Err(e);
+            }
         }
         if let Some((cid, divert, rawxy)) = patch.divert_cid_rawxy {
-            let rc_idx = self
-                .query_feature_index(FEAT_REPROG_CONTROLS_V4, 250)?
-                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x1B04 Programmable Controls"))?;
+            if divert {
+                self.desired_diverts.insert(cid, (true, rawxy));
+            } else {
+                self.desired_diverts.remove(&cid);
+            }
+            let rc_idx = match self.query_feature_index(FEAT_REPROG_CONTROLS_V4, 250) {
+                Ok(Some(idx)) => idx,
+                Ok(None) => {
+                    anyhow::bail!("Device does not expose HID++ 0x1B04 Programmable Controls");
+                }
+                Err(e) => {
+                    self.pending_wakeup_restore = true;
+                    return Err(e);
+                }
+            };
             self.feat_1b04_idx = Some(rc_idx);
             let [c_hi, c_lo] = cid.to_be_bytes();
             let (primary_flags, fallback_flags) = match (divert, rawxy) {
@@ -1078,21 +1100,32 @@ impl RgbDevice for LogitechDevice {
             };
             if let Err(e) = self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, primary_flags, 0x00, 0x00], 250) {
                 if let Some(fb) = fallback_flags {
-                    self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, fb, 0x00, 0x00], 250)?;
+                    if let Err(e2) = self.hidpp_tx_timeout(rc_idx, 0x30, &[c_hi, c_lo, fb, 0x00, 0x00], 250) {
+                        self.pending_wakeup_restore = true;
+                        return Err(e2);
+                    }
                 } else {
+                    self.pending_wakeup_restore = true;
                     return Err(e);
                 }
             }
-            if divert {
-                self.desired_diverts.insert(cid, (true, rawxy));
-            } else {
-                self.desired_diverts.remove(&cid);
-            }
         }
         if patch.thumbwheel_divert.is_some() || patch.thumbwheel_inverted.is_some() {
-            let tw_idx = self
-                .query_feature_index(FEAT_THUMB_WHEEL, 250)?
-                .ok_or_else(|| anyhow::anyhow!("Device does not expose HID++ 0x2150 Thumbwheel"))?;
+            let prev = self.desired_thumbwheel.unwrap_or((false, false));
+            self.desired_thumbwheel = Some((
+                patch.thumbwheel_divert.unwrap_or(prev.0),
+                patch.thumbwheel_inverted.unwrap_or(prev.1),
+            ));
+            let tw_idx = match self.query_feature_index(FEAT_THUMB_WHEEL, 250) {
+                Ok(Some(idx)) => idx,
+                Ok(None) => {
+                    anyhow::bail!("Device does not expose HID++ 0x2150 Thumbwheel");
+                }
+                Err(e) => {
+                    self.pending_wakeup_restore = true;
+                    return Err(e);
+                }
+            };
             self.feat_2150_idx = Some(tw_idx);
             let (cur_mode, cur_flags) = self
                 .hidpp_tx_timeout(tw_idx, 0x10, &[], 250)
@@ -1111,7 +1144,10 @@ impl RgbDevice for LogitechDevice {
                     flags &= !0x01;
                 }
             }
-            self.hidpp_tx_timeout(tw_idx, 0x20, &[mode, flags], 250)?;
+            if let Err(e) = self.hidpp_tx_timeout(tw_idx, 0x20, &[mode, flags], 250) {
+                self.pending_wakeup_restore = true;
+                return Err(e);
+            }
             self.desired_thumbwheel = Some((mode != 0, (flags & 0x01) != 0));
         }
         Ok(())
@@ -1204,7 +1240,7 @@ impl LogitechDevice {
         ) {
             return None;
         }
-        if force {
+        if force || self.cached_tuning.is_none() {
             self.last_wake_fail = None;
             if self.dev_idx != 0xFF && !self.ensure_awake(true) {
                 return self.cached_tuning.clone();

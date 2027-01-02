@@ -1,8 +1,10 @@
 use anyhow::Result;
 use rgb_core::{CorsairDriverConfig, DeviceBrand, DeviceInfo, DeviceKind, RgbColor, RgbDevice, ZoneInfo};
 use rgb_smbus::{find_smbus_module, PawnIoSmbus, DIMM_LED_COUNT};
+use std::time::{Duration, Instant};
 
 pub const I801_MODULE_NAME: &str = "SmbusI801.bin";
+const ANIMATED_SMBUS_MIN_INTERVAL: Duration = Duration::from_millis(80);
 
 pub struct CorsairDdr5Device {
     id: String,
@@ -10,6 +12,35 @@ pub struct CorsairDdr5Device {
     smbus: PawnIoSmbus,
     dimm_addrs: Vec<u8>,
     safe_mode: bool,
+    last_tx: Option<Instant>,
+    last_color: Option<RgbColor>,
+}
+
+impl CorsairDdr5Device {
+    fn write_all_dimms(&mut self, color: RgbColor, immediate: bool) -> Result<()> {
+        if self.safe_mode || self.dimm_addrs.is_empty() {
+            return Ok(());
+        }
+        if !immediate {
+            if self.last_color == Some(color) {
+                return Ok(());
+            }
+            if self
+                .last_tx
+                .is_some_and(|t| t.elapsed() < ANIMATED_SMBUS_MIN_INTERVAL)
+            {
+                return Ok(());
+            }
+        }
+        for &addr in &self.dimm_addrs {
+            if let Err(e) = self.smbus.write_dimm_color(addr, color) {
+                tracing::warn!("Corsair DDR5 write 0x{:02X} failed: {}", addr, e);
+            }
+        }
+        self.last_tx = Some(Instant::now());
+        self.last_color = Some(color);
+        Ok(())
+    }
 }
 
 impl RgbDevice for CorsairDdr5Device {
@@ -22,15 +53,11 @@ impl RgbDevice for CorsairDdr5Device {
     }
 
     fn set_color(&mut self, color: RgbColor) -> Result<()> {
-        if self.safe_mode || self.dimm_addrs.is_empty() {
-            return Ok(());
-        }
-        for &addr in &self.dimm_addrs {
-            if let Err(e) = self.smbus.write_dimm_color(addr, color) {
-                tracing::warn!("Corsair DDR5 write 0x{:02X} failed: {}", addr, e);
-            }
-        }
-        Ok(())
+        self.write_all_dimms(color, false)
+    }
+
+    fn set_color_immediate(&mut self, color: RgbColor) -> Result<()> {
+        self.write_all_dimms(color, true)
     }
 }
 
@@ -96,5 +123,7 @@ pub fn discover(cfg: &CorsairDriverConfig) -> Vec<rgb_core::BoxedDevice> {
         smbus: ctx,
         dimm_addrs,
         safe_mode: cfg.safe_mode,
+        last_tx: None,
+        last_color: None,
     })]
 }

@@ -1459,7 +1459,19 @@ impl RgbEngine {
             let t = start.elapsed().as_secs_f32();
             let do_keepalive = last_keepalive.elapsed() >= keepalive_dt;
             let do_idle_poll = any_idle_poll && last_idle_poll.elapsed() >= idle_poll_dt;
-            self.tick_animated_frame(t, ambience_raw, last_ambience, do_keepalive, do_idle_poll);
+            let eng_frame = Arc::clone(&self);
+            let frame_start = Instant::now();
+            let _ = tokio::task::spawn_blocking(move || {
+                eng_frame.tick_animated_frame(
+                    t,
+                    ambience_raw,
+                    last_ambience,
+                    do_keepalive,
+                    do_idle_poll,
+                );
+            })
+            .await;
+            let frame_elapsed = frame_start.elapsed();
             if do_keepalive {
                 last_keepalive = Instant::now();
             }
@@ -1467,9 +1479,17 @@ impl RgbEngine {
                 last_idle_poll = Instant::now();
             }
 
-            tokio::select! {
-                _ = ticker.tick() => {}
-                _ = self.notify.notified() => {}
+            // Guarantee an unlocked breathing window between frames so HTTP API & button polling never starve.
+            if frame_elapsed >= frame_dt {
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                    _ = self.notify.notified() => {}
+                }
+            } else {
+                tokio::select! {
+                    _ = ticker.tick() => {}
+                    _ = self.notify.notified() => {}
+                }
             }
         }
     }
