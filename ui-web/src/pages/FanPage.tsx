@@ -13,6 +13,7 @@ import {
   stopFanTest,
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
+import { NumericDraftInput } from "../components/NumericDraftInput";
 
 interface FanPageProps {
   lang: Lang;
@@ -867,13 +868,12 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                   >
                     <div className="flex items-center justify-between gap-2 text-xs font-mono">
                       <div className="flex items-center gap-1">
-                        <input
-                          type="number"
+                        <NumericDraftInput
                           min={20}
                           max={100}
+                          step={1}
                           value={Math.round(temp)}
-                          onChange={(e) => {
-                            const val = Math.max(20, Math.min(100, Number(e.target.value) || 20));
+                          onCommit={(val) => {
                             const next = activeCurve.points
                               .map((p, i) => (i === idx ? ([val, p[1]] as [number, number]) : p))
                               .sort((a, b) => a[0] - b[0]);
@@ -923,14 +923,12 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                         -
                       </button>
                       <div className="relative flex-1">
-                        <input
-                          type="number"
+                        <NumericDraftInput
                           min={0}
                           max={isRpmUnit ? maxChannelRpm : 100}
                           step={isRpmUnit ? 50 : 1}
                           value={isRpmUnit ? pctToRpm(pct) : Math.round(pct)}
-                          onChange={(e) => {
-                            const raw = Number(e.target.value) || 0;
+                          onCommit={(raw) => {
                             const val = isRpmUnit
                               ? rpmToPct(Math.max(0, Math.min(maxChannelRpm, raw)))
                               : Math.max(0, Math.min(100, raw));
@@ -992,16 +990,18 @@ export const FanPage: React.FC<FanPageProps> = ({ lang, snapshot, onRefresh }) =
                       <div className="mb-1" style={{ color: "var(--text-secondary)" }}>
                         {f.label} ({f.unit})
                       </div>
-                      <input
-                        type="number"
+                      <NumericDraftInput
+                        min={0}
+                        max={30}
+                        step={1}
                         value={activeCurve.hysteresis?.[f.k] ?? 0}
-                        onChange={(e) => {
+                        onCommit={(val) => {
                           if (!activeCurve.hysteresis) return;
                           void updateCurveByName(activeCurve.name, {
                             ...activeCurve,
                             hysteresis: {
                               ...activeCurve.hysteresis,
-                              [f.k]: Number(e.target.value),
+                              [f.k]: val,
                             },
                           });
                         }}

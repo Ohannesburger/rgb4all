@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { BatteryCharging, ChevronDown, ChevronRight, Download, RefreshCw, Trash2 } from "lucide-react";
 import { BatteryChargeState, BatteryDashboardSnapshot, BatteryDeviceCard, daemonRequest } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
@@ -14,6 +14,15 @@ const DAY_SEC = 86400;
 export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefresh }) => {
   const t = strings[lang];
   const [passiveOpen, setPassiveOpen] = useState(false);
+  const [lowDraft, setLowDraft] = useState<number>(snapshot?.config.low_battery_threshold ?? 15);
+  const [pollDraft, setPollDraft] = useState<number>(snapshot?.config.poll_interval_sec ?? 60);
+
+  useEffect(() => {
+    if (snapshot?.config) {
+      setLowDraft(snapshot.config.low_battery_threshold);
+      setPollDraft(snapshot.config.poll_interval_sec);
+    }
+  }, [snapshot?.config.low_battery_threshold, snapshot?.config.poll_interval_sec]);
 
   async function install() {
     await daemonRequest("POST", "/api/plugins/battery/install");
@@ -129,10 +138,10 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
               <div className="text-sm font-semibold truncate">{dev.name}</div>
               {dev.state === "Charging" && (
                 <span
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold shrink-0"
-                  style={{ backgroundColor: "rgba(34, 197, 94, 0.16)", color: "#22c55e", border: "1px solid rgba(34, 197, 94, 0.45)" }}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 border"
+                  style={{ backgroundColor: "var(--success-soft)", color: "var(--success)", borderColor: "var(--success)" }}
                 >
-                  <span className="w-2 h-2 rounded-full charge-pulse" style={{ backgroundColor: "#22c55e" }} />
+                  <span className="w-2 h-2 rounded-full charge-pulse" style={{ backgroundColor: "var(--success)" }} />
                   {t.charging}
                 </span>
               )}
@@ -142,7 +151,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
             </div>
           </div>
           <span
-            className="text-sm font-mono font-bold shrink-0"
+            className="text-2xl font-mono font-bold tracking-tight leading-none shrink-0"
             style={{ color: dev.low_battery_alert ? "var(--danger)" : "var(--text-primary)" }}
           >
             {dev.percent != null ? `${dev.percent}%` : "--"}
@@ -177,33 +186,32 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
 
   return (
     <div className="page-fluid space-y-5">
-      {/* KPI pills + Actions */}
+      {/* KPI summary strip + Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <span
-            className="px-2.5 py-1 rounded-full text-xs font-mono border"
-            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}
-          >
-            {activeDevices.length} {t.active}
-          </span>
+        <div className="hero-card px-4 py-2.5 flex flex-wrap items-center gap-6">
+          <div>
+            <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>{t.active}</div>
+            <div className="text-xl font-mono font-bold leading-tight">{activeDevices.length}</div>
+          </div>
           {snapshot.lowest_percent != null && (
-            <span
-              className="px-2.5 py-1 rounded-full text-xs font-mono border"
-              style={{
-                backgroundColor: snapshot.lowest_percent <= snapshot.config.low_battery_threshold ? "var(--danger-soft)" : "var(--bg-surface)",
-                borderColor: snapshot.lowest_percent <= snapshot.config.low_battery_threshold ? "var(--danger)" : "var(--border-hairline)",
-                color: snapshot.lowest_percent <= snapshot.config.low_battery_threshold ? "var(--danger)" : "var(--text-primary)",
-              }}
-            >
-              {t.lowestBattery}: {snapshot.lowest_percent}%
-            </span>
+            <div className="pl-5 border-l" style={{ borderColor: "var(--border-hairline)" }}>
+              <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>{t.lowestBattery}</div>
+              <div
+                className="text-xl font-mono font-bold leading-tight"
+                style={{
+                  color: snapshot.lowest_percent <= snapshot.config.low_battery_threshold ? "var(--danger)" : "var(--text-primary)",
+                }}
+              >
+                {snapshot.lowest_percent}%
+              </div>
+            </div>
           )}
-          <span
-            className="px-2.5 py-1 rounded-full text-xs font-mono border"
-            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", color: "var(--accent-hover)" }}
-          >
-            {t.chargingCount}: {snapshot.charging_count}
-          </span>
+          <div className="pl-5 border-l" style={{ borderColor: "var(--border-hairline)" }}>
+            <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>{t.chargingCount}</div>
+            <div className="text-xl font-mono font-bold leading-tight" style={{ color: "var(--accent-hover)" }}>
+              {snapshot.charging_count}
+            </div>
+          </div>
         </div>
 
         <div className="flex gap-2">
@@ -265,15 +273,17 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
           <div>
             <div className="flex justify-between text-xs mb-2">
               <span style={{ color: "var(--text-secondary)" }}>{t.lowBatteryThreshold}</span>
-              <span className="font-mono font-semibold">{snapshot.config.low_battery_threshold}%</span>
+              <span className="font-mono font-semibold tabular-nums">{lowDraft}%</span>
             </div>
             <div className="min-h-[44px] flex items-center">
               <input
                 type="range"
                 min={5}
                 max={50}
-                value={snapshot.config.low_battery_threshold}
-                onChange={(e) => void updateConfig({ low_battery_threshold: Number(e.target.value) })}
+                value={lowDraft}
+                onChange={(e) => setLowDraft(Number(e.target.value))}
+                onPointerUp={() => void updateConfig({ low_battery_threshold: lowDraft })}
+                onKeyUp={() => void updateConfig({ low_battery_threshold: lowDraft })}
                 className="w-full rgb-slider"
               />
             </div>
@@ -282,7 +292,7 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
           <div>
             <div className="flex justify-between text-xs mb-2">
               <span style={{ color: "var(--text-secondary)" }}>{t.pollInterval}</span>
-              <span className="font-mono font-semibold">{snapshot.config.poll_interval_sec}s</span>
+              <span className="font-mono font-semibold tabular-nums">{pollDraft}s</span>
             </div>
             <div className="min-h-[44px] flex items-center">
               <input
@@ -290,15 +300,17 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
                 min={15}
                 max={300}
                 step={15}
-                value={snapshot.config.poll_interval_sec}
-                onChange={(e) => void updateConfig({ poll_interval_sec: Number(e.target.value) })}
+                value={pollDraft}
+                onChange={(e) => setPollDraft(Number(e.target.value))}
+                onPointerUp={() => void updateConfig({ poll_interval_sec: pollDraft })}
+                onKeyUp={() => void updateConfig({ poll_interval_sec: pollDraft })}
                 className="w-full rgb-slider"
               />
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t" style={{ borderColor: "var(--border-hairline)" }}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-3 border-t" style={{ borderColor: "var(--border-hairline)" }}>
           {(
             [
               { key: "notify_low_battery", label: t.notifyLowBattery, val: snapshot.config.notify_low_battery },
@@ -307,11 +319,15 @@ export const BatteryPage: React.FC<BatteryPageProps> = ({ lang, snapshot, onRefr
               { key: "smart_sleep_detection", label: t.smartSleepDetection, val: snapshot.config.smart_sleep_detection },
             ] as const
           ).map((item) => (
-            <div key={item.key} className="flex items-center justify-between text-xs min-h-[44px] px-1">
+            <div
+              key={item.key}
+              className="flex items-center justify-between gap-3 text-xs min-h-[44px] rounded-xl border px-3.5 py-2"
+              style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+            >
               <span>{item.label}</span>
               <button
                 type="button"
-                className="pill-toggle"
+                className="pill-toggle shrink-0"
                 data-on={item.val ? "true" : "false"}
                 onClick={() => void updateConfig({ [item.key]: !item.val })}
               />

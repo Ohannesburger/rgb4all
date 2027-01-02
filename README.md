@@ -295,6 +295,23 @@ cargo build --release
 
 ---
 
+## Open-Source Ecosystem & Active Helper Repositories
+
+`rgb4all` integrates with and builds upon the following active open-source projects, drivers, frameworks, and libraries:
+
+| Category | Project / Repository | Role in `rgb4all` |
+| :--- | :--- | :--- |
+| **Hardware & Kernel** | [namazso/PawnIO](https://github.com/namazso/PawnIO) & [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) *(LGPL-2.1)* | Dynamic Intel/AMD SMBus & Super I/O ring-0 bridge for RAM RGB & fan control |
+| **Telemetry** | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) *(MPL-2.0)* | Optional `:8085` CPU/GPU/motherboard temperature & fan sensor feed |
+| **Audio DSP** | [Equalizer APO](https://github.com/jthedering/equalizerapo) *(GPL-2.0)* | Real-time Windows capture/render DSP & Blue VO!CE / Surround EQ bridge |
+| **Protocols & Curves** | [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) *(GPL-2.0)* · [FanControl](https://github.com/Rem0o/FanControl.Releases) | Hardware RGB wire-protocol research, OpenRGB SDK port `:6742`, `.json` curve import |
+| **Desktop & Web UI** | [Tauri](https://github.com/tauri-apps/tauri) · [egui / eframe](https://github.com/emilk/egui) · [React](https://github.com/facebook/react) · [Vite](https://github.com/vitejs/vite) · [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) · [Lucide](https://github.com/lucide-icons/lucide) | Modern HeroUI shell, Classic native Rust UI, and Lucide vector iconography |
+| **Core Rust Crates** | [tokio](https://github.com/tokio-rs/tokio) · [axum](https://github.com/tokio-rs/axum) · [windows-rs](https://github.com/microsoft/windows-rs) · [tray-icon](https://github.com/tauri-apps/tray-icon) · [rumqttc](https://github.com/bytebeamio/rumqtt) · [reqwest](https://github.com/seanmonstar/reqwest) · [serde](https://github.com/serde-rs/serde) · [libloading](https://github.com/nagisa/rust_libloading) · [sha2](https://github.com/RustCrypto/hashes) · [zip](https://github.com/zip-rs/zip2) · [tracing](https://github.com/tokio-rs/tracing) · [anyhow](https://github.com/dtolnay/anyhow) | Async daemon runtime, REST/WS server, Win32/COM FFI, MQTT HA bridge & updater |
+| **Embedded Web UI** | [ola](https://github.com/franciscop/ola) · [motion](https://github.com/motiondivision/motion) · [two.js](https://github.com/jonobr1/two.js) *(MIT)* | Zero-CDN offline bundled animation & 2D live rig preview |
+| **UI Audit** | [yasirnoori/unslop-dashboard](https://github.com/yasirnoori/unslop-dashboard) | Layered spacing, contrast (4.5:1), typography & visual audit discipline |
+
+---
+
 ## Branding, License & Disclaimers
 
 <p align="center"><img src="assets/logo-animated.gif" width="320" alt="rgb4all animated logo"></p>

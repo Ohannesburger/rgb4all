@@ -16,11 +16,11 @@ pub const SURFACE_ELEVATED: Color32 = rgba(24, 34, 56, 238);
 pub const SURFACE_DEEP: Color32 = rgba(9, 14, 26, 235);
 pub const SURFACE_INPUT: Color32 = Color32::from_rgb(10, 15, 28);
 
-pub const BORDER_SUBTLE: Color32 = rgba(148, 163, 184, 48);
+pub const BORDER_SUBTLE: Color32 = rgba(148, 163, 184, 58);
 pub const BORDER_HI: Color32 = rgba(56, 189, 248, 125);
 
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(241, 245, 249); // #f1f5f9
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(148, 163, 184); // #94a3b8
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(156, 163, 175); // #9ca3af >= 5.2:1 on #111827
 
 pub const CYAN: Color32 = Color32::from_rgb(0, 180, 255); // #00b4ff
 pub const CYAN_SOFT: Color32 = Color32::from_rgb(125, 211, 252);
@@ -65,7 +65,7 @@ pub fn apply_theme(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
 
     let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
-    style.spacing.item_spacing = Vec2::new(7.0, 7.0);
+    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
     style.spacing.button_padding = Vec2::new(11.0, 4.5);
     style.spacing.interact_size.y = 26.0;
     style.spacing.slider_width = 150.0;

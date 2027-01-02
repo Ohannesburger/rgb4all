@@ -186,6 +186,23 @@ Gelecek vizyonumda ise bu uyumu **Home Assistant** üzerinden tüm odaya ve eve 
 
 ---
 
+## Açık Kaynak Ekosistemi ve Aktif Yardımcı Git Projeleri
+
+`rgb4all` kod tabanında aktif olarak kullanılan veya entegre edilen açık kaynaklı sürücü, kütüphane ve araçlar:
+
+| Kategori | Proje / Git Deposu | `rgb4all` İçindeki Görevi |
+| :--- | :--- | :--- |
+| **Donanım & Kernel** | [namazso/PawnIO](https://github.com/namazso/PawnIO) & [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) *(LGPL-2.1)* | Intel/AMD SMBus ve Super I/O üzerinden RAM RGB ve fan kontrolü |
+| **Telemetri** | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) *(MPL-2.0)* | Opsiyonel `:8085` CPU/GPU/anakart sıcaklık ve fan sensörü verisi |
+| **Ses DSP** | [Equalizer APO](https://github.com/jthedering/equalizerapo) *(GPL-2.0)* | Gerçek zamanlı Windows mikrofon/kulaklık DSP ve Blue VO!CE EQ köprüsü |
+| **Protokol & Eğri** | [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) *(GPL-2.0)* · [FanControl](https://github.com/Rem0o/FanControl.Releases) | Donanım RGB protokol uyumu, OpenRGB SDK (`:6742`) ve `.json` fan eğrisi içe aktarma |
+| **Masaüstü & Web UI** | [Tauri](https://github.com/tauri-apps/tauri) · [egui / eframe](https://github.com/emilk/egui) · [React](https://github.com/facebook/react) · [Vite](https://github.com/vitejs/vite) · [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) · [Lucide](https://github.com/lucide-icons/lucide) | Modern HeroUI arayüzü, Classic native Rust arayüzü ve vektör ikonlar |
+| **Çekirdek Rust Crate'leri** | [tokio](https://github.com/tokio-rs/tokio) · [axum](https://github.com/tokio-rs/axum) · [windows-rs](https://github.com/microsoft/windows-rs) · [tray-icon](https://github.com/tauri-apps/tray-icon) · [rumqttc](https://github.com/bytebeamio/rumqtt) · [reqwest](https://github.com/seanmonstar/reqwest) · [serde](https://github.com/serde-rs/serde) · [libloading](https://github.com/nagisa/rust_libloading) · [sha2](https://github.com/RustCrypto/hashes) · [zip](https://github.com/zip-rs/zip2) · [tracing](https://github.com/tokio-rs/tracing) · [anyhow](https://github.com/dtolnay/anyhow) | Asenkron servis, REST/WS sunucusu, Win32/COM FFI, Home Assistant MQTT & güncelleyici |
+| **Gömülü Web UI** | [ola](https://github.com/franciscop/ola) · [motion](https://github.com/motiondivision/motion) · [two.js](https://github.com/jonobr1/two.js) *(MIT)* | CDN olmadan yerel çalışan 2D animasyon ve canlı kasa önizlemesi |
+| **Arayüz Denetimi** | [yasirnoori/unslop-dashboard](https://github.com/yasirnoori/unslop-dashboard) | Boşluk ritmi, kontrast (4.5:1) ve tipografi hiyerarşisi denetim rehberi |
+
+---
+
 ## Marka, Lisans ve Yasal Bildirimler
 
 <p align="center"><img src="../assets/logo-animated.gif" width="320" alt="rgb4all animasyonlu logo"></p>

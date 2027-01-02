@@ -13,7 +13,7 @@
   --danger: #ef4444;
   --warn: #f59e0b;
   --ok: #22c55e;
-  --shadow: 0 18px 46px rgba(0, 0, 0, 0.36);
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
 }
 
 * { box-sizing: border-box; }
@@ -49,11 +49,7 @@ body {
 }
 
 .gradient-text {
-  background: linear-gradient(90deg, #38bdf8, #a78bfa, #34d399);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
+  color: var(--text);
 }
 
 .topbar {
@@ -71,7 +67,6 @@ body {
   width: 44px;
   height: 44px;
   object-fit: contain;
-  filter: drop-shadow(0 0 12px rgba(0, 180, 255, 0.35));
 }
 .title-row { display: flex; align-items: center; gap: 8px; }
 .brand h1 {
@@ -103,6 +98,7 @@ body {
 .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .temp-pill, .perf-pill, .sec-pill, .conflict-pill {
   font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   background: var(--surface-2);
   border: 1px solid var(--border);

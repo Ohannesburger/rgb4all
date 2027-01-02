@@ -93,7 +93,7 @@ fn resolve_gesture_action(gesture: &ButtonAction, acc_dx: i32, acc_dy: i32) -> &
         threshold,
     } = gesture
     {
-        let thresh = (*threshold).clamp(10, 500);
+        let thresh = (*threshold).clamp(10, 1200);
         let ax = acc_dx.abs();
         let ay = acc_dy.abs();
         if ax < thresh && ay < thresh {
@@ -119,6 +119,7 @@ struct GestureHoldState {
     action: ButtonAction,
     acc_dx: i32,
     acc_dy: i32,
+    pressed_at: Instant,
 }
 
 fn diverted_poll_interval_ms(
@@ -377,10 +378,17 @@ impl ButtonActionManager {
                                     if let Some(st) = active_gesture.get(&dev_id) {
                                         if st.cid == cid {
                                             if let Some(st) = active_gesture.remove(&dev_id) {
-                                                let resolved = resolve_gesture_action(
-                                                    &st.action, st.acc_dx, st.acc_dy,
-                                                )
-                                                .clone();
+                                                // Quick-click guard (<180ms): treat brief clicks as pure Click despite micro hand movement
+                                                let quick_click = st.pressed_at.elapsed() < Duration::from_millis(180);
+                                                let resolved = if quick_click {
+                                                    if let ButtonAction::Gesture { ref click, .. } = st.action {
+                                                        (**click).clone()
+                                                    } else {
+                                                        st.action.clone()
+                                                    }
+                                                } else {
+                                                    resolve_gesture_action(&st.action, st.acc_dx, st.acc_dy).clone()
+                                                };
                                                 if !matches!(resolved, ButtonAction::Default) {
                                                     let eng_exec = Arc::clone(&engine);
                                                     std::thread::spawn(move || {
@@ -415,6 +423,7 @@ impl ButtonActionManager {
                                                 action,
                                                 acc_dx: 0,
                                                 acc_dy: 0,
+                                                pressed_at: Instant::now(),
                                             },
                                         );
                                     } else {

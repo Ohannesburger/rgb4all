@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.8.6-beta.3] - 2027-01-02
+
+### Audio Crash Fix, Gesture Deadzone & Quick-Click Guard, Smooth Inputs/Sliders, `unslop-dashboard` UI Audit & Helper Credits
+- **Windows Audio Format Crash Fix (`win_os.rs`):** Fixed `IPolicyConfig::SetDeviceFormat` COM vtable slot (`11` → `6`) and mix-format pairing (`GetMixFormat` slot `3`) so changing Windows output/input audio format applies cleanly without crashing the daemon.
+- **Gesture Deadzone & Quick-Click Guard (`actions.rs`, `DeviceDetailPage.tsx`):** Raised default gesture deadzone (`50` → `180`, range `10..1200`) with a dedicated slider + numeric input, and added a `<180 ms` quick-click guard so fast Middle Click presses never misfire directional gestures.
+- **Smooth Numeric Inputs & Sliders (`NumericDraftInput.tsx`, `theme.css`, `FanPage.tsx`, `BatteryPage.tsx`, `DeviceDetailPage.tsx`):** Enabled `user-select: text` on inputs/selects/textareas, replaced eager-clamping number inputs with `NumericDraftInput` (free typing, `Enter`/`Blur` commit, smooth `ArrowUp`/`ArrowDown`), and deferred slider HTTP writes to `onPointerUp`/`onKeyUp`.
+- **UI Clarity & `unslop-dashboard` Audit (`SettingsPage.tsx`, `BatteryPage.tsx`, `theme.css`, `style.css`, `crates/rgb-ui/src/theme.rs`):** Added bordered cards around Settings & Battery toggle rows, added Hardware Offload multi-device sync/latency disclaimer (Modern & Classic UI), and applied `unslop-dashboard` contrast (`>= 5.2:1`), calm borders, and shadow/spacing refinements across Modern, Classic, and Embedded Web UI.
+- **Dependencies & Docs (`Cargo.lock`, `.github/workflows/`, `README.md`, `docs/README.tr.md`):** Merged Dependabot updates (`tokio 1.55.1`, GitHub Actions `setup-node v7` / `pnpm v6` / `install-action` / `action-gh-release`) and documented all active helper Git repositories in both READMEs.
+
 ## [v0.8.6-beta.2] - 2027-01-02
 
 ### Controls & Pointer Consolidation, Scroll/Thumbwheel Sensitivity, Gesture Mouse Clicks, Page Nav & Live Windows Audio Output/Input Settings

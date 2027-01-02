@@ -57,6 +57,7 @@ import {
 } from "../lib/api";
 import { Lang, strings } from "../lib/i18n";
 import { DeviceSvg } from "../components/DeviceSvg";
+import { NumericDraftInput } from "../components/NumericDraftInput";
 
 interface DeviceDetailPageProps {
   lang: Lang;
@@ -728,8 +729,8 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                         step={tuning.dpi_step || 50}
                         value={tuning.dpi}
                         onChange={(e) => setTuning({ ...tuning, dpi: Number(e.target.value) })}
-                        onMouseUp={() => void patchTuning({ dpi: tuning.dpi ?? undefined })}
-                        onTouchEnd={() => void patchTuning({ dpi: tuning.dpi ?? undefined })}
+                        onPointerUp={() => void patchTuning({ dpi: tuning.dpi ?? undefined })}
+                        onKeyUp={() => void patchTuning({ dpi: tuning.dpi ?? undefined })}
                         className="w-full rgb-slider"
                       />
                     </div>
@@ -776,8 +777,8 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                       step={1}
                       value={scrollLinesVal}
                       onChange={(e) => setScrollLinesVal(Number(e.target.value))}
-                      onMouseUp={() => void setScrollLines(scrollLinesVal)}
-                      onTouchEnd={() => void setScrollLines(scrollLinesVal)}
+                      onPointerUp={() => void setScrollLines(scrollLinesVal)}
+                      onKeyUp={() => void setScrollLines(scrollLinesVal)}
                       className="w-full rgb-slider"
                     />
                   </div>
@@ -946,7 +947,7 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                         down: { type: "default" as const },
                         left: { type: "default" as const },
                         right: { type: "default" as const },
-                        threshold: 50,
+                        threshold: 180,
                       };
                 const slots: Array<{ key: "click" | "up" | "down" | "left" | "right"; label: string }> = [
                   { key: "click", label: t.gestureClick },
@@ -1233,19 +1234,48 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                                 </select>
                               </div>
                             ))}
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span style={{ color: "var(--text-secondary)" }}>{t.gestureThreshold}</span>
+                            <div className="space-y-1.5 pt-1">
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span style={{ color: "var(--text-secondary)" }}>
+                                  {isTr ? "Deadzone (Eşik)" : "Deadzone (Threshold)"}
+                                </span>
+                                <NumericDraftInput
+                                  min={10}
+                                  max={1200}
+                                  step={10}
+                                  value={gAct.threshold}
+                                  onCommit={(thr) =>
+                                    void setButtonAction(selectedCid, { ...gAct, threshold: thr })
+                                  }
+                                  className="hero-ctrl w-20 min-h-[32px] px-2 text-[11px] font-mono text-center outline-none"
+                                />
+                              </div>
                               <input
-                                type="number"
+                                type="range"
                                 min={10}
-                                max={500}
+                                max={1200}
                                 step={10}
-                                value={gAct.threshold}
+                                value={Math.min(1200, Math.max(10, gAct.threshold))}
                                 onChange={(e) => {
-                                  const thr = Math.max(10, Math.min(500, Number(e.target.value) || 50));
-                                  void setButtonAction(selectedCid, { ...gAct, threshold: thr });
+                                  const thr = Number(e.target.value);
+                                  setActions((prev) => ({
+                                    ...prev,
+                                    [String(selectedCid)]: { ...gAct, threshold: thr },
+                                  }));
                                 }}
-                                className="hero-ctrl w-20 min-h-[32px] px-2 text-[11px] font-mono outline-none"
+                                onPointerUp={() =>
+                                  void setButtonAction(selectedCid, {
+                                    ...gAct,
+                                    threshold: Math.min(1200, Math.max(10, gAct.threshold)),
+                                  })
+                                }
+                                onKeyUp={() =>
+                                  void setButtonAction(selectedCid, {
+                                    ...gAct,
+                                    threshold: Math.min(1200, Math.max(10, gAct.threshold)),
+                                  })
+                                }
+                                className="w-full rgb-slider"
                               />
                             </div>
                           </div>
@@ -1326,8 +1356,8 @@ export const DeviceDetailPage: React.FC<DeviceDetailPageProps> = ({
                           const nextStep = 53 - Number(e.target.value);
                           setThumbwheel({ ...thumbwheel, step_threshold: nextStep });
                         }}
-                        onMouseUp={() => void saveThumbwheel(thumbwheel)}
-                        onTouchEnd={() => void saveThumbwheel(thumbwheel)}
+                        onPointerUp={() => void saveThumbwheel(thumbwheel)}
+                        onKeyUp={() => void saveThumbwheel(thumbwheel)}
                         className="w-full rgb-slider"
                       />
                     </div>
