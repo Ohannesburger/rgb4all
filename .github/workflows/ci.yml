@@ -24,7 +24,7 @@ jobs:
           components: clippy
 
       - name: Setup Node & build Tauri web frontend
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -43,7 +43,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # cargo-audit
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # cargo-audit
         with:
           tool: cargo-audit
 
