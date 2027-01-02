@@ -523,8 +523,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="flex items-center justify-between gap-2 min-h-[44px]">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
             <span>{t.startWithWindows}</span>
             <button
               type="button"
@@ -533,7 +536,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               onClick={() => void setAutostart(!bootstrap?.autostart).then(onReloadBootstrap)}
             />
           </div>
-          <div className="flex items-center justify-between gap-2 min-h-[44px]">
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
             <span>{t.alwaysRunAsAdmin}</span>
             <button
               type="button"
@@ -546,7 +552,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               }
             />
           </div>
-          <div className="flex items-center justify-between gap-2 min-h-[44px]">
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
             <span>{t.includeBeta}</span>
             <button
               type="button"
@@ -739,50 +748,65 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       <section className="hero-card p-4 space-y-3">
         <h2 className="text-sm font-bold">{t.automationTitle}</h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <div className="flex items-center justify-between min-h-[44px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
             <span>{t.processAutoSwitch}</span>
             <button
               type="button"
-              className="pill-toggle"
+              className="pill-toggle shrink-0"
               data-on={status?.process_auto_switch_enabled ? "true" : "false"}
               onClick={() =>
                 void patchAuto({ process_auto_switch_enabled: !status?.process_auto_switch_enabled })
               }
             />
           </div>
-          <div className="flex items-center justify-between min-h-[44px]">
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
             <span>{t.globalHotkeys}</span>
             <button
               type="button"
-              className="pill-toggle"
+              className="pill-toggle shrink-0"
               data-on={status?.global_hotkeys_enabled ? "true" : "false"}
               onClick={() =>
                 void patchAuto({ global_hotkeys_enabled: !status?.global_hotkeys_enabled })
               }
             />
           </div>
-          <div className="flex items-center justify-between min-h-[44px]">
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
             <span>{t.lockBlackout}</span>
             <button
               type="button"
-              className="pill-toggle"
+              className="pill-toggle shrink-0"
               data-on={status?.lock_screen_blackout_enabled ? "true" : "false"}
               onClick={() =>
                 void patchAuto({ lock_screen_blackout_enabled: !status?.lock_screen_blackout_enabled })
               }
             />
           </div>
-          <div className="flex items-center justify-between min-h-[44px]">
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
             <span>{t.hardwareOffload}</span>
             <button
               type="button"
-              className="pill-toggle"
+              className="pill-toggle shrink-0"
               data-on={status?.hardware_offload ? "true" : "false"}
               onClick={() => void patchAuto({ hardware_offload: !status?.hardware_offload })}
             />
           </div>
-          <div className="flex items-center justify-between min-h-[44px] sm:col-span-2">
+          <div
+            className="flex items-center justify-between gap-3 min-h-[44px] sm:col-span-2 rounded-xl border px-3.5 py-2"
+            style={{ backgroundColor: "var(--bg-canvas)", borderColor: "var(--border-hairline)" }}
+          >
             <span>{t.fullscreenPollingBoost}</span>
             <div className="flex items-center gap-3">
               <select
@@ -810,7 +834,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </select>
               <button
                 type="button"
-                className="pill-toggle"
+                className="pill-toggle shrink-0"
                 data-on={status?.fullscreen_polling_boost ? "true" : "false"}
                 onClick={() =>
                   void patchAuto({ fullscreen_polling_boost: !status?.fullscreen_polling_boost })
