@@ -366,15 +366,15 @@ impl LogitechDevice {
             tracing::debug!("{}: mouse asleep at startup; will probe on wake", self.info.name);
             return;
         }
+        if !wired && self.feat_1d4b_idx.is_none() {
+            self.feat_1d4b_idx = self.query_feature_index(FEAT_WIRELESS_STATUS, 300).ok().flatten();
+        }
         match self.query_feature_index(FEAT_RGB_EFFECTS, 350) {
             Ok(Some(idx)) => {
                 self.rgb_feature_idx = Some(idx);
                 self.rgb_feature_id = FEAT_RGB_EFFECTS;
                 self.features_probed = true;
                 self.feat_8100_idx = self.query_feature_index(FEAT_ONBOARD_PROFILES, 300).ok().flatten();
-                if !wired {
-                    self.feat_1d4b_idx = self.query_feature_index(FEAT_WIRELESS_STATUS, 300).ok().flatten();
-                }
                 tracing::info!("{}: found HID++ 0x8071 at feature_idx={}", self.info.name, idx);
                 return;
             }
@@ -390,16 +390,15 @@ impl LogitechDevice {
             self.rgb_feature_id = FEAT_COLOR_LED_EFFECTS;
             self.features_probed = true;
             self.feat_8100_idx = self.query_feature_index(FEAT_ONBOARD_PROFILES, 300).ok().flatten();
-            if !wired {
-                self.feat_1d4b_idx = self.query_feature_index(FEAT_WIRELESS_STATUS, 300).ok().flatten();
-            }
             tracing::info!(
                 "{}: found HID++ 0x8070 at feature_idx={} (0x8100={:?})",
                 self.info.name,
                 idx,
                 self.feat_8100_idx
             );
+            return;
         }
+        self.features_probed = true;
     }
 
     fn prepare_host_mode(&mut self, feat_8071: u8, active_lighting: bool) {
@@ -802,39 +801,53 @@ impl RgbDevice for LogitechDevice {
                 _ => break,
             }
         }
-        if saw_wakeup || self.pending_wakeup_restore {
+        let needs_divert_arm = (!self.desired_diverts.is_empty() && self.feat_1b04_idx.is_none())
+            || (self.desired_thumbwheel.is_some() && self.feat_2150_idx.is_none());
+        if saw_wakeup
+            || ((self.pending_wakeup_restore || needs_divert_arm) && !self.is_wireless_inactive(45))
+        {
             self.wireless_sleeping = false;
             self.last_wake_fail = None;
             self.host_initialized = false;
             self.last_sent_color = None;
-            tracing::info!("{}: wireless wake event received, restoring RGB", self.info.name);
-            let restored = if let Some((eff, bri)) = self.pending_offload.clone().or_else(|| self.last_offloaded.clone()) {
+            tracing::info!("{}: wireless wake event received, restoring RGB & controls", self.info.name);
+            let mut all_ok = if let Some((eff, bri)) = self.pending_offload.clone().or_else(|| self.last_offloaded.clone()) {
                 self.offload_effect(&eff, bri).is_ok()
             } else if desired_color == RgbColor::BLACK {
                 self.set_off().is_ok()
             } else {
                 self.set_color_immediate(desired_color).is_ok()
             };
-            if restored {
-                self.pending_wakeup_restore = false;
-            }
             let diverts: Vec<(u16, (bool, bool))> = self
                 .desired_diverts
                 .iter()
                 .map(|(&cid, &mode)| (cid, mode))
                 .collect();
             for (cid, (divert, rawxy)) in diverts {
-                let _ = self.set_mouse_tuning_patch(&rgb_core::MouseTuningPatch {
-                    divert_cid_rawxy: Some((cid, divert, rawxy)),
-                    ..Default::default()
-                });
+                if self
+                    .set_mouse_tuning_patch(&rgb_core::MouseTuningPatch {
+                        divert_cid_rawxy: Some((cid, divert, rawxy)),
+                        ..Default::default()
+                    })
+                    .is_err()
+                {
+                    all_ok = false;
+                }
             }
             if let Some((tw_divert, tw_inv)) = self.desired_thumbwheel {
-                let _ = self.set_mouse_tuning_patch(&rgb_core::MouseTuningPatch {
-                    thumbwheel_divert: Some(tw_divert),
-                    thumbwheel_inverted: Some(tw_inv),
-                    ..Default::default()
-                });
+                if self
+                    .set_mouse_tuning_patch(&rgb_core::MouseTuningPatch {
+                        thumbwheel_divert: Some(tw_divert),
+                        thumbwheel_inverted: Some(tw_inv),
+                        ..Default::default()
+                    })
+                    .is_err()
+                {
+                    all_ok = false;
+                }
+            }
+            if all_ok {
+                self.pending_wakeup_restore = false;
             }
             return true;
         }

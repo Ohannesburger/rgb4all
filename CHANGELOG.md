@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.8.6-beta.7] - 2027-01-02
+
+### MX Master 3S Auto-Arming of Diverted Shortcuts & Thumbwheel After Wake/Refresh
+- **Logitech Wake & Device Refresh Re-Arm (`driver-logitech`, `server.rs`):** Fixed `init_features` on non-RGB peripherals (`MX Master 3S`) so `0x1D4B` wireless status notifications and `features_probed` are properly initialized, added `needs_divert_arm` in `poll_idle` to automatically arm `desired_diverts` / `desired_thumbwheel` as soon as a sleeping peripheral wakes up, and re-ran `actions.apply_saved_to_devices` after `replace_devices` in `post_refresh_devices` and `post_drivers_smbus`.
+
 ## [v0.8.6-beta.6] - 2027-01-02
 
 ### Animated Loop Anti-Freeze, SMBus/NVAPI Throttling & MX Master 3S Controls/Shortcuts Fix

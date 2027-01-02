@@ -573,6 +573,9 @@ async fn post_drivers_smbus(
         .await
         .unwrap_or_default();
     st.engine.replace_devices(new_devices);
+    let acts = Arc::clone(&st.actions);
+    let eng_acts = Arc::clone(&st.engine);
+    let _ = tokio::task::spawn_blocking(move || acts.apply_saved_to_devices(&eng_acts)).await;
     Ok(Json(build_status(&st)))
 }
 
@@ -582,6 +585,9 @@ async fn post_refresh_devices(State(st): State<AppState>) -> Json<StatusResponse
         .await
         .unwrap_or_default();
     st.engine.replace_devices(new_devices);
+    let acts = Arc::clone(&st.actions);
+    let eng_acts = Arc::clone(&st.engine);
+    let _ = tokio::task::spawn_blocking(move || acts.apply_saved_to_devices(&eng_acts)).await;
     let conflicts = tokio::task::spawn_blocking(detect_vendor_conflicts)
         .await
         .unwrap_or_default();
